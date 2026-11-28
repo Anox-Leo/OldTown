@@ -1,6 +1,15 @@
 package dev.oldtown.android
 
 import dev.oldtown.android.ui.ChannelTarget
+import dev.oldtown.android.ui.LastLine
+import dev.oldtown.android.ui.personRows
+import dev.oldtown.android.ui.openedKey
+import dev.oldtown.android.ui.listDate
+import dev.oldtown.android.ui.lastLine
+import dev.oldtown.android.ui.duration
+import dev.oldtown.android.ui.countLabel
+import dev.oldtown.android.ui.band
+import dev.oldtown.android.ui.Attachment
 import dev.oldtown.android.ui.DeviceKind
 import dev.oldtown.android.ui.avatarColor
 import dev.oldtown.android.ui.channelOf
@@ -20,6 +29,7 @@ import dev.oldtown.android.ui.shortTime
 import dev.oldtown.android.ui.unread
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.ContentKind
+import dev.oldtown.core.FileItem
 import dev.oldtown.core.Member
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
@@ -49,6 +59,7 @@ class ConversationsTest {
         fromUser: String? = null,
         toUser: String? = null,
         toDevice: String? = null,
+        files: List<FileItem> = emptyList(),
     ) = Received(
         msgId = id,
         fromId = from,
@@ -63,6 +74,7 @@ class ConversationsTest {
         fromUser = fromUser,
         toUser = toUser,
         toDevice = toDevice,
+        files = files,
     )
 
     private fun sent(id: String, to: List<String>, minute: Int) = item(id, ME, to, minute, outgoing = true)
@@ -366,6 +378,165 @@ class ConversationsTest {
         assertEquals(at(6), readUntil(items, userChannel(CAROL), ME))
         assertNull(readUntil(items, userChannel("usr_dan"), ME))
         assertNull(readUntil(items, "dev_tel", ME))
+    }
+
+    private val myDevices = listOf(member(ME, "Moi"), member("dev_tel", "Téléphone"), member("dev_pc", "PC du bureau"), member("dev_cli", "serveur"))
+    private val mine = person(
+        "usr_me",
+        "Alice",
+        listOf(device(ME, "Moi", kind = "tablet"), device("dev_tel", "Téléphone", kind = "phone"), device("dev_pc", "PC du bureau", kind = "desktop"), device("dev_cli", "serveur", kind = "cli")),
+    )
+    private val everyone = listOf(
+        mine,
+        person(BOB, "Bob"),
+        person(CAROL, "Carol"),
+        person("usr_dan", "Dan"),
+        person("usr_codes", "Codes Gmail", service = true),
+        person("usr_bilan", "Bilan", service = true),
+    )
+
+    @Test
+    fun theBandHoldsMyDevicesWithoutCommandLineAndTheServicesByActivity() {
+        val items = listOf(
+            item("1", "dev_pc", listOf(ME), 5),
+            item("2", "dev_codes", listOf(ME), 7, fromUser = "usr_codes"),
+            item("3", "dev_cli", listOf(ME), 9),
+        )
+        val list = band(myDevices, items, ME, everyone, emptyMap())
+        assertEquals(listOf("Codes Gmail", "PC du bureau", "Téléphone", "Bilan"), list.map { it.name })
+        assertEquals(listOf("user:usr_codes", "dev_pc", "dev_tel", "user:usr_bilan"), list.map { it.channel })
+        assertEquals(listOf(DeviceKind.SERVICE, DeviceKind.DESKTOP, DeviceKind.PHONE, DeviceKind.SERVICE), list.map { it.kind })
+        assertEquals(avatarColor("usr_codes"), list[0].color)
+        assertEquals(avatarColor("dev_pc"), list[1].color)
+    }
+
+    @Test
+    fun withoutActivityMyDevicesComeBeforeTheServicesThenByName() {
+        val list = band(myDevices, emptyList(), ME, everyone, emptyMap())
+        assertEquals(listOf("PC du bureau", "Téléphone", "Bilan", "Codes Gmail"), list.map { it.name })
+    }
+
+    @Test
+    fun eachBandEntryCountsItsUnreadSinceItsLastOpening() {
+        val items = listOf(
+            item("1", "dev_pc", listOf(ME), 2),
+            item("2", "dev_pc", listOf(ME), 4),
+            item("3", "dev_pc", listOf(ME), 5),
+            sent("4", listOf("dev_pc"), 6),
+            item("5", "dev_codes", listOf(ME), 7, fromUser = "usr_codes"),
+            item("6", "dev_codes", listOf(ME), 8, fromUser = "usr_codes"),
+        )
+        val list = band(myDevices, items, ME, everyone, mapOf("dev_pc" to at(3)))
+        assertEquals(mapOf("Codes Gmail" to 2, "PC du bureau" to 2, "Téléphone" to 0, "Bilan" to 0), list.associate { it.name to it.unread })
+    }
+
+    @Test
+    fun anOldItemSentToAllCountsNowhere() {
+        val toAll = item("tous", "dev_tel", emptyList(), 9)
+        val list = band(myDevices, listOf(toAll), ME, everyone, emptyMap())
+        assertEquals(listOf(0L, 0L), list.filter { it.kind != DeviceKind.SERVICE }.map { it.lastAt })
+        assertEquals(0, list.sumOf { it.unread })
+    }
+
+    @Test
+    fun oneRowPerPersonMostRecentFirstWithoutMeNorTheServices() {
+        val items = listOf(
+            item("1", "dev_bob_tel", listOf(ME), 1, fromUser = BOB),
+            item("2", ME, listOf("dev_dan"), 2, outgoing = true, toUser = "usr_dan"),
+            item("3", ME, listOf("dev_bob_pc"), 3, outgoing = true, toUser = BOB, toDevice = "dev_bob_pc"),
+            item("4", "dev_codes", listOf(ME), 4, fromUser = "usr_codes"),
+        )
+        val rows = personRows(everyone, items, ME, emptyMap())
+        assertEquals(listOf("Bob", "Dan", "Carol"), rows.map { it.name })
+        assertEquals(listOf("user:usr_bob", "user:usr_dan", "user:usr_carol"), rows.map { it.channel })
+        assertEquals(listOf("3", "2", null), rows.map { it.last?.msgId })
+        assertEquals(avatarColor(BOB), rows[0].color)
+    }
+
+    @Test
+    fun aPersonCountsOnlyWhatSheSentSinceTheLastOpening() {
+        val items = listOf(
+            item("1", "dev_bob_tel", listOf(ME), 1, fromUser = BOB),
+            item("2", "dev_bob_pc", listOf(ME), 3, fromUser = BOB),
+            item("3", "dev_bob_tel", listOf(ME), 4, fromUser = BOB),
+            item("4", ME, listOf("dev_bob_tel"), 5, outgoing = true, toUser = BOB),
+            item("5", "dev_tel", listOf("dev_bob_tel", ME), 6, toUser = BOB),
+        )
+        assertEquals(3, personRows(everyone, items, ME, emptyMap()).first { it.name == "Bob" }.unread)
+        assertEquals(2, personRows(everyone, items, ME, mapOf(BOB to at(2))).first { it.name == "Bob" }.unread)
+        assertEquals(0, personRows(everyone, items, ME, mapOf(BOB to at(4))).first { it.name == "Bob" }.unread)
+    }
+
+    @Test
+    fun aDeviceIsOpenedUnderItsIdAPersonUnderHers() {
+        assertEquals("dev_pc", openedKey("dev_pc"))
+        assertEquals(BOB, openedKey(userChannel(BOB)))
+        assertEquals(BOB, openedKey(userChannel(BOB, "dev_bob_pc")))
+    }
+
+    @Test
+    fun theCounterStopsAtNinetyNine() {
+        assertEquals("1", countLabel(1))
+        assertEquals("99", countLabel(99))
+        assertEquals("99+", countLabel(100))
+        assertEquals("99+", countLabel(4_000))
+    }
+
+    private fun file(name: String, mime: String, durationMs: UInt? = null) =
+        FileItem(blobId = "blob_$name", name = name, mime = mime, size = 1_000u, savedUri = null, durationMs = durationMs)
+
+    @Test
+    fun theLastMessageOnOneLineMineAfterVous() {
+        val received = item("a", "dev_bob_tel", listOf(ME), 1, body = "On se retrouve\nà 19 h ?", fromUser = BOB)
+        assertEquals(LastLine(Attachment.NONE, "On se retrouve à 19 h ?"), lastLine(received))
+        assertEquals("Vous : Merci", lastLine(item("b", ME, listOf("dev_bob_tel"), 1, outgoing = true, body = "Merci", toUser = BOB)).text)
+        assertEquals("Vous : Merci", lastLine(item("c", "dev_tel", listOf("dev_bob_tel", ME), 1, body = "Merci", toUser = BOB)).text)
+    }
+
+    @Test
+    fun anAttachmentSaysItsTypeInAFewWords() {
+        fun post(vararg files: FileItem, body: String = "") = item("p", "dev_bob_tel", listOf(ME), 1, body = body, fromUser = BOB, files = files.toList())
+        val photo = file("IMG_1.jpg", "image/jpeg")
+        val video = file("VID_1.mp4", "video/mp4", durationMs = 42_000u)
+        val pdf = file("Devis cuisine.pdf", "application/pdf")
+        assertEquals(LastLine(Attachment.PHOTO, "Photo"), lastLine(post(photo)))
+        assertEquals(LastLine(Attachment.PHOTO, "5 photos"), lastLine(post(photo, photo, photo, photo, photo)))
+        assertEquals(LastLine(Attachment.VIDEO, "Vidéo · 0:42"), lastLine(post(video)))
+        assertEquals(LastLine(Attachment.VIDEO, "Vidéo"), lastLine(post(file("v.mp4", "video/mp4"))))
+        assertEquals(LastLine(Attachment.VIDEO, "2 vidéos"), lastLine(post(video, video)))
+        assertEquals(LastLine(Attachment.PHOTO, "2 photos et vidéos"), lastLine(post(photo, video)))
+        assertEquals(LastLine(Attachment.DOCUMENT, "Devis cuisine.pdf"), lastLine(post(pdf)))
+        assertEquals(LastLine(Attachment.DOCUMENT, "2 fichiers"), lastLine(post(photo, pdf)))
+        assertEquals(LastLine(Attachment.PHOTO, "Les photos de dimanche"), lastLine(post(photo, photo, body = "Les photos de dimanche")))
+    }
+
+    @Test
+    fun aSingleFileMessageIsDescribedTheSameWay() {
+        val single = item("f", "dev_bob_tel", listOf(ME), 1, body = "Devis cuisine.pdf", fromUser = BOB)
+            .copy(file = file("Devis cuisine.pdf", "application/pdf"))
+        assertEquals(LastLine(Attachment.DOCUMENT, "Devis cuisine.pdf"), lastLine(single))
+        val photo = single.copy(body = "IMG_1.jpg", file = file("IMG_1.jpg", "image/jpeg"), outgoing = true, fromUser = null, toUser = BOB)
+        assertEquals(LastLine(Attachment.PHOTO, "Vous : Photo"), lastLine(photo))
+    }
+
+    @Test
+    fun durations() {
+        assertEquals("0:42", duration(42_000))
+        assertEquals("12:05", duration(725_000))
+        assertEquals("1:02:05", duration(3_725_000))
+    }
+
+    @Test
+    fun theDateIsTheHourTodayHierTheWeekdayThenDayAndMonth() {
+        val utc = ZoneId.of("UTC")
+        val now = at(30)
+        fun daysBefore(n: Long) = ZonedDateTime.of(2026, 10, 15, 9, 0, 0, 0, utc).minusDays(n).toInstant().toEpochMilli()
+        assertEquals("10:05", listDate(at(5), now, utc))
+        assertEquals("Hier", listDate(daysBefore(1), now, utc))
+        assertEquals("lun.", listDate(daysBefore(3), now, utc))
+        assertEquals("ven.", listDate(daysBefore(6), now, utc))
+        assertEquals("08/10", listDate(daysBefore(7), now, utc))
+        assertEquals("03/11", listDate(ZonedDateTime.of(2025, 11, 3, 9, 0, 0, 0, utc).toInstant().toEpochMilli(), now, utc))
     }
 
     private companion object {
