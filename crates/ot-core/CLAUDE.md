@@ -75,6 +75,14 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   refuserait. « Lu » (`Secure::seal_read`, `Client::send_read`) : entre mes
   appareils `read-v1` seulement, en `0x01` ; reçu, il donne `Event::Read`
   sans entrer dans l'historique.
+- Envoi groupé (note 0081, `Client::send_post`) : un texte et 1 à 32
+  fichiers. Avant tout dépôt, `Secure::post_thumbs_that_fit` scelle un
+  `post` de même taille et retire les vignettes en partant de la dernière
+  jusqu'à tenir dans l'enveloppe (sinon refus). Puis les N blobs (reprise
+  par source, comme un fichier), puis `Secure::seal_post` : un `post` aux
+  appareils `post-v1`, et pour les autres un `text` puis un `file` par
+  fichier, mêmes blobs. Reçu : une offre par blob dans `files.json` avant
+  l'acquittement, et un seul `Event::Post`.
 - Renommer un appareil (note 0083, `Client::rename_device`) : le relais
   d'abord (`device_update {name}` : forme, unicité, droits), puis, pour un
   appareil de mon groupe, une nouvelle version du roster (même époque,

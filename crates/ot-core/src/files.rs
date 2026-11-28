@@ -25,6 +25,60 @@ pub struct FileInfo {
     pub origin: Origin,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostItem {
+    pub file: FileInfo,
+    pub thumb: Option<Vec<u8>>,
+    pub duration_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReceivedPost {
+    pub seq: i64,
+    pub msg_id: Ulid,
+    pub from: DeviceId,
+    pub to: Vec<DeviceId>,
+    pub created_at: OffsetDateTime,
+    pub text: Option<String>,
+    pub files: Vec<PostItem>,
+    pub origin: Origin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostInfo {
+    pub msg_id: Ulid,
+    pub created_at: OffsetDateTime,
+    pub text: Option<String>,
+    pub files: Vec<PostItem>,
+    pub origin: Origin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub meta: FileMeta,
+    pub thumb: Option<Vec<u8>>,
+    pub duration_ms: Option<u32>,
+}
+
+impl Attachment {
+    pub fn post_file(&self) -> ot_crypto::PostFile {
+        let m = &self.meta;
+        ot_crypto::PostFile {
+            blob_id: m.blob_id.clone(),
+            name: m.name.clone(),
+            mime: m.mime.clone(),
+            size: m.size,
+            chunk_size: m.chunk_size,
+            chunks: m.chunks,
+            key: m.key.clone(),
+            nonce: m.nonce,
+            sha256: m.sha256,
+            thumb: self.thumb.clone(),
+            duration_ms: self.duration_ms,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ReceivedFile {
     pub seq: i64,

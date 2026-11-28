@@ -18,8 +18,8 @@ use time::OffsetDateTime;
 use crate::Identity;
 use crate::directory::{Chain, DeviceProfile, DirectoryEvent, DirectoryState, Person};
 use crate::files::{
-    FileInfo, FileMeta, PendingUpload, ReceivedFile, StoredFile, add_offer, prune_offers,
-    stored_from_body,
+    Attachment, FileInfo, FileMeta, PendingUpload, PostItem, ReceivedFile, ReceivedPost,
+    StoredFile, add_offer, prune_offers, stored_from_body,
 };
 use crate::invite::{Guest, InviteRecord, PendingInvite, Welcome};
 use crate::keyring::{
@@ -1078,6 +1078,89 @@ impl Secure {
         Ok(Some(env))
     }
 
+    fn seal_to_devices(
+        &self,
+        to: Vec<DeviceId>,
+        to_user: bool,
+        body: &Body,
+    ) -> Result<Envelope, ClientError> {
+        if to_user {
+            return self.seal_multi(to, body);
+        }
+        let (keys, roster) = self.group()?;
+        if let Some(id) = to.iter().find(|id| !roster.contains(id)) {
+            return Err(ClientError::NotMember(id.clone()));
+        }
+        let key = keys.current_key().ok_or(ClientError::NoGroup)?;
+        self.seal_env(to, SealKey::Group { epoch: keys.current, key }, body).map_err(crypto)
+    }
+
+    fn device_has(&self, id: &DeviceId, feature: &str) -> bool {
+        self.people.iter().flat_map(|p| &p.devices).any(|d| &d.id == id && d.has(feature))
+    }
+
+    pub fn post_thumbs_that_fit(
+        &self,
+        text: Option<&str>,
+        files: &[Attachment],
+        to: &[DeviceId],
+        to_user: bool,
+    ) -> Result<usize, ClientError> {
+        let mut files = files.to_vec();
+        loop {
+            let body = Body::Post {
+                text: text.map(str::to_owned),
+                files: files.iter().map(Attachment::post_file).collect(),
+            };
+            let env = self.seal_to_devices(to.to_vec(), to_user, &body)?;
+            let kept = files.iter().filter(|f| f.thumb.is_some()).count();
+            if env.encoded_len() <= ot_proto::MAX_ENVELOPE_BYTES {
+                return Ok(kept);
+            }
+            match files.iter_mut().rev().find(|f| f.thumb.is_some()) {
+                Some(last) => last.thumb = None,
+                None => {
+                    return Err(ClientError::Invalid(
+                        "message trop gros : raccourcir le texte ou envoyer moins de fichiers"
+                            .into(),
+                    ));
+                }
+            }
+        }
+    }
+
+    pub fn seal_post(
+        &self,
+        text: Option<&str>,
+        files: &[Attachment],
+        to: Vec<DeviceId>,
+        to_user: bool,
+    ) -> Result<Vec<Envelope>, ClientError> {
+        if to.is_empty() {
+            return Err(ClientError::NoRecipient("envoi groupé sans destinataire".into()));
+        }
+        let (able, older): (Vec<_>, Vec<_>) =
+            to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_POST_V1));
+        let mut envs = Vec::new();
+        if !able.is_empty() {
+            let body = Body::Post {
+                text: text.map(str::to_owned),
+                files: files.iter().map(Attachment::post_file).collect(),
+            };
+            envs.push(self.seal_to_devices(able, to_user, &body)?);
+        }
+        if !older.is_empty() {
+            if let Some(text) = text {
+                let body = body_of(&crate::classify(text));
+                envs.push(self.seal_to_devices(older.clone(), to_user, &body)?);
+            }
+            for f in files {
+                envs.push(self.seal_to_devices(older.clone(), to_user, &f.meta.body())?);
+            }
+        }
+        Ok(envs)
+    }
+
     pub fn seal_file(&self, meta: &FileMeta, to: Vec<DeviceId>) -> Result<Envelope, ClientError> {
         let (keys, roster) = self.group()?;
         if let Some(id) = to.iter().find(|id| !roster.contains(id)) {
@@ -1455,6 +1538,9 @@ impl Secure {
                 fx.push(Effect::Emit(Event::Read { user, until }));
                 return Ok(Ok(Handled::Done));
             }
+            Body::Post { text, files } => {
+                return self.on_post(seq, env, text, files, origin, now, fx).map(Ok);
+            }
             Body::Otp(otp) => {
                 fx.push(Effect::Emit(Event::Otp(ReceivedOtp {
                     seq,
@@ -1515,6 +1601,47 @@ impl Secure {
         add_offer(&mut files, stored, now);
         self.keyring.save_files(&files).map_err(|e| Reject::Reason(e.0))?;
         fx.push(Effect::Emit(Event::File(ReceivedFile { seq, file, to: env.to.clone() })));
+        Ok(Handled::Done)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_post(
+        &mut self,
+        seq: i64,
+        env: &Envelope,
+        text: Option<String>,
+        files: Vec<ot_crypto::PostFile>,
+        origin: Origin,
+        now: OffsetDateTime,
+        fx: &mut Vec<Effect>,
+    ) -> Result<Handled, Reject> {
+        let mut offers = self.keyring.load_files().map_err(|e| Reject::Reason(e.0))?;
+        let mut items = Vec::with_capacity(files.len());
+        for f in files {
+            let (thumb, duration_ms) = (f.thumb.clone(), f.duration_ms);
+            let stored = stored_from_body(
+                env.msg_id,
+                env.from.clone(),
+                env.created_at,
+                now,
+                f.file_body(),
+                origin.clone(),
+            )
+            .ok_or("corps de fichier attendu")?;
+            items.push(PostItem { file: stored.info(), thumb, duration_ms });
+            add_offer(&mut offers, stored, now);
+        }
+        self.keyring.save_files(&offers).map_err(|e| Reject::Reason(e.0))?;
+        fx.push(Effect::Emit(Event::Post(ReceivedPost {
+            seq,
+            msg_id: env.msg_id,
+            from: env.from.clone(),
+            to: env.to.clone(),
+            created_at: env.created_at,
+            text,
+            files: items,
+            origin,
+        })));
         Ok(Handled::Done)
     }
 
@@ -2477,6 +2604,127 @@ mod tests {
         assert!(p.a[0].secure.rename_member(&tablet, "Tablette du salon").unwrap().is_empty());
         let other = p.b[0].id.clone();
         assert!(matches!(p.a[0].secure.rename_member(&other, "x"), Err(ClientError::Invalid(_))));
+    }
+
+    fn webp(len: usize) -> Vec<u8> {
+        let mut v = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        v.resize(len, 9);
+        v
+    }
+
+    fn attachment(name: &str, mime: &str, thumb: Option<usize>) -> Attachment {
+        let meta = crate::files::new_file_meta(
+            ot_proto::BlobId::generate(),
+            name,
+            mime,
+            2_500_000,
+            ot_crypto::FILE_CHUNK_SIZE,
+            [5; 32],
+        )
+        .unwrap();
+        Attachment { meta, thumb: thumb.map(webp), duration_ms: None }
+    }
+
+    fn posts(fx: &[Effect]) -> Vec<ReceivedPost> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Emit(Event::Post(p)) => Some(p.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_post_falls_back_to_separate_messages_for_older_devices() {
+        let mut p = People::new(3, 1);
+        let post = [ot_proto::Feature::users_v1(), ot_proto::Feature::post_v1()];
+        p.users[0].devices[1] = with_features(&p.a[1], &post);
+        p.users[0].devices[2] = with_features(&p.a[2], &[ot_proto::Feature::users_v1()]);
+        p.read_all();
+        let files = [
+            attachment("a.jpg", "image/jpeg", Some(200)),
+            attachment("b.pdf", "application/pdf", None),
+        ];
+        let to = vec![p.a[1].id.clone(), p.a[2].id.clone()];
+        let envs = p.a[0].secure.seal_post(Some("dimanche"), &files, to, false).unwrap();
+        assert_eq!(envs.len(), 4, "un post, puis le texte et deux fichiers");
+        assert_eq!(envs[0].to, [p.a[1].id.clone()]);
+        assert!(envs[1..].iter().all(|e| e.to == [p.a[2].id.clone()]));
+
+        let fx = p.a[1].receive(envs[0].clone());
+        let got = posts(&fx);
+        assert_eq!(got.len(), 1, "{fx:?}");
+        assert_eq!(got[0].text.as_deref(), Some("dimanche"));
+        assert_eq!(got[0].files.len(), 2);
+        assert_eq!(got[0].files[0].thumb.as_ref().map(Vec::len), Some(200));
+        assert!(got[0].files[1].thumb.is_none());
+        let offers = p.a[1].keyring.load_files().unwrap();
+        assert_eq!(offers.len(), 2, "une offre par fichier, rangée avant l'acquittement");
+        assert!(offers.iter().all(|o| o.msg_id == envs[0].msg_id));
+
+        assert_eq!(messages(&p.a[2].receive(envs[1].clone()))[0].content.body, "dimanche");
+        let files_fx = p.a[2].receive(envs[2].clone());
+        assert!(files_fx.iter().any(|f| matches!(f, Effect::Emit(Event::File(_)))), "{files_fx:?}");
+    }
+
+    #[test]
+    fn a_post_reaches_another_person() {
+        let mut p = People::new(1, 1);
+        let alice = p.alice.clone();
+        let post = [ot_proto::Feature::users_v1(), ot_proto::Feature::post_v1()];
+        p.users[1].devices[0] =
+            ot_proto::DirectoryDevice { default: true, ..with_features(&p.b[0], &post) };
+        p.read_all();
+        let bob = p.bob.clone();
+        let to = p.a[0].secure.recipients(&bob).unwrap();
+        let files = [attachment("a.jpg", "image/jpeg", Some(100))];
+        let envs = p.a[0].secure.seal_post(None, &files, to, true).unwrap();
+        assert_eq!(envs.len(), 1);
+        let got = posts(&p.b[0].receive(envs[0].clone()));
+        assert_eq!(got[0].origin.from_user.as_ref(), Some(&alice));
+        assert!(got[0].text.is_none());
+    }
+
+    #[test]
+    fn thumbnails_are_dropped_until_the_envelope_fits() {
+        let p = People::new(2, 1);
+        let to = vec![p.a[1].id.clone()];
+        let few: Vec<_> =
+            (0..4).map(|i| attachment(&format!("{i}.jpg"), "image/jpeg", Some(6144))).collect();
+        assert_eq!(p.a[0].secure.post_thumbs_that_fit(Some("x"), &few, &to, false).unwrap(), 4);
+
+        let long = "n".repeat(250);
+        let mime = format!("application/{}", "x".repeat(100));
+        let mut many: Vec<_> =
+            (0..32).map(|i| attachment(&format!("{long}{i:02}.bin"), &mime, None)).collect();
+        for a in many.iter_mut().take(4) {
+            a.thumb = Some(webp(6144));
+        }
+        let kept = p.a[0].secure.post_thumbs_that_fit(None, &many, &to, false).unwrap();
+        assert!(kept < 4, "le pire cas ne tient pas avec quatre vignettes : {kept}");
+        let mut fitted = many.clone();
+        let mut seen = 0;
+        for a in &mut fitted {
+            if a.thumb.is_some() {
+                seen += 1;
+                if seen > kept {
+                    a.thumb = None;
+                }
+            }
+        }
+        let body =
+            Body::Post { text: None, files: fitted.iter().map(Attachment::post_file).collect() };
+        let env = p.a[0].secure.seal_to_devices(to.clone(), false, &body).unwrap();
+        assert!(env.encoded_len() <= ot_proto::MAX_ENVELOPE_BYTES);
+
+        let text = "t".repeat(25_000);
+        assert!(
+            p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, &to, false).is_ok(),
+            "25 Ko de texte tiennent sans vignette"
+        );
+        let text = "t".repeat(60_000);
+        let err = p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, &to, false).unwrap_err();
+        assert!(matches!(err, ClientError::Invalid(_)), "{err}");
     }
 
     #[test]

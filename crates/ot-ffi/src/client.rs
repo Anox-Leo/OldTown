@@ -261,6 +261,82 @@ impl OtClient {
         self.send_outgoing_file(file, source, listener).await
     }
 
+    pub async fn send_post(
+        &self,
+        text: Option<String>,
+        sources: Vec<Arc<dyn FileSource>>,
+        attachments: Vec<crate::files::PostAttachment>,
+        to: Vec<String>,
+        to_user: Option<String>,
+        listener: Arc<dyn TransferListener>,
+    ) -> Result<String, OtError> {
+        let to = parse_ids(&to)?;
+        let to_user = to_user.as_deref().map(parse_user).transpose()?;
+        let files = attachments
+            .into_iter()
+            .map(|a| ot_core::OutgoingAttachment {
+                source_id: a.source_id,
+                name: a.name,
+                mime: a.mime,
+                thumb: a.thumb,
+                duration_ms: a.duration_ms,
+            })
+            .collect();
+        let post = ot_core::OutgoingPost { text, files, to: to.clone(), to_user };
+        let (client, outbox) = (self.client.clone(), self.outbox());
+        on_runtime(async move {
+            let sources = sources
+                .into_iter()
+                .map(|s| {
+                    let source: Arc<dyn ot_core::ChunkSource> = Arc::new(Source(s));
+                    let progress: Arc<dyn ot_core::Progress> = Arc::new(Listener(listener.clone()));
+                    (source, progress)
+                })
+                .collect();
+            let (accepted, info) = client.send_post(post, sources).await?;
+            let msg_id = accepted.msg_id.to_string();
+            let body = info.text.clone().unwrap_or_default();
+            let item = outbox.item(
+                msg_id.clone(),
+                millis(info.created_at),
+                crate::ContentKind::File,
+                body,
+                &to,
+            );
+            let files = info.files.iter().map(FileItem::from_post).collect();
+            outbox.add(Received { files, ..item }.with_origin(&info.origin)).await;
+            Ok(msg_id)
+        })
+        .await
+    }
+
+    pub async fn download_blob(
+        &self,
+        msg_id: String,
+        blob_id: String,
+        sink: Arc<dyn FileSink>,
+        listener: Arc<dyn TransferListener>,
+    ) -> Result<FileItem, OtError> {
+        let (client, local) = (self.client.clone(), self.local.clone());
+        on_runtime(async move {
+            let item = local
+                .history()?
+                .into_iter()
+                .find(|i| i.msg_id == msg_id)
+                .and_then(|i| i.file.into_iter().chain(i.files).find(|f| f.blob_id == blob_id))
+                .ok_or_else(|| OtError::Invalid { message: "fichier inconnu".into() })?;
+            let blob: BlobId =
+                item.blob_id.parse().map_err(|e| OtError::Internal { message: format!("{e}") })?;
+            let sink = Arc::new(Sink { inner: sink, uri: std::sync::Mutex::new(None) });
+            client.download(&blob, sink.clone(), Arc::new(Listener(listener))).await?;
+            let uri =
+                sink.uri.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+            local.set_blob_uri(&msg_id, &blob_id, &uri)?;
+            Ok(FileItem { saved_uri: Some(uri), ..item })
+        })
+        .await
+    }
+
     pub async fn cancel_upload(&self, source_id: String) -> Result<(), OtError> {
         let client = self.client.clone();
         on_runtime(async move { Ok(client.cancel_upload(&source_id).await?) }).await
@@ -472,6 +548,7 @@ impl Outbox {
             to_user: None,
             to_device: None,
             auto_fill: false,
+            files: Vec::new(),
         }
     }
 
@@ -637,6 +714,7 @@ impl Forwarder {
                     to_user: None,
                     to_device: None,
                     auto_fill: false,
+                    files: Vec::new(),
                 }
                 .with_origin(&m.origin);
                 self.remember(m.msg_id, &received, &mut out);
@@ -660,6 +738,7 @@ impl Forwarder {
                     to_user: None,
                     to_device: None,
                     auto_fill,
+                    files: Vec::new(),
                 }
                 .with_origin(&o.origin);
                 self.remember(o.msg_id, &received, &mut out);
@@ -684,9 +763,33 @@ impl Forwarder {
                     to_user: None,
                     to_device: None,
                     auto_fill: false,
+                    files: Vec::new(),
                 }
                 .with_origin(&f.origin);
                 self.remember(f.msg_id, &received, &mut out);
+                Event::Message { received }
+            }
+            E::Post(p) => {
+                let received = Received {
+                    msg_id: p.msg_id.to_string(),
+                    from_name: self.name_of(&p.from),
+                    from_id: p.from.to_string(),
+                    created_at_ms: millis(p.created_at),
+                    kind: crate::ContentKind::File,
+                    body: p.text.clone().unwrap_or_default(),
+                    file: None,
+                    to: p.to.iter().map(DeviceId::to_string).collect(),
+                    outgoing: false,
+                    pending: false,
+                    from_user: None,
+                    from_service: false,
+                    to_user: None,
+                    to_device: None,
+                    auto_fill: false,
+                    files: p.files.iter().map(FileItem::from_post).collect(),
+                }
+                .with_origin(&p.origin);
+                self.remember(p.msg_id, &received, &mut out);
                 Event::Message { received }
             }
         };

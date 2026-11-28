@@ -27,7 +27,10 @@ mod uri;
 pub use client::{Backoff, Client, ClientConfig, Events, IDLE_TIMEOUT};
 pub use dedup::Dedup;
 pub use directory::{DeviceProfile, Person};
-pub use files::{FileInfo, FileMeta, PendingUpload, ReceivedFile, StoredFile};
+pub use files::{
+    Attachment, FileInfo, FileMeta, PendingUpload, PostInfo, PostItem, ReceivedFile, ReceivedPost,
+    StoredFile,
+};
 pub use identity::Identity;
 pub use invite::{InviteRedeemed, PersonInvitation, save_pending_invite};
 pub use keyring::{
@@ -55,7 +58,10 @@ pub use services::ServiceAdded;
 #[cfg(feature = "net")]
 pub use tls::TlsRoots;
 #[cfg(feature = "net")]
-pub use transfer::{ChunkSink, ChunkSource, OutgoingFile, Progress, TransferConfig};
+pub use transfer::{
+    ChunkSink, ChunkSource, OutgoingAttachment, OutgoingFile, OutgoingPost, Progress,
+    TransferConfig,
+};
 pub use types::{
     Accepted, AdminRoot, ClientError, Event, Origin, PairingInvitation, Received, ReceivedOtp,
     Target,

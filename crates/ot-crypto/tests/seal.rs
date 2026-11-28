@@ -249,6 +249,25 @@ fn read_is_only_sealed_under_the_group_key() {
 }
 
 #[test]
+fn post_is_only_sealed_between_my_devices_or_people() {
+    let sk = signer();
+    let env = envelope();
+    let post = Body::Post { text: Some("x".into()), files: Vec::new() };
+    let s = PairingSecret::generate();
+    let x = ExchangeKeyPair::generate().public_key();
+    for key in [
+        SealKey::Pairing { token_id: [1; 8], secret: &s },
+        SealKey::Invite { token_id: [1; 8], secret: &s },
+        SealKey::Device { recipient: x },
+        SealKey::PairQr { recipient: x, secret: &s },
+    ] {
+        assert!(matches!(seal(&env, key, &sk, &post), Err(CryptoError::Malformed(_))), "{key:?}");
+    }
+    let key = SealKey::Group { epoch: 1, key: &GroupKey::generate() };
+    assert!(seal(&env, key, &sk, &post).is_ok());
+}
+
+#[test]
 fn low_order_recipient_is_refused() {
     let env = envelope();
     let res = seal(&env, SealKey::Device { recipient: [0; 32] }, &signer(), &body());

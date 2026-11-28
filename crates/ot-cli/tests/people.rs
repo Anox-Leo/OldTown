@@ -43,15 +43,25 @@ async fn people_are_invited_talk_and_are_administered() {
 
     let path = root.path().join("note.txt");
     std::fs::write(&path, b"contenu du fichier").unwrap();
-    ot(&alice, &["send", "--file", path.to_str().unwrap(), "--to-user", "Bob"]).await;
+    let second = root.path().join("photo.jpg");
+    std::fs::write(&second, b"pas vraiment une photo").unwrap();
+    let (first, other) = (path.to_str().unwrap(), second.to_str().unwrap());
+    ot(&alice, &["send", "--file", first, "--file", other, "--to-user", "Bob", "deux", "pièces"])
+        .await;
     let got = received(&bob).await;
-    assert_eq!((&got["kind"], &got["name"]), (&"file".into(), &"note.txt".into()), "{got}");
+    assert_eq!((&got["kind"], &got["text"]), (&"post".into(), &"deux pièces".into()), "{got}");
     assert_eq!(got["from_user_name"], "Alice");
+    let files = got["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "un seul message pour les deux fichiers : {got}");
+    assert_eq!((&files[0]["name"], &files[1]["name"]), (&"note.txt".into(), &"photo.jpg".into()));
     let dir = root.path().join("reçus");
     std::fs::create_dir(&dir).unwrap();
-    let blob = got["blob_id"].as_str().unwrap();
-    ot(&bob, &["download", blob, "--to", dir.to_str().unwrap()]).await;
+    for f in files {
+        ot(&bob, &["download", f["blob_id"].as_str().unwrap(), "--to", dir.to_str().unwrap()])
+            .await;
+    }
     assert_eq!(std::fs::read(dir.join("note.txt")).unwrap(), b"contenu du fichier");
+    assert_eq!(std::fs::read(dir.join("photo.jpg")).unwrap(), b"pas vraiment une photo");
 
     let err = ot_fails(&alice, &["send", "--to-user", "Carol", "x"]).await;
     assert!(err.contains("personne introuvable") && err.contains("Bob"), "{err}");

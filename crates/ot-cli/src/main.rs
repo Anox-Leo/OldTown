@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use ot_core::{
     BlobId, Client, ClientConfig, ContentKind, Dedup, DeviceId, Event, Events, FileInfo, GroupInfo,
-    Identity, Origin, OutgoingFile, Person, Received, ReceivedOtp, TlsRoots,
+    Identity, Origin, OutgoingAttachment, OutgoingPost, Person, Received, ReceivedOtp, TlsRoots,
 };
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
@@ -69,9 +69,11 @@ enum Command {
         )]
         #[arg(long = "to-user", conflicts_with = "to")]
         to_user: Option<String>,
-        #[arg(help = "Fichier à envoyer. Relancer la même commande reprend un envoi interrompu")]
-        #[arg(long, conflicts_with = "text")]
-        file: Option<PathBuf>,
+        #[arg(
+            help = "Fichier à envoyer, répétable (32 au plus), avec le texte en légende ; un seul message. Relancer la même commande reprend un envoi interrompu"
+        )]
+        #[arg(long)]
+        file: Vec<PathBuf>,
     },
     #[command(about = "Affiche les messages reçus au fil de l'eau")]
     Listen {
@@ -346,14 +348,13 @@ fn main() -> Result<()> {
             Command::Init { server, name, device_id, force } => {
                 init(&home, server, name, device_id, force)
             }
-            Command::Send { file: Some(path), to_user: Some(user), .. } => {
-                people::send_file_to_user(&home, &path, &user).await
+            Command::Send { text, to, to_user, file } if !file.is_empty() => {
+                send_files(&home, &file, text, to, to_user).await
             }
-            Command::Send { text, to_user: Some(user), file: None, .. } => {
+            Command::Send { text, to_user: Some(user), .. } => {
                 people::send_to_user(&home, text, &user).await
             }
-            Command::Send { file: Some(path), to, .. } => send_file(&home, &path, to).await,
-            Command::Send { text, to, file: None, .. } => send(&home, text, to).await,
+            Command::Send { text, to, .. } => send(&home, text, to).await,
             Command::Listen { json, download_dir } => {
                 listen(&home, json, download_dir, offset).await
             }
@@ -459,6 +460,7 @@ fn start(home: &Home) -> Result<(Client, Events)> {
     let mut client =
         ClientConfig::new(config.server_url, device_id, home.load_key()?, Arc::new(home.keyring()));
     client.seen = home.load_seen();
+    client.features = vec![ot_core::proto::Feature::post_v1()];
     Ok(Client::start(client))
 }
 
@@ -522,31 +524,62 @@ async fn send(home: &Home, text: Vec<String>, to: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-async fn send_file(home: &Home, path: &std::path::Path, to: Vec<String>) -> Result<()> {
-    require_target(&to)?;
-    let group = group(home)?;
-    let recipients = to.iter().map(|name| resolve(&group, name)).collect::<Result<_>>()?;
-    let source = Arc::new(FileSource::open(path)?);
-    let name =
-        path.file_name().and_then(|n| n.to_str()).context("nom de fichier illisible")?.to_owned();
-    let size = ot_core::ChunkSource::size(&*source);
-    let file = OutgoingFile {
-        source_id: source_id(path)?,
-        name: name.clone(),
-        mime: guess_mime(path).to_owned(),
-        to: recipients,
-        to_user: None,
+async fn send_files(
+    home: &Home,
+    paths: &[PathBuf],
+    text: Vec<String>,
+    to: Vec<String>,
+    to_user: Option<String>,
+) -> Result<()> {
+    if to_user.is_none() {
+        require_target(&to)?;
+    }
+    let recipients = match to_user {
+        Some(_) => Vec::new(),
+        None => {
+            let group = group(home)?;
+            to.iter().map(|name| resolve(&group, name)).collect::<Result<_>>()?
+        }
     };
-
+    let mut files = Vec::with_capacity(paths.len());
+    let mut sources = Vec::with_capacity(paths.len());
+    let mut total = 0;
+    for path in paths {
+        let source = Arc::new(FileSource::open(path)?);
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("nom de fichier illisible")?
+            .to_owned();
+        total += ot_core::ChunkSource::size(&*source);
+        files.push(OutgoingAttachment {
+            source_id: source_id(path)?,
+            name,
+            mime: guess_mime(path).to_owned(),
+            thumb: None,
+            duration_ms: None,
+        });
+        let source: Arc<dyn ot_core::ChunkSource> = source;
+        sources.push((source, progress_bar()));
+    }
+    let text = Some(text.join(" ")).filter(|t| !t.trim().is_empty());
     let (client, mut events) = start(home)?;
-    connected(&mut events).await?;
-    eprintln!("envoi de {name} ({})…", human_size(size));
-    let res = client.send_file(file, source, progress_bar()).await;
+    let res = async {
+        connected(&mut events).await?;
+        let to_user = match &to_user {
+            Some(user) => Some(people::target(&client, user).await?),
+            None => None,
+        };
+        let post = OutgoingPost { text, files, to: recipients, to_user };
+        eprintln!("envoi de {} fichier(s) ({})…", paths.len(), human_size(total));
+        client.send_post(post, sources).await.map_err(|e| {
+            anyhow!("{e}\nRelancer la même commande reprend l'envoi là où il s'est arrêté.")
+        })
+    }
+    .await;
     client.shutdown().await;
-    let accepted = res.map_err(|e| {
-        anyhow!("{e}\nRelancer la même commande reprend l'envoi là où il s'est arrêté.")
-    })?;
-    eprintln!("\rfichier envoyé ({})", accepted.msg_id);
+    let (accepted, _) = res?;
+    eprintln!("\renvoyé ({})", accepted.msg_id);
     Ok(())
 }
 
@@ -700,6 +733,10 @@ fn print_event(event: &Event, names: &Names, json: bool, offset: UtcOffset) -> R
             print_file(&f.file, names, json, offset)?;
             return Ok(true);
         }
+        Event::Post(p) => {
+            print_post(p, names, json, offset)?;
+            return Ok(true);
+        }
         Event::Otp(o) => {
             print_otp(o, names, json, offset)?;
             return Ok(true);
@@ -787,6 +824,55 @@ fn print_file(f: &FileInfo, names: &Names, json: bool, offset: UtcOffset) -> Res
     Ok(())
 }
 
+fn print_post(
+    p: &ot_core::ReceivedPost,
+    names: &Names,
+    json: bool,
+    offset: UtcOffset,
+) -> Result<()> {
+    let from = names.device(&p.from);
+    if json {
+        let files: Vec<_> = p
+            .files
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "blob_id": f.file.blob_id,
+                    "name": f.file.name,
+                    "mime": f.file.mime,
+                    "size": f.file.size,
+                    "thumb": f.thumb.is_some(),
+                })
+            })
+            .collect();
+        let mut line = serde_json::json!({
+            "msg_id": p.msg_id.to_string(),
+            "from": p.from,
+            "from_name": from,
+            "created_at": p.created_at.format(&Rfc3339)?,
+            "kind": "post",
+            "text": p.text,
+            "files": files,
+        });
+        names.origin(&p.origin, &mut line);
+        println!("{line}");
+    } else {
+        let fmt = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
+        let when = p.created_at.to_offset(offset).format(&fmt)?;
+        let text = p.text.as_deref().map(|t| format!(" {t}")).unwrap_or_default();
+        println!("[{when}] {}{from} 📎 {} fichier(s){text}", names.copy(&p.origin), p.files.len());
+        for f in &p.files {
+            println!(
+                "    {} ({}) : ot download {}",
+                f.file.name,
+                human_size(f.file.size),
+                f.file.blob_id
+            );
+        }
+    }
+    Ok(())
+}
+
 fn print_message(m: &Received, names: &Names, json: bool, offset: UtcOffset) -> Result<()> {
     let from = names.device(&m.from);
     if json {
@@ -833,8 +919,13 @@ async fn listen(
         };
         let Some(event) = event else { break };
         refresh_names(&client, &event, &mut names).await;
-        if let (Event::File(f), Some(dir)) = (&event, &download_dir) {
-            let (client, dir, blob) = (client.clone(), dir.clone(), f.file.blob_id.clone());
+        let blobs: Vec<_> = match &event {
+            Event::File(f) => vec![f.file.blob_id.clone()],
+            Event::Post(p) => p.files.iter().map(|f| f.file.blob_id.clone()).collect(),
+            _ => Vec::new(),
+        };
+        for blob in blobs.into_iter().filter(|_| download_dir.is_some()) {
+            let (client, dir) = (client.clone(), download_dir.clone().unwrap_or_default());
             tokio::spawn(async move {
                 match fetch(&client, &blob, &dir).await {
                     Ok(path) => eprintln!("\rfichier enregistré : {}", path.display()),
@@ -845,6 +936,7 @@ async fn listen(
         let msg_id = match &event {
             Event::Message(m) => Some(m.msg_id),
             Event::File(f) => Some(f.file.msg_id),
+            Event::Post(p) => Some(p.msg_id),
             Event::Otp(o) => Some(o.msg_id),
             _ => None,
         };

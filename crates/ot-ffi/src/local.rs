@@ -193,6 +193,18 @@ impl Local {
         self.write_json(HISTORY, &items)
     }
 
+    pub fn set_blob_uri(&self, msg_id: &str, blob_id: &str, uri: &str) -> Result<(), OtError> {
+        let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut items = self.read_history()?;
+        for item in items.iter_mut().filter(|i| i.msg_id == msg_id) {
+            let files = item.file.iter_mut().chain(item.files.iter_mut());
+            for file in files.filter(|f| f.blob_id == blob_id) {
+                file.saved_uri = Some(uri.to_owned());
+            }
+        }
+        self.write_json(HISTORY, &items)
+    }
+
     pub fn clear_history(&self) -> Result<(), OtError> {
         let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.delete(HISTORY)?;

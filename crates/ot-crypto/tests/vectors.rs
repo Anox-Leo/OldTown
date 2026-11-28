@@ -3,8 +3,8 @@ use ot_crypto::directory::{
 };
 use ot_crypto::{
     Body, EpochKey, ExchangeKeyPair, FILE_CHUNK_SIZE, FileCipher, FileKey, GroupKey, InviteCode,
-    Member, OpenKey, Otp, PairingCode, PairingOffer, PairingSecret, Randomness, Roster, SealKey,
-    SigningKey, chunk_count, open, seal_with, token_id,
+    Member, OpenKey, Otp, PairingCode, PairingOffer, PairingSecret, PostFile, Randomness, Roster,
+    SealKey, SigningKey, chunk_count, open, seal_with, token_id,
 };
 use ot_proto::{DeviceId, Encoding, Envelope, Payload, Role, SignedBlob, Ulid, UserId, b64};
 use serde_json::{Value, json};
@@ -54,6 +54,40 @@ struct Vector {
     key: Value,
     to: &'static [&'static str],
     body: Body,
+}
+
+fn thumb(seed: u8) -> Vec<u8> {
+    let mut webp = b"RIFF\x38\0\0\0WEBPVP8 ".to_vec();
+    webp.extend((0..48).map(|i| seed.wrapping_add(i)));
+    webp
+}
+
+fn post() -> Body {
+    let file = |blob: &str, name: &str, mime: &str, size: u64, seed: u8| PostFile {
+        blob_id: blob.parse().unwrap(),
+        name: name.into(),
+        mime: mime.into(),
+        size,
+        chunk_size: FILE_CHUNK_SIZE,
+        chunks: chunk_count(size, FILE_CHUNK_SIZE).unwrap(),
+        key: FileKey::from_bytes(bytes(seed)),
+        nonce: bytes(seed + 40),
+        sha256: bytes(seed + 80),
+        thumb: None,
+        duration_ms: None,
+    };
+    let photo = PostFile {
+        thumb: Some(thumb(1)),
+        ..file(BLOB, "été 2026.jpg", "image/jpeg", 2_500_000, 80)
+    };
+    let video = PostFile {
+        thumb: Some(thumb(2)),
+        duration_ms: Some(42_000),
+        ..file("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", "VID_0042.mp4", "video/mp4", 48_000_000, 90)
+    };
+    let zip =
+        file("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6X", "factures.zip", "application/zip", 81_920, 100);
+    Body::Post { text: Some("Les photos de dimanche".into()), files: vec![photo, video, zip] }
 }
 
 fn vectors() -> Vec<Vector> {
@@ -171,6 +205,18 @@ fn vectors() -> Vec<Vector> {
                 sender_verified: true,
                 expires_at: 1_793_628_791,
             }),
+        },
+        Vector {
+            name: "group_post",
+            key: json!({"scheme": "group", "epoch": 1, "key": b64::encode(&bytes::<32>(10))}),
+            to: &[B, C],
+            body: post(),
+        },
+        Vector {
+            name: "multi_post",
+            key: multi_key(&[(B, 102), (C, 103)]),
+            to: &[B, C],
+            body: post(),
         },
         Vector {
             name: "group_read",

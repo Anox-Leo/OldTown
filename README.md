@@ -287,6 +287,7 @@ The admin sees who writes to you and when, never what.
   ot send --to phone "hello"             # to one of my devices (--to or --to-user is required)
   ot send --to phone https://example.org # a link
   ot send --file video.mp4 --to phone    # a file; run again to resume
+  ot send --file a.jpg --file b.pdf --to-user Bob "from Sunday"  # one message, caption included
   ot listen --download-dir ~/Downloads   # receive, files included
   ot otp-bridge --to brave               # relay one-time codes (OT_OTP_TO)
   ot users                               # people I can reach, their devices

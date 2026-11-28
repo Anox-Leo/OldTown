@@ -396,6 +396,19 @@ impl Core {
         to_json(&self.state.seal_file(source_id).map_err(js)?)
     }
 
+    #[wasm_bindgen(js_name = postThumbsThatFit)]
+    pub fn post_thumbs_that_fit(&self, draft: &str) -> Result<u32, JsError> {
+        let draft = serde_json::from_str(draft).map_err(js)?;
+        let kept = self.state.post_thumbs_that_fit(draft).map_err(js)?;
+        u32::try_from(kept).map_err(js)
+    }
+
+    #[wasm_bindgen(js_name = sealPost)]
+    pub fn seal_post(&self, post: &str) -> Result<String, JsError> {
+        let post = serde_json::from_str(post).map_err(js)?;
+        to_json(&self.state.seal_post(post).map_err(js)?)
+    }
+
     #[wasm_bindgen(js_name = forgetUpload)]
     pub fn forget_upload(&self, source_id: &str) -> Result<(), JsError> {
         self.state.forget_upload(source_id).map_err(js)
