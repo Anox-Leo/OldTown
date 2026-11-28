@@ -118,6 +118,7 @@ function onPush(e: Engine, push: Push): void {
   if (push.type === 'item') void deliverItem(e, push.item);
   if (push.type === 'state') void updateBadge(e.state());
   if (push.type === 'person-joined') void personJoined(push);
+  if (push.type === 'read') void clearRead(e, push.channel, push.until);
 }
 
 async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promise<void> {
@@ -260,10 +261,11 @@ async function handle(req: Request): Promise<unknown> {
   }
 }
 
-async function clearRead(e: Engine, channel: string): Promise<void> {
+async function clearRead(e: Engine, channel: string, until?: number): Promise<void> {
   const shown = Object.keys(await chrome.notifications.getAll());
   if (shown.length === 0) return;
-  const ids = notificationsToClear(shown, await e.history(), channel, e.state().device?.id);
+  const me = e.state().device?.id;
+  const ids = notificationsToClear(shown, await e.history(), channel, me, until);
   await Promise.all(ids.map((id) => chrome.notifications.clear(id)));
 }
 

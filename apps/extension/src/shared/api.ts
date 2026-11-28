@@ -196,11 +196,27 @@ export function notificationsToClear(
   items: readonly Item[],
   channel: string,
   me: string | undefined,
+  until = Infinity,
 ): string[] {
   const ids = new Set(shown);
   return items
-    .filter((i) => ids.has(i.msgId) && !i.outgoing && inChannel(i, channel, me))
+    .filter(
+      (i) =>
+        ids.has(i.msgId) &&
+        !i.outgoing &&
+        inChannel(i, channel, me) &&
+        (Date.parse(i.createdAt) || 0) <= until,
+    )
     .map((i) => i.msgId);
+}
+
+export function lastSeen(items: readonly Item[], channel: string, me: string | undefined): number {
+  let last = 0;
+  for (const i of items) {
+    const t = Date.parse(i.createdAt) || 0;
+    if (t > last && !i.outgoing && inChannel(i, channel, me)) last = t;
+  }
+  return last;
 }
 
 export function isPrimary(me: PersonView | undefined, device: string | undefined): boolean {
@@ -278,6 +294,7 @@ export type Push =
   | { type: 'state'; state: StateView }
   | { type: 'item'; item: Item }
   | { type: 'open'; channel: string }
+  | { type: 'read'; channel: string; until: number }
   | { type: 'person-joined'; user: string; name: string; deviceName: string; fingerprint: string };
 
 export const POPUP_PORT = 'popup';

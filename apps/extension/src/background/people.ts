@@ -10,6 +10,8 @@ import {
   request,
 } from './frames';
 
+export const FEATURES = ['read-v1'] as const;
+
 export const FRESH_MS = 60_000;
 export const CHANGED_DEBOUNCE_MS = 2_000;
 const PUBLISH_ATTEMPTS = 4;
@@ -189,7 +191,7 @@ export class People {
     }
     this.readAt = Date.now();
     const device = this.host.device();
-    const features = device ? core.declarationFrame('browser', []) : undefined;
+    const features = device ? core.declarationFrame('browser', [...FEATURES]) : undefined;
     if (features) {
       try {
         await client.call(features);

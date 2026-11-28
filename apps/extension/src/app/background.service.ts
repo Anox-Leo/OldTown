@@ -28,7 +28,7 @@ export class BackgroundService {
       if (push.type === 'state') this.state.set(push.state);
       else if (push.type === 'open') this.openChat.set(push.channel);
       else if (push.type === 'person-joined') this.joined.set(push);
-      else
+      else if (push.type === 'item')
         this.items.update((items) =>
           [push.item, ...items.filter((i) => i.msgId !== push.item.msgId)].slice(0, HISTORY_LEN),
         );
