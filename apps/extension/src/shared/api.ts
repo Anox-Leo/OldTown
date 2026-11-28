@@ -281,6 +281,7 @@ export type Request =
   | { type: 'forget' }
   | { type: 'send-file'; path: string; name: string; mime: string; size: number; to: string }
   | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
+  | { type: 'download-all'; msgId: string }
   | { type: 'mark-read'; channel: string }
   | { type: 'dismiss-lost' }
   | { type: 'refresh-directory' }

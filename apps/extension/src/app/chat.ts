@@ -17,6 +17,7 @@ import { FormsModule } from '@angular/forms';
 import {
   type FileView,
   type Item,
+  type PostFileRequest,
   type StateView,
   type TransferView,
   inChannel,
@@ -25,15 +26,38 @@ import {
 import { filePath, isExpired, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
+import {
+  MAX_POST_FILES,
+  type Mosaic,
+  duration,
+  isPhoto,
+  isVideo,
+  isVisual,
+  mosaic,
+} from '../shared/post';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { avatarColor, deviceKind, initials } from './devices';
 import { IconComponent } from './icon';
 import { connectionStatus, shortTime } from './status';
+import { preview } from './thumb';
+
+interface Pending {
+  id: string;
+  file: File;
+  video: boolean;
+  url?: string;
+}
 
 @Component({
   selector: 'app-chat',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[class.dropping]': 'dropping()',
+    '(dragover)': 'onDragOver($event)',
+    '(dragleave)': 'dropping.set(false)',
+    '(drop)': 'onDrop($event)',
+  },
   imports: [AvatarComponent, FormsModule, IconComponent],
   template: `
     @let s = state();
@@ -70,6 +94,7 @@ import { connectionStatus, shortTime } from './status';
           <div class="line">
             <div
               class="bubble"
+              [class.media]="!!item.files"
               [class.clickable]="clickable(item)"
               [attr.role]="clickable(item) ? 'button' : null"
               [attr.tabindex]="clickable(item) ? 0 : null"
@@ -77,7 +102,49 @@ import { connectionStatus, shortTime } from './status';
               (click)="activate(item)"
               (keydown.enter)="activate(item)"
             >
-              @if (item.file; as f) {
+              @if (item.files; as files) {
+                @let m = mosaicOf(files);
+                @if (m.tiles.length) {
+                  <div class="mosaic" [class]="'n' + m.tiles.length">
+                    @for (f of m.tiles; track f.blobId; let last = $last) {
+                      <button
+                        class="tile"
+                        [style.background-image]="thumbUrl(f)"
+                        [attr.aria-label]="f.name"
+                        (click)="openFile($event, item, f, last && m.more > 0)"
+                      >
+                        @if (!f.thumb) {
+                          <app-icon [name]="isVideo(f) ? 'video' : 'image'" [size]="28" />
+                        }
+                        @if (isVideo(f)) {
+                          <span class="play"><app-icon name="play" [size]="16" /></span>
+                          @if (f.durationMs !== undefined) {
+                            <span class="dur">{{ durationOf(f) }}</span>
+                          }
+                        }
+                        @if (last && m.more > 0) {
+                          <span class="more">+{{ m.more }}</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                }
+                @for (f of listed(item, m); track f.blobId) {
+                  <button class="doc" (click)="openFile($event, item, f, false)">
+                    <app-icon name="paperclip" />
+                    <span class="name">{{ f.name }}</span>
+                    <span class="meta small">{{ size(f.size) }}</span>
+                  </button>
+                }
+                @if (item.body) {
+                  <span class="text post-text">{{ item.body }}</span>
+                }
+                @if (!item.outgoing && files.length > 1) {
+                  <button class="link small all" (click)="downloadAll($event, item)">
+                    Tout télécharger
+                  </button>
+                }
+              } @else if (item.file; as f) {
                 <span class="file">
                   <app-icon name="paperclip" />
                   <span class="name">{{ f.name }}</span>
@@ -106,7 +173,8 @@ import { connectionStatus, shortTime } from './status';
                 }
               }
             </div>
-            @if (item.file; as f) {
+            @if (item.files) {
+            } @else if (item.file; as f) {
               @if (!item.outgoing && !expired(item)) {
                 <a
                   class="icon side"
@@ -169,21 +237,33 @@ import { connectionStatus, shortTime } from './status';
         } @else if (notice(); as n) {
           <p class="small muted notice">{{ n }}</p>
         }
+        @if (pending().length) {
+          <div class="pending" aria-label="Pièces jointes">
+            @for (p of pending(); track p.id) {
+              <div class="pend">
+                @if (p.url) {
+                  <div class="tile" [style.background-image]="'url(' + p.url + ')'"></div>
+                } @else {
+                  <div class="tile doc-tile">
+                    <app-icon [name]="p.video ? 'video' : 'filetext'" [size]="24" />
+                    <b>{{ extensionOf(p.file.name) }}</b>
+                  </div>
+                }
+                <button class="x" [attr.aria-label]="'Retirer ' + p.file.name" (click)="unpick(p)">
+                  <app-icon name="x" [size]="14" />
+                </button>
+              </div>
+            }
+          </div>
+        }
         <div class="row">
-          <input
-            #picker
-            type="file"
-            multiple
-            hidden
-            aria-hidden="true"
-            (change)="sendPicked(picker)"
-          />
+          <input #picker type="file" multiple hidden aria-hidden="true" (change)="pick(picker)" />
           <button
             class="icon"
             (click)="openSendFile(picker)"
             [disabled]="busy()"
-            title="Envoyer un fichier"
-            aria-label="Envoyer un fichier"
+            title="Joindre des fichiers"
+            aria-label="Joindre des fichiers"
           >
             <app-icon name="paperclip" />
           </button>
@@ -198,7 +278,7 @@ import { connectionStatus, shortTime } from './status';
           <button
             class="primary icon"
             (click)="send()"
-            [disabled]="busy() || !text.trim()"
+            [disabled]="busy() || (!text.trim() && !pending().length)"
             title="Envoyer (Entrée)"
             aria-label="Envoyer"
           >
@@ -393,6 +473,157 @@ import { connectionStatus, shortTime } from './status';
     .notice {
       margin: 0;
     }
+    :host(.dropping) .composer {
+      outline: 2px dashed var(--primary);
+      outline-offset: 4px;
+      border-radius: var(--radius-card);
+    }
+    .bubble.media {
+      padding: 4px;
+      width: 240px;
+      max-width: 100%;
+    }
+    .msg.out .bubble.media,
+    .msg.in .bubble.media {
+      border: none;
+    }
+    .mosaic {
+      display: grid;
+      gap: 4px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .mosaic.n1 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tile {
+      position: relative;
+      height: 100px;
+      padding: 0;
+      border: none;
+      border-radius: var(--radius-control);
+      overflow: hidden;
+      background: var(--tile) center / cover no-repeat;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mosaic.n1 .tile {
+      height: 160px;
+    }
+    .mosaic.n2 .tile {
+      height: 130px;
+    }
+    .mosaic.n3 .tile:first-child {
+      grid-column: span 2;
+      height: 120px;
+    }
+    .play {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-pill);
+      background: var(--backdrop);
+      color: var(--on-avatar);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .dur {
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--backdrop);
+      color: var(--on-avatar);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .more {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--backdrop);
+      color: var(--on-avatar);
+      font-size: var(--text-headline);
+      font-weight: 600;
+    }
+    .doc {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      margin-top: 4px;
+      padding: 6px 8px;
+      border: none;
+      border-radius: var(--radius-control);
+      background: none;
+      text-align: left;
+    }
+    .doc .name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .post-text {
+      padding: 6px 8px 0;
+    }
+    .all {
+      align-self: flex-start;
+      margin: 4px 8px 2px;
+    }
+    .pending {
+      display: flex;
+      gap: 10px;
+      padding: 8px 8px 0 2px;
+      overflow-x: auto;
+    }
+    .pend {
+      position: relative;
+      flex: none;
+      width: 64px;
+      height: 64px;
+      margin-top: 2px;
+    }
+    .pend .tile {
+      width: 100%;
+      height: 100%;
+      border-radius: var(--radius-card);
+    }
+    .doc-tile {
+      flex-direction: column;
+      gap: 2px;
+      background: var(--grouped);
+      color: var(--primary-text);
+    }
+    .doc-tile b {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .pend .x {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: var(--radius-pill);
+      border: 2px solid var(--screen);
+      background: var(--fg);
+      color: var(--screen);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
     .service {
       margin: 0;
       text-align: center;
@@ -484,6 +715,9 @@ export class ChatComponent {
   protected readonly copied = signal<string | undefined>(undefined);
   protected readonly expanded = signal<string | undefined>(undefined);
   protected text = '';
+  protected readonly pending = signal<Pending[]>([]);
+  protected readonly dropping = signal(false);
+  private readonly showAll = signal<string | undefined>(undefined);
 
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
 
@@ -533,10 +767,12 @@ export class ChatComponent {
   }
 
   protected clickable(item: Item): boolean {
+    if (item.files) return false;
     return !(item.file && (item.outgoing || this.expired(item)));
   }
 
   protected hint(item: Item): string {
+    if (item.files) return '';
     const f = item.file;
     if (f) return item.outgoing ? '' : isViewable(f.mime) ? 'Ouvrir' : 'Télécharger';
     return this.isLink(item) ? 'Ouvrir le lien' : 'Afficher en entier';
@@ -565,6 +801,133 @@ export class ChatComponent {
     a.click();
   }
 
+  protected mosaicOf(files: readonly FileView[]): Mosaic {
+    return mosaic(files);
+  }
+
+  protected listed(item: Item, m: Mosaic): FileView[] {
+    return this.showAll() === item.msgId ? (item.files ?? []) : m.others;
+  }
+
+  protected isVideo(f: FileView): boolean {
+    return isVideo(f.mime);
+  }
+
+  protected durationOf(f: FileView): string {
+    return duration(f.durationMs ?? 0);
+  }
+
+  protected thumbUrl(f: FileView): string | null {
+    return f.thumb ? `url(data:image/webp;base64,${f.thumb})` : null;
+  }
+
+  protected extensionOf(name: string): string {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : '';
+  }
+
+  protected async openFile(event: Event, item: Item, f: FileView, more: boolean): Promise<void> {
+    event.stopPropagation();
+    if (more) {
+      this.showAll.update((id) => (id === item.msgId ? undefined : item.msgId));
+      return;
+    }
+    if (!this.state().relayAccess && !f.cached) {
+      await this.grantRelay();
+      return;
+    }
+    if (isViewable(f.mime)) {
+      await chrome.tabs.create({ url: chrome.runtime.getURL(filePath(f.blobId, f.name).slice(1)) });
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = this.downloadPath(f);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.click();
+  }
+
+  protected async downloadAll(event: Event, item: Item): Promise<void> {
+    event.stopPropagation();
+    if (!this.state().relayAccess) {
+      await this.grantRelay();
+      return;
+    }
+    await this.bg.run({ type: 'download-all', msgId: item.msgId });
+  }
+
+  protected onDragOver(event: DragEvent): void {
+    if (!event.dataTransfer?.types.includes('Files') || this.person()?.role === 'service') return;
+    event.preventDefault();
+    this.dropping.set(true);
+  }
+
+  protected onDrop(event: DragEvent): void {
+    this.dropping.set(false);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length === 0) return;
+    event.preventDefault();
+    this.addPending(files);
+  }
+
+  protected pick(picker: HTMLInputElement): void {
+    this.addPending([...(picker.files ?? [])]);
+    picker.value = '';
+  }
+
+  private addPending(files: File[]): void {
+    const room = MAX_POST_FILES - this.pending().length;
+    const added = files.slice(0, Math.max(room, 0)).map((file): Pending => ({
+      id: crypto.randomUUID(),
+      file,
+      video: isVideo(file.type),
+      url: isPhoto(file.type) ? URL.createObjectURL(file) : undefined,
+    }));
+    this.pending.update((list) => [...list, ...added]);
+  }
+
+  protected unpick(p: Pending): void {
+    if (p.url) URL.revokeObjectURL(p.url);
+    this.pending.update((list) => list.filter((x) => x.id !== p.id));
+  }
+
+  private async sendPost(): Promise<boolean> {
+    const picked = this.pending();
+    const to = this.channel();
+    this.bg.error.set(undefined);
+    try {
+      const files: PostFileRequest[] = [];
+      for (const [i, p] of picked.entries()) {
+        const path = `outgoing/${crypto.randomUUID()}`;
+        await writeBlob(path, p.file, (done, total) => {
+          this.notice.set(`Préparation : ${Math.floor((done * 100) / total)} %`);
+        });
+        const shown = i < 4 && isVisual(p.file.type) ? await preview(p.file) : {};
+        files.push({
+          path,
+          name: p.file.name,
+          mime: p.file.type,
+          size: p.file.size,
+          ...(shown.thumb ? { thumb: shown.thumb } : {}),
+          ...(shown.durationMs !== undefined ? { durationMs: shown.durationMs } : {}),
+        });
+      }
+      this.notice.set(undefined);
+      const text = this.text;
+      for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
+      this.pending.set([]);
+      this.text = '';
+      void this.bg.request<string>({ type: 'send-post', text, files, to }).catch((e: unknown) => {
+        this.bg.error.set(e instanceof Error ? e.message : String(e));
+      });
+      return true;
+    } catch (e) {
+      this.notice.set(undefined);
+      this.bg.error.set(`Fichier non préparé : ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
   protected async openSendFile(picker: HTMLInputElement): Promise<void> {
     if (!this.state().relayAccess) {
       await this.grantRelay();
@@ -572,39 +935,6 @@ export class ChatComponent {
     }
     picker.value = '';
     picker.click();
-  }
-
-  protected async sendPicked(picker: HTMLInputElement): Promise<void> {
-    const files = [...(picker.files ?? [])];
-    if (files.length === 0) return;
-    const to = this.channel();
-    this.bg.error.set(undefined);
-    this.busy.set(true);
-    try {
-      for (const file of files) {
-        const path = `outgoing/${crypto.randomUUID()}`;
-        await writeBlob(path, file, (done, total) => {
-          this.notice.set(`Préparation de ${file.name} : ${Math.floor((done * 100) / total)} %`);
-        });
-        const req = {
-          type: 'send-file',
-          path,
-          name: file.name,
-          mime: file.type,
-          size: file.size,
-          to,
-        } as const;
-        void this.bg.request<string>(req).catch((e: unknown) => {
-          this.bg.error.set(e instanceof Error ? e.message : String(e));
-        });
-      }
-      this.notice.set(undefined);
-    } catch (e) {
-      this.bg.error.set(`Fichier non préparé : ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      this.busy.set(false);
-      picker.value = '';
-    }
   }
 
   protected async grantRelay(): Promise<void> {
@@ -628,6 +958,12 @@ export class ChatComponent {
   }
 
   protected async send(): Promise<void> {
+    if (this.pending().length) {
+      this.busy.set(true);
+      await this.sendPost();
+      this.busy.set(false);
+      return;
+    }
     if (!this.text.trim()) return;
     this.busy.set(true);
     const sent = await this.bg.run<string>({ type: 'send', text: this.text, to: this.channel() });

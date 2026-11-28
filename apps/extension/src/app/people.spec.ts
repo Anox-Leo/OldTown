@@ -29,7 +29,7 @@ import {
   validDeviceName,
 } from './devices';
 import { isExpired } from '../shared/files';
-import { postSummary } from '../shared/post';
+import { mosaic, postSummary } from '../shared/post';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
@@ -450,6 +450,27 @@ describe('envoi groupé : aperçu (H3)', () => {
       '2 fichiers',
     );
     expect(postSummary([f('devis.pdf', 'application/pdf')])).toBe('devis.pdf');
+  });
+
+  it('mosaïque : quatre photos ou vidéos au plus, « +N » au-delà, documents à part', () => {
+    const files = [
+      f('a.jpg', 'image/jpeg'),
+      f('devis.pdf', 'application/pdf'),
+      f('v.mp4', 'video/mp4'),
+      f('b.jpg', 'image/jpeg'),
+      f('c.jpg', 'image/jpeg'),
+      f('d.jpg', 'image/jpeg'),
+      f('e.jpg', 'image/jpeg'),
+    ];
+    const m = mosaic(files);
+    expect(m.tiles.map((x) => x.name)).toEqual(['a.jpg', 'v.mp4', 'b.jpg', 'c.jpg']);
+    expect(m.more).toBe(2);
+    expect(m.others.map((x) => x.name)).toEqual(['devis.pdf']);
+    expect(mosaic([f('devis.pdf', 'application/pdf')])).toEqual({
+      tiles: [],
+      more: 0,
+      others: [f('devis.pdf', 'application/pdf')],
+    });
   });
 
   it('l’aperçu d’un envoi groupé est son texte, sinon son résumé', () => {
