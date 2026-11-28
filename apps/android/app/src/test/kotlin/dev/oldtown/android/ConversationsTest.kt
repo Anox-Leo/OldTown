@@ -13,20 +13,15 @@ import dev.oldtown.android.ui.Attachment
 import dev.oldtown.android.ui.DeviceKind
 import dev.oldtown.android.ui.avatarColor
 import dev.oldtown.android.ui.channelOf
-import dev.oldtown.android.ui.conversations
 import dev.oldtown.android.ui.deviceKind
 import dev.oldtown.android.ui.inChannel
 import dev.oldtown.android.ui.initials
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.parseChannel
-import dev.oldtown.android.ui.personConversations
-import dev.oldtown.android.ui.preview
-import dev.oldtown.android.ui.railPeople
 import dev.oldtown.android.ui.readUntil
 import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.shortTime
-import dev.oldtown.android.ui.unread
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.FileItem
@@ -179,85 +174,6 @@ class ConversationsTest {
     }
 
     @Test
-    fun commandLineDevicesAreNotConversations() {
-        val list = conversations(
-            listOf(member(ME, "moi"), member("dev_tel", "tel"), member("dev_cli", "serveur")),
-            emptyList(),
-            ME,
-            listOf(device("dev_cli", "serveur", kind = "cli")),
-        )
-        assertEquals(listOf("dev_tel"), list.map { it.id })
-        assertEquals(DeviceKind.UNKNOWN, list[0].kind)
-    }
-
-    @Test
-    fun anOldItemSentToAllEntersNoConversation() {
-        val toAll = item("tous", "dev_tel", emptyList(), 9)
-        val list = conversations(listOf(member(ME, "moi"), member("dev_tel", "tel")), listOf(toAll), ME)
-        assertEquals(listOf("dev_tel"), list.map { it.id })
-        assertNull(list[0].last)
-    }
-
-    @Test
-    fun aPersonFirstThenHerReachableDevicesByName() {
-        val bob = person(
-            BOB,
-            "Bob",
-            listOf(
-                device("dev_b2", "bob-pc"),
-                device("dev_b1", "bob-phone", default = true, online = true),
-                device("dev_b3", "bob-vieux", upToDate = false),
-                device("dev_b4", "bob-cache", reachable = false),
-            ),
-        )
-        val last = item("x", "dev_b2", emptyList(), 5, fromUser = BOB)
-        val list = personConversations(bob, listOf(last), ME)
-        assertEquals(
-            listOf("user:usr_bob", "user:usr_bob/dev_b2", "user:usr_bob/dev_b1", "user:usr_bob/dev_b3"),
-            list.map { it.id },
-        )
-        assertEquals("Bob", list[0].name)
-        assertEquals(DeviceKind.PERSON, list[0].kind)
-        assertEquals(true, list[0].online)
-        assertEquals("x", list[0].last?.msgId)
-        assertEquals("x", list[1].last?.msgId)
-        assertNull(list[2].last)
-        assertEquals("par défaut", list[2].note)
-        assertEquals(true, list[3].outdated)
-        assertEquals("pas à jour, ne recevra rien", list[3].note)
-    }
-
-    @Test
-    fun aServiceHasOnlyItsConversation() {
-        val svc = person("usr_svc", "Notifier", listOf(device("dev_n", "notifier-1")), service = true)
-        assertEquals(listOf("user:usr_svc"), personConversations(svc, emptyList(), ME).map { it.id })
-    }
-
-    private val people = listOf(person("usr_me", "Alice"), person(BOB, "Bob"), person(CAROL, "Carol"), person("usr_dan", "Dan"))
-
-    @Test
-    fun otherPeopleMostRecentlyActiveFirstThenByName() {
-        val items = listOf(
-            item("1", "dev_bob", emptyList(), 1, fromUser = BOB),
-            item("2", ME, emptyList(), 2, outgoing = true, toUser = "usr_dan"),
-        )
-        assertEquals(listOf("Dan", "Bob", "Carol"), railPeople(people, items, "usr_me").map { it.name })
-    }
-
-    @Test
-    fun unreadSinceTheLastOpening() {
-        val items = listOf(
-            item("1", "dev_bob", emptyList(), 1, fromUser = BOB),
-            item("2", "dev_bob", emptyList(), 3, fromUser = BOB),
-            item("3", ME, emptyList(), 4, outgoing = true, toUser = BOB),
-            item("4", "dev_carol", emptyList(), 4, fromUser = CAROL),
-        )
-        assertEquals(2, unread(items, BOB, emptyMap()))
-        assertEquals(1, unread(items, BOB, mapOf(BOB to at(2))))
-        assertEquals(0, unread(items, BOB, mapOf(BOB to at(9))))
-    }
-
-    @Test
     fun initialsOfAName() {
         assertEquals("AL", initials("Alice"))
         assertEquals("JP", initials("Jean-Paul"))
@@ -274,21 +190,6 @@ class ConversationsTest {
         assertEquals(0xFFA68A22, avatarColor("dev_tel"))
         assertEquals(0xFF5A7488, avatarColor("Téléphone"))
         assertEquals(0xFFC4534F, avatarColor("01J9ZK3Q4W5E6R7T8Y9U0I1O2P"))
-    }
-
-    @Test
-    fun mostRecentlyActiveFirstWithoutAllMyDevices() {
-        val list = conversations(MEMBERS, listOf(sent("1", listOf("dev_c"), 1), sent("2", listOf("dev_b"), 2), sent("3", emptyList(), 3)), ME)
-        assertEquals(listOf("Bravo", "Charlie", "Alpha"), list.map { it.name })
-        assertEquals(listOf("2", "1", null), list.map { it.last?.msgId })
-        assertEquals(avatarColor("dev_b"), list[0].color)
-    }
-
-    @Test
-    fun previewOnOneLine() {
-        val received = item("a", "dev_tel", listOf(ME), 1, body = "ligne 1\nligne 2", fromName = "Téléphone")
-        assertEquals("ligne 1 ligne 2", preview(received))
-        assertEquals("Vous : ligne 1 ligne 2", preview(received.copy(outgoing = true)))
     }
 
     @Test
@@ -333,7 +234,6 @@ class ConversationsTest {
         assertEquals("10:05", shortTime(at(5), now = at(30), zone = utc))
         val earlier = ZonedDateTime.of(2026, 10, 3, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
         assertEquals("3 oct.", shortTime(earlier, now = at(30), zone = utc))
-        assertNull(conversations(MEMBERS, emptyList(), ME)[1].last)
     }
 
     private val readItems = listOf(

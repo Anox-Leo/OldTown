@@ -54,17 +54,15 @@ class ConversationsUiTest {
         loaded = true,
     )
 
-    private fun top(text: String) =
-        compose.onNode(hasText(text) and hasTestTag("conversation-name"), useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.top
+    private fun left(text: String) =
+        compose.onNode(hasText(text) and hasTestTag("band-name"), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
 
     @Test
-    fun byRecencyWithoutAllMyDevices() {
-        compose.setContent { OldTownTheme { HomeScreen(hub, person = null, onPerson = {}, open = {}) } }
-        val tops = listOf("Bravo", "Charlie", "Alpha").map(::top)
-        assertEquals(tops.sorted(), tops)
-        compose.onNodeWithText("Vous : message 2").assertExists()
-        compose.onNodeWithText("Vous : message 3").assertDoesNotExist()
+    fun myDevicesInTheBandByRecency() {
+        compose.setContent { OldTownTheme { HomeScreen(hub, open = {}) } }
+        val lefts = listOf("Bravo", "Charlie", "Alpha").map(::left)
+        assertEquals(lefts.sorted(), lefts)
     }
 
     @Test

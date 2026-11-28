@@ -49,32 +49,28 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   de commande), puis les autres personnes (sans les services), chacun du
   plus utilisé au moins utilisé (`shareTargets`, note 0033), raccourcis
   rangés de même.
-- **Conversations** (note 0033, comme l'extension) : l'accueil
-  (`ui/HomeScreen`) liste un appareil par
-  ligne (plus de « Tous mes appareils », note 0078 : un ancien envoi à
-  tous n'entre dans aucune conversation), du plus récemment actif au moins récent, avec présence (relue
-  toutes les 15 s au premier plan) ; `ui/ConversationScreen` montre les
-  bulles du canal (envois à droite) et envoie dans ce canal ; une
-  notification ouvre la conversation de son canal (`EXTRA_CHANNEL`). Règles
-  pures dans `ui/Conversations.kt` (`channelOf`, `inChannel`,
-  `deviceKind`, `avatarColor`, `conversations`, `personConversations`,
-  `railPeople`, `unread`, `initials`, `shareTargets`), recopiées de
-  l'extension et testées sous JVM avec les cas de `people.spec.ts` : les
-  garder identiques à `devices.ts`, `channelOf` et `inChannel`. Règles de
-  l'accueil v1.2 (E1), écrites ici d'abord et reprises par l'extension
-  (H1) avec les mêmes cas : `band` (mes appareils hors CLI et les
-  services, par activité), `personRows` (une ligne par personne),
-  `unread` par canal (`openedKey` : l'appareil, ou la personne),
-  `countLabel` (« 99+ »), `lastLine` (dernier message, pièce jointe en
-  quelques mots), `listDate`. La catégorie
-  d'un appareil est celle qu'il déclare dans l'annuaire (note 0068), jamais
-  devinée au nom.
+- **Accueil et conversations** (notes 0033, 0078, 0079) : l'accueil
+  (`ui/HomeScreen`) a un en-tête (logotype, « Mes appareils »,
+  « Réglages »), les alertes et transferts en tête, une bande
+  horizontale (`LazyRow`, une entrée = largeur utile / 3,6) de mes
+  appareils hors CLI et des services (pictogramme commun, note 0085), puis
+  « Messages » : une ligne par personne, jamais par appareil. Compteur de
+  non-lus en pastille (« 99+ »), présence relue toutes les 15 s au premier
+  plan. Plus de « Tous mes appareils » ni de barre latérale.
+  `ui/ConversationScreen` montre les bulles du canal (envois à droite) et
+  envoie dans ce canal ; une notification ouvre la conversation de son
+  canal (`EXTRA_CHANNEL`). Règles pures dans `ui/Conversations.kt`
+  (`channelOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
+  `shareTargets`, et pour l'accueil `band`, `personRows`, `unread` par
+  canal avec `openedKey`, `countLabel`, `lastLine`, `listDate`), testées
+  sous JVM avec les mêmes cas que `people.spec.ts` : une règle qui change
+  change des deux côtés. La catégorie d'un appareil est celle qu'il
+  déclare dans l'annuaire (note 0068), jamais devinée au nom.
 - **Personnes** (étape 10) : `RelayHub` tient l'annuaire vérifié
   (`people`, relu à chaque `DirectoryChanged`), les non-lus (`opened.json`,
   rangé par `ot-ffi`), les alertes de l'annuaire et la racine à publier
-  (D51 : adoptée d'office, publiée sur « Publier l'annuaire »). Barre
-  latérale de 72 dp (`ui/Rail`) dès qu'il y a une autre personne ou pour
-  l'admin ; canal `user:<id>` ou `user:<id>/<appareil>` ; un service n'a
+  (D51 : adoptée d'office, publiée sur « Publier l'annuaire »). Canal
+  `user:<id>` (les anciens `user:<id>/<appareil>` s'y rangent) ; un service n'a
   que sa conversation, sans zone d'envoi. Notifications des autres
   personnes sur leur canal (« Autres personnes »), titre « Bob · bob-phone ».
   Réglages : `PeopleSettings`, `MyDevicesScreen` ; administration dans

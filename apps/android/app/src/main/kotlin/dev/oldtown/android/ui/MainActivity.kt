@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +105,6 @@ private fun App() {
     val hub by RelayHub.state.collectAsStateWithLifecycle()
     val stack = remember { mutableStateListOf<Screen>() }
     var notice by remember { mutableStateOf<Notice?>(null) }
-    var person by rememberSaveable { mutableStateOf<String?>(null) }
     val invite by MainActivity.openInvite.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -118,7 +116,6 @@ private fun App() {
         MainActivity.openChannel.collect { channel ->
             if (channel == null) return@collect
             stack.clear()
-            person = (parseChannel(channel) as? ChannelTarget.Person)?.user
             stack.add(Screen.Conversation(channel))
             MainActivity.openChannel.value = null
         }
@@ -156,7 +153,7 @@ private fun App() {
             when (screen) {
                 null -> Box(Modifier.fillMaxSize())
                 "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
-                "home" -> HomeScreen(hub, person, onPerson = { person = it }, open = { stack.add(it) })
+                "home" -> HomeScreen(hub, open = { stack.add(it) })
                 Screen.Group -> GroupScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Settings -> SettingsScreen(hub, onBack = pop, onForgotten = { stack.clear() }, open = { stack.add(it) })
                 Screen.Sponsor -> SponsorScreen(onBack = pop)

@@ -2,6 +2,7 @@ package dev.oldtown.android.screens
 
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
+import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.DeviceState
@@ -21,6 +22,10 @@ object Sample {
     const val LAPTOP = "d-alice-laptop"
     const val DESKTOP = "d-alice-desktop"
     const val TERMINAL = "d-alice-cli"
+    const val TABLET = "d-alice-tablet"
+    const val DAVID = "u-david"
+    const val EMMA = "u-emma"
+    const val BILAN = "u-bilan"
     const val BOB_PHONE = "d-bob-phone"
     const val BOB_LAPTOP = "d-bob-laptop"
 
@@ -46,6 +51,7 @@ object Sample {
         toUser: String? = null,
         kind: ContentKind = ContentKind.TEXT,
         file: FileItem? = null,
+        files: List<FileItem> = emptyList(),
     ) = Received(
         msgId = id,
         fromId = from,
@@ -60,6 +66,19 @@ object Sample {
         fromUser = fromUser,
         toUser = toUser,
         toDevice = null,
+        files = files,
+    )
+
+    private fun photo(n: Int) =
+        FileItem(blobId = "blob-p$n", name = "IMG_20$n.jpg", mime = "image/jpeg", size = 2_400_000u, savedUri = null)
+
+    private fun person(id: String, name: String, service: Boolean = false) = PersonItem(
+        userId = id,
+        name = name,
+        isAdmin = false,
+        isService = service,
+        muted = false,
+        devices = listOf(device("d-$id", if (service) "relais" else "Téléphone", if (service) null else "phone", default = true)),
     )
 
     val people = listOf(
@@ -73,6 +92,7 @@ object Sample {
                 device(PHONE, "Téléphone", "phone", default = true, online = true),
                 device(LAPTOP, "Portable", "laptop", online = true),
                 device(DESKTOP, "Bureau", "desktop"),
+                device(TABLET, "Tablette", "tablet"),
                 device(TERMINAL, "Terminal", "cli", reachable = false),
             ),
         ),
@@ -103,9 +123,28 @@ object Sample {
             muted = false,
             devices = listOf(device("d-codes", "relais", null)),
         ),
+        person(DAVID, "David"),
+        person(EMMA, "Emma"),
+        person(BILAN, "Bilan", service = true),
     )
 
     val history = listOf(
+        text("p1", 6, "", BOB_PHONE, "Téléphone de Bob", fromUser = BOB, to = listOf(PHONE), files = (1..5).map(::photo)),
+        text("m3", 20, "Penser à sauvegarder les photos", DESKTOP, "Bureau", to = listOf(PHONE)),
+        text("c3", 25, "Code de connexion : 771 204", "d-codes", "relais", fromUser = CODES, to = listOf(PHONE)),
+        text("c2", 70, "Code de connexion : 120 553", "d-codes", "relais", fromUser = CODES, to = listOf(PHONE)),
+        text(
+            "d1",
+            1_500,
+            "Devis cuisine.pdf",
+            "d-$DAVID",
+            "Téléphone",
+            fromUser = DAVID,
+            to = listOf(PHONE),
+            file = FileItem(blobId = "blob-d", name = "Devis cuisine.pdf", mime = "application/pdf", size = 310_000u, savedUri = null),
+        ),
+        text("e1", 3_000, "Bonne soirée, à demain !", "d-$EMMA", "Téléphone", fromUser = EMMA, to = listOf(PHONE)),
+        text("s1", 4_400, "Bilan de la nuit : tout va bien", "d-$BILAN", "relais", fromUser = BILAN, to = listOf(PHONE)),
         text("b5", 3, "Tu passes à quelle heure demain ?", BOB_PHONE, "Téléphone de Bob", fromUser = BOB, to = listOf(PHONE)),
         text("b4", 9, "Parfait, merci !", PHONE, "Téléphone", outgoing = true, toUser = BOB, to = listOf(BOB_PHONE)),
         text(
@@ -147,12 +186,21 @@ object Sample {
                 member(LAPTOP, "Portable"),
                 member(DESKTOP, "Bureau"),
                 member(TERMINAL, "Terminal"),
+                member(TABLET, "Tablette"),
             ),
         ),
         history = history,
         loaded = true,
         people = people,
-        opened = mapOf(BOB to ago(10), CAROLE to ago(400)),
+        opened = mapOf(BOB to ago(10), CAROLE to ago(400), EMMA to ago(0), LAPTOP to ago(0), BILAN to ago(0)),
+    )
+
+    val allRead = hub.copy(opened = (listOf(BOB, CAROLE, CODES, DAVID, EMMA, BILAN, LAPTOP, DESKTOP)).associateWith { now })
+
+    val sending = allRead.copy(
+        transfers = listOf(
+            Transfer("t1", "IMG_2041.jpg", upload = true, done = 640, total = 1_000, channel = userChannel(BOB)),
+        ),
     )
 
     val bobChannel = userChannel(BOB)
