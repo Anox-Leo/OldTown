@@ -229,6 +229,15 @@ enum DeviceCommand {
         #[arg(help = "Appareil (nom ou identifiant)")]
         device: String,
     },
+    #[command(
+        about = "Renomme un de mes appareils (ou, pour l'admin, l'appareil d'un service) : nouvelle version du roster, journal publié"
+    )]
+    Rename {
+        #[arg(help = "Appareil (nom ou identifiant)")]
+        device: String,
+        #[arg(help = "Nouveau nom, 1 à 64 caractères")]
+        name: String,
+    },
     #[command(about = "Appareil joignable par les autres personnes")]
     Reachable { device: String, state: OnOff },
     #[command(
@@ -353,6 +362,9 @@ fn main() -> Result<()> {
             Command::Devices => devices(&home).await,
             Command::Device(DeviceCommand::Kind { device, kind }) => {
                 people::device_kind(&home, &device, &kind).await
+            }
+            Command::Device(DeviceCommand::Rename { device, name }) => {
+                people::device_rename(&home, &device, &name).await
             }
             Command::Device(DeviceCommand::Default { device }) => {
                 people::device_principal(&home, &device).await

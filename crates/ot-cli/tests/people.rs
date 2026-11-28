@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-use common::{admin, invite, line_starting, ot, ot_fails, ot_stdout, relay, spawn};
+use common::{admin, invite, line_starting, ot, ot_fails, ot_stdout, relay, service, spawn};
 
 async fn received(home: &std::path::Path) -> serde_json::Value {
     let (_listen, mut lines) = spawn(home, &["listen", "--json"]);
@@ -81,9 +81,19 @@ async fn people_are_invited_talk_and_are_administered() {
     assert!(line.contains("portable") && line.contains("par défaut"), "{seen}");
     let err = ot_fails(&bob, &["device", "kind", "bob-cli", "toaster"]).await;
     assert!(err.contains("nature inconnue"), "{err}");
+    ot(&bob, &["device", "rename", "bob-cli", "Ordi de Bob"]).await;
+    let seen = ot_stdout(&alice, &["users"]).await;
+    assert!(seen.contains("Ordi de Bob") && !seen.contains("bob-cli"), "{seen}");
+    let mine = ot_stdout(&bob, &["group", "show"]).await;
+    assert!(mine.contains("Ordi de Bob"), "roster local renommé : {mine}");
+    let err = ot_fails(&bob, &["device", "rename", "Ordi de Bob", " espace"]).await;
+    assert!(err.contains("nom invalide"), "{err}");
+    let err = ot_fails(&alice, &["device", "rename", "Ordi de Bob", "x"]).await;
+    assert!(err.contains("l'admin ne renomme que"), "{err}");
     ot(&alice, &["admin", "rename", "Bob", "Robert"]).await;
     let seen = ot_stdout(&bob, &["users"]).await;
-    assert!(seen.contains("Robert  ") && !seen.contains("Bob  "), "{seen}");
+    let starts = |p: &str| seen.lines().any(|l| l.starts_with(p));
+    assert!(starts("Robert  ") && !starts("Bob  "), "{seen}");
 
     ot(&alice, &["admin", "link", "remove", "Robert", "Alice"]).await;
     let err = ot_fails(&bob, &["send", "--to-user", "Alice", "x"]).await;
@@ -91,4 +101,10 @@ async fn people_are_invited_talk_and_are_administered() {
     ot(&alice, &["admin", "revoke", "Robert"]).await;
     let seen = ot_stdout(&alice, &["users"]).await;
     assert!(!seen.contains("Robert"), "{seen}");
+
+    service(&alice, root.path(), &url, "Notifier", "notifier-1").await;
+    ot(&alice, &["admin", "link", "add", "Notifier", "Alice"]).await;
+    ot(&alice, &["device", "rename", "notifier-1", "relais-codes"]).await;
+    let seen = ot_stdout(&alice, &["admin", "users"]).await;
+    assert!(seen.contains("relais-codes") && !seen.contains("notifier-1"), "{seen}");
 }

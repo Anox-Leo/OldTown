@@ -71,8 +71,8 @@ impl Active<'_> {
             Frame::RosterPublish { user, seq, entry } => {
                 self.roster_publish(user, seq, &entry).await?
             }
-            Frame::DeviceUpdate { device, kind, reachable, default, features } => {
-                let changes = DeviceChanges { kind, reachable, default, features };
+            Frame::DeviceUpdate { device, name, kind, reachable, default, features } => {
+                let changes = DeviceChanges { name, kind, reachable, default, features };
                 self.device_update(device, &changes).await?
             }
             Frame::DeviceRevoke { device } => self.device_revoke(device).await?,

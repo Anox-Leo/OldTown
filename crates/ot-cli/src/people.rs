@@ -275,6 +275,22 @@ pub async fn device_kind(home: &Home, device: &str, kind: &str) -> Result<()> {
     update(home, device, DeviceSettings { kind: Some(kind), ..DeviceSettings::default() }).await
 }
 
+pub async fn device_rename(home: &Home, device: &str, name: &str) -> Result<()> {
+    let (client, mut events) = start(home)?;
+    let res = async {
+        connected(&mut events).await?;
+        let id = find_device(&client, device).await?;
+        tokio::time::timeout(COMMAND_TIMEOUT * 4, client.rename_device(&id, name))
+            .await
+            .context("pas de réponse du relais")??;
+        anyhow::Ok(id)
+    }
+    .await;
+    client.shutdown().await;
+    println!("{} s'appelle maintenant « {name} »", res?);
+    Ok(())
+}
+
 pub async fn device_principal(home: &Home, device: &str) -> Result<()> {
     update(home, device, DeviceSettings { default: Some(true), ..DeviceSettings::default() }).await
 }

@@ -166,7 +166,7 @@ impl OtClient {
                     })
                 })
                 .transpose()?;
-            let settings = ot_core::DeviceSettings { kind, reachable, default };
+            let settings = ot_core::DeviceSettings { name: None, kind, reachable, default };
             Ok(client.update_device(&device, settings).await?)
         })
         .await
@@ -188,6 +188,15 @@ impl OtClient {
                 client.send_read(&user, until).await?;
             }
             Ok(opened)
+        })
+        .await
+    }
+
+    pub async fn rename_device(&self, device: String, name: String) -> Result<(), OtError> {
+        let client = self.client.clone();
+        on_runtime(async move {
+            let device = parse_device(&device)?;
+            Ok(client.rename_device(&device, &name).await?)
         })
         .await
     }

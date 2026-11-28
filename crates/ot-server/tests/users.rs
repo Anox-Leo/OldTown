@@ -588,8 +588,13 @@ async fn roster_log_is_append_only_and_owned() {
 async fn device_profiles_follow_their_rules() {
     let n = net().await;
     let s = &n.store;
-    let mine =
-        |kind, reachable, default| DeviceChanges { kind, reachable, default, features: None };
+    let mine = |kind, reachable, default| DeviceChanges {
+        name: None,
+        kind,
+        reachable,
+        default,
+        features: None,
+    };
 
     s.update_device(
         &n.alice_phone.id,
@@ -943,6 +948,7 @@ async fn invitation_round_trip_over_websocket() {
     let (mut b, _) = Raw::login(&server, &bob).await;
     b.send(&Frame::DeviceUpdate {
         device: bob_id.clone(),
+        name: None,
         kind: Some(DeviceKind::Phone),
         reachable: None,
         default: None,
@@ -975,6 +981,7 @@ async fn invitation_round_trip_over_websocket() {
     assert_eq!(error_code(&mut b).await, ErrorCode::Conflict);
     b.send(&Frame::DeviceUpdate {
         device: bob_id.clone(),
+        name: None,
         kind: Some(DeviceKind::Phone),
         reachable: None,
         default: None,
@@ -1307,6 +1314,31 @@ async fn the_cli_revokes_by_exact_id_before_names() {
     assert_eq!(revoked.id, n.alice_phone.id);
     assert_eq!(n.store.revoke_device(target, 11).await.unwrap().id, decoy.id);
     assert_eq!(n.store.find_user(n.bob.as_str()).await.unwrap().id, n.bob);
+}
+
+#[tokio::test]
+async fn devices_are_renamed_by_their_person() {
+    let n = net().await;
+    let s = &n.store;
+    let rename = |name: &str| DeviceChanges { name: Some(name.into()), ..DeviceChanges::default() };
+    let name_of = |id| async move { s.device(id).await.unwrap().unwrap().name };
+
+    s.update_device(&n.bob_phone.id, &n.bob_laptop.id, &rename("Portable de Bob")).await.unwrap();
+    assert_eq!(name_of(&n.bob_laptop.id).await, "Portable de Bob");
+    s.update_device(&n.bob_laptop.id, &n.bob_laptop.id, &rename("Portable de Bob")).await.unwrap();
+
+    let r = s.update_device(&n.bob_phone.id, &n.bob_laptop.id, &rename("bob-phone")).await;
+    assert!(matches!(r, Err(StoreError::NameTaken(_))), "{r:?}");
+    let r = s.update_device(&n.bob_phone.id, &n.bob_laptop.id, &rename(" x")).await;
+    assert!(matches!(r, Err(StoreError::Invalid(_))), "{r:?}");
+    s.update_device(&n.carol_phone.id, &n.carol_phone.id, &rename("bob-phone")).await.unwrap();
+
+    let r = s.update_device(&n.alice_phone.id, &n.bob_phone.id, &rename("x")).await;
+    assert!(matches!(r, Err(StoreError::Forbidden(_))), "l'admin ne signe pas son roster : {r:?}");
+    let r = s.update_device(&n.carol_phone.id, &n.bob_phone.id, &rename("x")).await;
+    assert!(matches!(r, Err(StoreError::Forbidden(_))), "{r:?}");
+    s.update_device(&n.alice_phone.id, &n.notifier_1.id, &rename("relais-codes")).await.unwrap();
+    assert_eq!(name_of(&n.notifier_1.id).await, "relais-codes");
 }
 
 #[tokio::test]

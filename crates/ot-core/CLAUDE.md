@@ -75,6 +75,13 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   refuserait. « Lu » (`Secure::seal_read`, `Client::send_read`) : entre mes
   appareils `read-v1` seulement, en `0x01` ; reçu, il donne `Event::Read`
   sans entrer dans l'historique.
+- Renommer un appareil (note 0083, `Client::rename_device`) : le relais
+  d'abord (`device_update {name}` : forme, unicité, droits), puis, pour un
+  appareil de mon groupe, une nouvelle version du roster (même époque,
+  `Secure::rename_member`) diffusée au groupe et publiée au journal ; pour
+  un appareil de service (admin), une entrée du journal du service
+  (`next_service_entry` avec le membre renommé). Le nom affiché vient
+  toujours du roster vérifié.
 - Invitation et administration (étape 10) : l'état vit dans le `Keyring`
   (`invites.json` côté admin, `pending_invite.json` côté invité, avec le
   secret `S`) ; une demande d'invitation est vérifiée et rangée avant

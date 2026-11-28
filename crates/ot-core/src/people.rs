@@ -12,6 +12,7 @@ const PUBLISH_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeviceSettings {
+    pub name: Option<String>,
     pub kind: Option<DeviceKind>,
     pub reachable: Option<bool>,
     pub default: Option<bool>,
@@ -190,6 +191,7 @@ impl Client {
     ) -> Result<(), ClientError> {
         let frame = Frame::DeviceUpdate {
             device: device.clone(),
+            name: settings.name,
             kind: settings.kind,
             reachable: settings.reachable,
             default: settings.default,
@@ -198,6 +200,32 @@ impl Client {
         match self.call(frame).await? {
             Frame::DeviceUpdated { .. } => {}
             other => return Err(unexpected(&other)),
+        }
+        self.refresh_directory();
+        Ok(())
+    }
+
+    pub async fn rename_device(&self, device: &DeviceId, name: &str) -> Result<(), ClientError> {
+        if !ot_proto::valid_device_name(name) {
+            return Err(ClientError::Invalid(
+                "nom invalide : 1 à 64 caractères imprimables, sans espace autour".into(),
+            ));
+        }
+        let settings = DeviceSettings { name: Some(name.to_owned()), ..DeviceSettings::default() };
+        self.update_device(device, settings).await?;
+        let mine = self.group().await?.is_some_and(|g| g.member(device).is_some());
+        if mine {
+            let (d, n) = (device.clone(), name.to_owned());
+            self.with_effects(move |s| s.rename_member(&d, &n)).await?;
+            self.publish(Publish::IfBehind).await?;
+        } else {
+            let d = device.clone();
+            if let Some((user, mut member)) =
+                self.with_fresh(move |s| Ok(s.service_member_of(&d))).await?
+            {
+                member.name = name.to_owned();
+                self.publish_service(&user, Some(member)).await?;
+            }
         }
         self.refresh_directory();
         Ok(())

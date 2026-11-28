@@ -227,6 +227,41 @@ async fn a_service_is_republished_after_its_admin_device_is_removed() {
 }
 
 #[tokio::test]
+async fn the_admin_renames_a_service_device_in_its_journal() {
+    let net = admin().await;
+    let url = net.server.url();
+    let alice = net.alice.clone();
+    let (ca1, mut ea1) = online(&net.a[0], &url).await;
+    let (ca2, mut ea2) = online(&net.a[1], &url).await;
+    people_until(&ca1, &mut ea1, |p| person(p, &alice).is_some()).await;
+
+    let (n1, _cn1, mut en1, qr) = service_device(&url, "notifier-1").await;
+    let notifier = within(ca1.add_service_device("Notifier", &qr)).await.unwrap().user;
+    joined(&mut en1).await;
+    within(ca1.link_set(&notifier, &alice, true)).await.unwrap();
+    people_until(&ca1, &mut ea1, |p| listed(p, &notifier, 1)).await;
+
+    within(ca1.rename_device(&n1.id, "relais-codes")).await.unwrap();
+    let renamed = |p: &[Person]| {
+        person(p, &notifier)
+            .and_then(|n| n.roster.member(&n1.id))
+            .is_some_and(|m| m.name == "relais-codes")
+    };
+    people_until(&ca2, &mut ea2, renamed).await;
+
+    within(ca1.rename_device(&net.a[1].id, "alice-tablette")).await.unwrap();
+    people_until(&ca2, &mut ea2, |p| {
+        person(p, &alice)
+            .and_then(|a| a.roster.member(&net.a[1].id))
+            .is_some_and(|m| m.name == "alice-tablette")
+    })
+    .await;
+    let group = within(ca2.group()).await.unwrap().unwrap();
+    assert_eq!(group.member(&net.a[1].id).unwrap().name, "alice-tablette", "roster du groupe");
+    net.server.stop().await;
+}
+
+#[tokio::test]
 async fn only_the_admin_adds_service_devices() {
     let net = admin().await;
     let url = net.server.url();

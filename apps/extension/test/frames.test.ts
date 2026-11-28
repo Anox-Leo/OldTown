@@ -70,6 +70,7 @@ describe('golden de ot-proto', () => {
     expect(
       encode.request(
         request.deviceUpdate(update['device'] as string, {
+          name: 'alice-phone',
           kind: 'cli',
           reachable: false,
           default: false,

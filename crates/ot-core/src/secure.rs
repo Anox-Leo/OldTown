@@ -346,6 +346,7 @@ impl Secure {
         }
         Some(Frame::DeviceUpdate {
             device: self.me.clone(),
+            name: None,
             kind,
             reachable: None,
             default: None,
@@ -1269,6 +1270,25 @@ impl Secure {
         fx.push(Effect::Emit(Event::PairingCompleted { device_id, name }));
         fx.push(Effect::Emit(Event::GroupChanged { epoch }));
         Ok(welcome)
+    }
+
+    pub fn rename_member(&mut self, id: &DeviceId, name: &str) -> Result<Vec<Effect>, ClientError> {
+        let (keys, roster) = self.group()?;
+        if roster.member(id).is_some_and(|m| m.name == name) {
+            return Ok(Vec::new());
+        }
+        let next =
+            roster::renamed(roster, id, name).map_err(|e| ClientError::Invalid(e.to_string()))?;
+        let epoch = keys.current;
+        let key = keys.current_key().ok_or(ClientError::NoGroup)?;
+        let broadcast = self
+            .seal_env(vec![], SealKey::Group { epoch, key }, &Body::Roster { roster: next.clone() })
+            .map_err(crypto)?;
+        let mut fx = Vec::new();
+        self.set_roster(next, &mut fx);
+        fx.push(Effect::Send(broadcast));
+        fx.push(Effect::Emit(Event::GroupChanged { epoch }));
+        Ok(fx)
     }
 
     pub fn rotate(
@@ -2434,6 +2454,29 @@ mod tests {
             Some(vec![ot_proto::Feature::users_v1()]),
             "une capacité retirée est redéclarée"
         );
+    }
+
+    #[test]
+    fn a_renamed_device_reaches_my_other_devices() {
+        let mut p = People::new(2, 1);
+        let tablet = p.a[1].id.clone();
+        let fx = p.a[0].secure.rename_member(&tablet, "Tablette du salon").unwrap();
+        let version = p.a[0].secure.info().unwrap().roster_version;
+        let env = fx
+            .iter()
+            .find_map(|f| match f {
+                Effect::Send(env) => Some(env.clone()),
+                _ => None,
+            })
+            .expect("roster diffusé");
+        let fx = p.a[1].receive(env);
+        assert!(fx.iter().any(|f| matches!(f, Effect::Emit(Event::GroupChanged { .. }))), "{fx:?}");
+        let info = p.a[1].secure.info().unwrap();
+        assert_eq!(info.roster_version, version);
+        assert_eq!(info.member(&tablet).unwrap().name, "Tablette du salon");
+        assert!(p.a[0].secure.rename_member(&tablet, "Tablette du salon").unwrap().is_empty());
+        let other = p.b[0].id.clone();
+        assert!(matches!(p.a[0].secure.rename_member(&other, "x"), Err(ClientError::Invalid(_))));
     }
 
     #[test]
