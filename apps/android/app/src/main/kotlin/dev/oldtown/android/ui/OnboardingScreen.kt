@@ -74,7 +74,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
         step = Step.Intro
         scope.launch {
             try {
-                joinInvite(RelayHub.store(context), serverUrl, inviteCode, name)
+                joinInvite(RelayHub.store(context), serverUrl, inviteCode, name, null)
                 RelayHub.reload(context)
                 RelayHub.ensureStarted(context)
             } catch (e: OtException) {
@@ -99,7 +99,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
         step = Step.Intro
         scope.launch {
             try {
-                join(RelayHub.store(context), serverUrl, pairingCode, name)
+                join(RelayHub.store(context), serverUrl, pairingCode, name, null)
                 RelayHub.reload(context)
                 RelayHub.ensureStarted(context)
             } catch (e: OtException) {

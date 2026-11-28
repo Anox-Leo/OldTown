@@ -215,7 +215,7 @@ enum PairCommand {
 #[derive(Subcommand)]
 enum DeviceCommand {
     #[command(
-        about = "Nature d'un appareil : phone, laptop, desktop, browser ou cli (une CLI n'est jamais joignable ni par défaut)"
+        about = "Nature d'un appareil : phone, tablet, laptop, desktop, browser ou cli (une CLI n'est jamais joignable ni par défaut)"
     )]
     Kind {
         #[arg(help = "Appareil (nom ou identifiant)")]

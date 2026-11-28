@@ -231,8 +231,14 @@ fn optional_fields_may_be_absent() {
         }
     );
     assert_eq!(frame.to_json(), only_name);
-    let future =
+    let tablet =
         format!(r#"{{"v":1,"t":"device_update","device":"{ALICE_PHONE}","kind":"tablet"}}"#);
+    assert!(matches!(
+        Frame::from_json(&tablet).unwrap(),
+        Frame::DeviceUpdate { kind: Some(DeviceKind::Tablet), .. }
+    ));
+    let future =
+        format!(r#"{{"v":1,"t":"device_update","device":"{ALICE_PHONE}","kind":"watch"}}"#);
     assert!(matches!(
         Frame::from_json(&future).unwrap(),
         Frame::DeviceUpdate { kind: Some(DeviceKind::Unknown), .. }
