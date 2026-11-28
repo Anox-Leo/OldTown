@@ -2,8 +2,10 @@ import init from '../wasm/ot_wasm.js';
 import type { Item, OffscreenMessage, Push, Reply, Request, StateView } from '../shared/api';
 import {
   POPUP_PORT,
+  alertsOnArrival,
   channelOf,
   notificationsToClear,
+  primaryOf,
   shortcutChannel,
   userChannel,
 } from '../shared/api';
@@ -464,10 +466,12 @@ async function deliver(e: Engine, item: Item): Promise<void> {
 
 async function deliverItem(e: Engine, item: Item): Promise<void> {
   if (item.outgoing) return;
+  const alerted = alertsOnArrival(item, primaryOf(e.state()));
   if (item.kind === 'otp') {
-    await deliverOtp(e, item);
+    await deliverOtp(e, item, alerted);
     return;
   }
+  if (!alerted) return;
   const file = item.file;
   if (!file) {
     await deliver(e, item);
@@ -494,11 +498,11 @@ async function deliverItem(e: Engine, item: Item): Promise<void> {
   await notify(e, item);
 }
 
-async function deliverOtp(e: Engine, item: Item): Promise<void> {
+async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void> {
   const otp = item.otp;
   if (!otp || !isLive(otp.expiresAt)) return;
   if (!autoFillAllowed(item)) {
-    if (popups.size > 0) return;
+    if (popups.size > 0 || !alerted) return;
     await chrome.notifications.create(item.msgId, {
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
@@ -527,7 +531,7 @@ async function deliverOtp(e: Engine, item: Item): Promise<void> {
     }
     grant = !filled && !(await chrome.permissions.contains({ origins: OTP_ORIGINS }));
   }
-  if (popups.size > 0) return;
+  if (popups.size > 0 || !alerted) return;
   const from = otp.senderName ? `${otp.senderName} (${otp.senderDomain})` : otp.senderDomain;
   await chrome.notifications.create(item.msgId, {
     type: 'basic',

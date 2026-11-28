@@ -203,6 +203,26 @@ export function notificationsToClear(
     .map((i) => i.msgId);
 }
 
+export function isPrimary(me: PersonView | undefined, device: string | undefined): boolean {
+  const mine = me?.devices ?? [];
+  const self = mine.find((d) => d.device_id === device);
+  if (!self) return true;
+  return self.default || !mine.some((d) => d.default);
+}
+
+export function alertsOnArrival(item: Item, primary: boolean): boolean {
+  if (item.outgoing) return false;
+  if (item.fromUser !== undefined) return primary;
+  return item.toUser === undefined;
+}
+
+export function primaryOf(state: Pick<StateView, 'people' | 'me' | 'device'>): boolean {
+  return isPrimary(
+    state.people.find((p) => p.user === state.me),
+    state.device?.id,
+  );
+}
+
 export interface RelayDevice {
   id: string;
   name: string;

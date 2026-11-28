@@ -22,7 +22,7 @@ import {
   inChannel,
   parseChannel,
 } from '../shared/api';
-import { filePath, isViewable } from '../shared/files';
+import { filePath, isExpired, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import { AvatarComponent } from './avatar';
@@ -86,7 +86,9 @@ import { connectionStatus, shortTime } from './status';
                 @if (progress(item); as p) {
                   <progress class="thin" [value]="p.done" [max]="p.total || 1"></progress>
                 }
-                @if (f.error; as e) {
+                @if (expired(item)) {
+                  <span class="meta small">Fichier expiré</span>
+                } @else if (f.error; as e) {
                   <span class="error small">{{ e }}</span>
                 }
               } @else {
@@ -105,7 +107,7 @@ import { connectionStatus, shortTime } from './status';
               }
             </div>
             @if (item.file; as f) {
-              @if (!item.outgoing) {
+              @if (!item.outgoing && !expired(item)) {
                 <a
                   class="icon side"
                   [href]="downloadPath(f)"
@@ -526,8 +528,12 @@ export class ChatComponent {
     void this.grantRelay();
   }
 
+  protected expired(item: Item): boolean {
+    return !!item.file && !item.outgoing && isExpired(item.file, item.createdAt);
+  }
+
   protected clickable(item: Item): boolean {
-    return !(item.file && item.outgoing);
+    return !(item.file && (item.outgoing || this.expired(item)));
   }
 
   protected hint(item: Item): string {
@@ -543,7 +549,7 @@ export class ChatComponent {
       else this.expanded.update((id) => (id === item.msgId ? undefined : item.msgId));
       return;
     }
-    if (item.outgoing) return;
+    if (item.outgoing || this.expired(item)) return;
     if (!this.state().relayAccess && !f.cached) {
       await this.grantRelay();
       return;

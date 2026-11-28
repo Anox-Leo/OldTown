@@ -8,7 +8,7 @@ import {
   parseJoin,
   version,
 } from '../wasm/ot_wasm.js';
-import { HISTORY_LEN, parseChannel } from '../shared/api';
+import { HISTORY_LEN, alertsOnArrival, parseChannel, primaryOf } from '../shared/api';
 import type {
   Connection,
   DeviceView,
@@ -502,9 +502,13 @@ export class Engine {
         await this.addToHistory(item);
         this.push({ type: 'item', item });
         void this.pruneCache().catch((err: unknown) => this.log('nettoyage des fichiers', err));
-        if (e.size <= AUTO_CACHE_MAX && this.deps.files && !this.relayAccess) {
+        const auto =
+          e.size <= AUTO_CACHE_MAX &&
+          !!this.deps.files &&
+          alertsOnArrival(item, primaryOf(this.state()));
+        if (auto && !this.relayAccess) {
           await this.updateFile(e.msg_id, { error: NO_RELAY_ACCESS });
-        } else if (e.size <= AUTO_CACHE_MAX && this.deps.files) {
+        } else if (auto) {
           void this.cacheFile(e.msg_id);
         }
         return;
