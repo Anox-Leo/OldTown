@@ -18,6 +18,7 @@ import dev.oldtown.android.files.FileAction
 import dev.oldtown.android.files.FileTransfers
 import dev.oldtown.android.files.fileActions
 import dev.oldtown.android.files.humanSize
+import dev.oldtown.android.files.isExpired
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
@@ -238,7 +239,7 @@ object Notifications {
                     openConversation(context, item, id)
                 },
             )
-        for (action in fileActions(saved != null)) {
+        for (action in fileActions(saved != null, isExpired(item.createdAtMs, System.currentTimeMillis()))) {
             val (label, intent) = when (action) {
                 FileAction.DOWNLOAD -> R.string.action_download to PendingIntent.getForegroundService(
                     context,
@@ -317,12 +318,12 @@ object Notifications {
     private fun shownMessages(context: Context): List<Pair<Int, Long>> =
         activeMessages(context).map { it.id to it.postTime }
 
-    fun clearRead(context: Context, channel: String) {
+    fun clearRead(context: Context, channel: String, until: Long = Long.MAX_VALUE) {
         val active = activeMessages(context)
         val shown = active.mapNotNull { it.notification.extras.getString(EXTRA_MSG_ID) }
         if (shown.isEmpty()) return
         val state = RelayHub.state.value
-        val read = notificationsToClear(shown, state.history, channel, state.device?.deviceId)
+        val read = notificationsToClear(shown, state.history, channel, state.device?.deviceId, until)
         if (read.isEmpty()) return
         val manager = NotificationManagerCompat.from(context)
         for (msgId in read) manager.cancel(idOf(msgId))

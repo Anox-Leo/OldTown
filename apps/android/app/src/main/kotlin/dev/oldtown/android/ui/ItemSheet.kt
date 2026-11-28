@@ -23,6 +23,7 @@ import dev.oldtown.android.files.FileAction
 import dev.oldtown.android.files.FileTransfers
 import dev.oldtown.android.files.fileActions
 import dev.oldtown.android.files.humanSize
+import dev.oldtown.android.files.isExpired
 import dev.oldtown.android.notify.Clipboard
 import dev.oldtown.android.notify.MessageAction
 import dev.oldtown.android.notify.Notifications
@@ -115,8 +116,13 @@ private fun FileSheetBody(item: Received, file: dev.oldtown.core.FileItem, onDis
     if (item.outgoing) return
     Spacer(Modifier.height(20.dp))
     val saved = file.savedUri
+    val expired = isExpired(item.createdAtMs, System.currentTimeMillis())
+    if (saved == null && expired) {
+        Text("Expiré", style = MaterialTheme.typography.bodyMedium, color = Ot.colors.muted)
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (action in fileActions(saved != null)) {
+        for (action in fileActions(saved != null, expired)) {
             when (action) {
                 FileAction.DOWNLOAD -> OtButton("Télécharger", {
                     RelayHub.download(context, item.msgId)

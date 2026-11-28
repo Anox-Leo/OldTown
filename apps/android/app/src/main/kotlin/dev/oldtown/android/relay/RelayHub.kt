@@ -2,6 +2,7 @@ package dev.oldtown.android.relay
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.oldtown.android.secrets.KeystoreSecretStore
 import dev.oldtown.android.ui.ChannelTarget
@@ -145,9 +146,19 @@ object RelayHub {
         }
     }
 
-    suspend fun markOpened(context: Context, user: String) = withContext(Dispatchers.IO) {
-        val all = dev.oldtown.core.markOpened(store(context), user, System.currentTimeMillis())
+    suspend fun markRead(context: Context, user: String, until: Long) {
+        val all = try {
+            _client.value?.markRead(user, until)
+                ?: withContext(Dispatchers.IO) { dev.oldtown.core.markOpened(store(context), user, until) }
+        } catch (e: OtException) {
+            Log.w(TAG, "lu non envoyé à mes autres appareils : ${e.message}")
+            withContext(Dispatchers.IO) { dev.oldtown.core.opened(store(context)) }
+        }
         _state.update { it.copy(opened = all) }
+    }
+
+    internal fun applyRead(user: String, until: Long) = _state.update { s ->
+        s.copy(opened = s.opened + (user to maxOf(s.opened[user] ?: 0L, until)))
     }
 
     suspend fun publishDirectory(context: Context) {
@@ -241,6 +252,7 @@ object RelayHub {
         _notices.tryEmit(notice)
     }
 
+    private const val TAG = "OldTown"
     private const val CLIENT_TIMEOUT_MS = 10_000L
     private const val HISTORY_LEN = 100
     private const val MAX_ALERTS = 20

@@ -11,7 +11,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-enum class DeviceKind { PHONE, LAPTOP, DESKTOP, BROWSER, CLI, UNKNOWN, PERSON }
+enum class DeviceKind { PHONE, TABLET, LAPTOP, DESKTOP, BROWSER, CLI, UNKNOWN, PERSON }
 
 const val NO_CHANNEL = ""
 
@@ -19,6 +19,7 @@ const val USER_CHANNEL = "user:"
 
 fun deviceKind(kind: String?): DeviceKind = when (kind) {
     "phone" -> DeviceKind.PHONE
+    "tablet" -> DeviceKind.TABLET
     "laptop" -> DeviceKind.LAPTOP
     "desktop" -> DeviceKind.DESKTOP
     "browser" -> DeviceKind.BROWSER
@@ -63,9 +64,22 @@ fun inChannel(item: Received, channel: String, me: String?): Boolean {
     }
 }
 
-fun notificationsToClear(shown: Collection<String>, items: List<Received>, channel: String, me: String?): List<String> {
+fun notificationsToClear(
+    shown: Collection<String>,
+    items: List<Received>,
+    channel: String,
+    me: String?,
+    until: Long = Long.MAX_VALUE,
+): List<String> {
     val ids = shown.toSet()
-    return items.filter { it.msgId in ids && !it.outgoing && inChannel(it, channel, me) }.map { it.msgId }
+    return items
+        .filter { it.msgId in ids && !it.outgoing && it.createdAtMs <= until && inChannel(it, channel, me) }
+        .map { it.msgId }
+}
+
+fun readUntil(items: List<Received>, channel: String, me: String?): Long? {
+    val user = (parseChannel(channel) as? ChannelTarget.Person)?.user ?: return null
+    return items.filter { !it.outgoing && it.fromUser == user && inChannel(it, channel, me) }.maxOfOrNull { it.createdAtMs }
 }
 
 fun recipientsOf(channel: String): List<String> {

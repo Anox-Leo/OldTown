@@ -4,10 +4,15 @@ import dev.oldtown.android.notify.MessageAction.COPY
 import dev.oldtown.android.notify.MessageAction.OPEN
 import dev.oldtown.android.notify.MessageAction.SHARE
 import dev.oldtown.android.notify.actionsFor
+import dev.oldtown.android.notify.alertsOnArrival
+import dev.oldtown.android.notify.isPrimary
 import dev.oldtown.android.notify.isWebLink
 import dev.oldtown.android.notify.preview
 import dev.oldtown.android.notify.senderTitle
 import dev.oldtown.core.ContentKind
+import dev.oldtown.core.PersonDevice
+import dev.oldtown.core.PersonItem
+import dev.oldtown.core.Received
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,5 +59,58 @@ class MessageActionsTest {
         assertEquals("Bob · bob-phone", senderTitle("Bob", "bob-phone"))
         assertEquals("Notifier", senderTitle("Notifier", ""))
         assertEquals("Notifier", senderTitle("Notifier", "Notifier"))
+    }
+
+    private fun device(id: String, default: Boolean) =
+        PersonDevice(deviceId = id, name = id, kind = "phone", reachable = true, default = default, upToDate = true, online = false)
+
+    private fun me(vararg devices: PersonDevice) =
+        PersonItem(userId = "usr_me", name = "Alice", isAdmin = false, isService = false, muted = false, devices = devices.toList())
+
+    private fun received(fromUser: String? = null, toUser: String? = null, outgoing: Boolean = false) = Received(
+        msgId = "m",
+        fromId = "dev_x",
+        fromName = "x",
+        createdAtMs = 1,
+        kind = ContentKind.TEXT,
+        body = "salut",
+        file = null,
+        to = listOf("dev_me"),
+        outgoing = outgoing,
+        pending = false,
+        fromUser = fromUser,
+        toUser = toUser,
+    )
+
+    @Test
+    fun theMainDeviceIsTheOneMarkedDefault() {
+        val mine = me(device("dev_me", default = true), device("dev_pc", default = false))
+        assertTrue(isPrimary(mine, "dev_me"))
+        assertFalse(isPrimary(mine, "dev_pc"))
+    }
+
+    @Test
+    fun withoutAnyMainDeviceOrDirectoryEveryDeviceStaysLoud() {
+        assertTrue(isPrimary(me(device("dev_me", false), device("dev_pc", false)), "dev_me"))
+        assertTrue(isPrimary(null, "dev_me"))
+        assertTrue(isPrimary(me(device("dev_pc", true)), "dev_me"))
+    }
+
+    @Test
+    fun onlyTheMainDeviceAlertsForAnotherPersonOrAService() {
+        val fromBob = received(fromUser = "usr_bob")
+        assertTrue(alertsOnArrival(fromBob, primary = true))
+        assertFalse(alertsOnArrival(fromBob, primary = false))
+    }
+
+    @Test
+    fun aMessageFromOneOfMyDevicesAlwaysAlerts() {
+        assertTrue(alertsOnArrival(received(), primary = false))
+    }
+
+    @Test
+    fun myOwnMessagesAndTheirCopiesNeverAlert() {
+        assertFalse(alertsOnArrival(received(toUser = "usr_bob"), primary = true))
+        assertFalse(alertsOnArrival(received(outgoing = true), primary = true))
     }
 }
