@@ -80,6 +80,7 @@ fn golden_directory_frames() {
         "device_update",
         Frame::DeviceUpdate {
             device: dev(ALICE_PHONE),
+            name: Some("alice-phone".into()),
             kind: Some(DeviceKind::Cli),
             reachable: Some(false),
             default: Some(false),
@@ -207,12 +208,29 @@ fn optional_fields_may_be_absent() {
         Frame::from_json(&only_kind).unwrap(),
         Frame::DeviceUpdate {
             device: dev(ALICE_PHONE),
+            name: None,
             kind: Some(DeviceKind::Cli),
             reachable: None,
             default: None,
             features: None,
         }
     );
+    let only_name = format!(
+        r#"{{"v":1,"t":"device_update","device":"{ALICE_PHONE}","name":"Tablette du salon"}}"#
+    );
+    let frame = Frame::from_json(&only_name).unwrap();
+    assert_eq!(
+        frame,
+        Frame::DeviceUpdate {
+            device: dev(ALICE_PHONE),
+            name: Some("Tablette du salon".into()),
+            kind: None,
+            reachable: None,
+            default: None,
+            features: None,
+        }
+    );
+    assert_eq!(frame.to_json(), only_name);
     let future =
         format!(r#"{{"v":1,"t":"device_update","device":"{ALICE_PHONE}","kind":"tablet"}}"#);
     assert!(matches!(

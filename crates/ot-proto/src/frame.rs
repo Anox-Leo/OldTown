@@ -100,6 +100,8 @@ pub enum Frame {
     DeviceUpdate {
         device: DeviceId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<DeviceKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reachable: Option<bool>,

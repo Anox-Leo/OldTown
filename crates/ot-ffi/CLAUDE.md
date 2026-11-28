@@ -23,7 +23,7 @@ publiée, ne la crée que si `create`), administration, invitation
 Lu partout (note 0079) : `OtClient::start` reçoit les capacités que
 l'appli sait afficher (`read-v1`…) ; `mark_read` range l'ouverture et, si
 elle avance, prévient mes autres appareils ; un « lu » reçu met à jour
-`opened.json` puis donne `Event::Read`.
+`opened.json` puis donne `Event::Read`. Renommer : `rename_device` (note 0083).
 
 - Types exposés simples (`types.rs`) : chaînes, entiers, enregistrements.
   Jamais de clé (pas même celle d'un fichier) ; seuls `Invitation` et

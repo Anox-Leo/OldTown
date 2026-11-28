@@ -52,7 +52,9 @@ journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
   défaut (`store::ensure_default`), et un seul : le principal (note 0079).
   `device_update {default: true}` retire les autres dans la même
   transaction, et l'index `devices_one_default` (migration `0005`) le
-  garantit.
+  garantit. `device_update {name}` (note 0083) renomme un appareil de sa
+  personne, ou, pour l'admin, celui d'un service : `valid_device_name`,
+  `name_taken` dans la personne, `forbidden` pour un autre membre.
 - SQLite : migrations versionnées dans `migrations/`, jamais modifiées une fois
   livrées (on en ajoute une) ; écritures en `BEGIN IMMEDIATE` (note 0007) ;
   requêtes `sqlx::query` non vérifiées à la compilation (note 0003).

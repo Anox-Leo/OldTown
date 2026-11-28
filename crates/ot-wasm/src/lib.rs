@@ -563,6 +563,16 @@ impl Core {
         to_json(&self.state.next_service_entry(user).map_err(js)?)
     }
 
+    #[wasm_bindgen(js_name = renameMember)]
+    pub fn rename_member(&mut self, device: &str, name: &str) -> Result<String, JsError> {
+        to_json(&self.state.rename_member(device, name).map_err(js)?)
+    }
+
+    #[wasm_bindgen(js_name = serviceRenameEntry)]
+    pub fn service_rename_entry(&mut self, device: &str, name: &str) -> Result<String, JsError> {
+        to_json(&self.state.service_rename_entry(device, name).map_err(js)?)
+    }
+
     #[wasm_bindgen(js_name = serviceEntryPublished)]
     pub fn service_entry_published(&mut self, user: &str, seq: f64) -> Result<String, JsError> {
         to_json(&self.state.service_entry_published(user, exact_u64(seq)?).map_err(js)?)

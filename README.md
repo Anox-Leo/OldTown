@@ -294,6 +294,7 @@ The admin sees who writes to you and when, never what.
   ot send --to-user Bob --file photo.jpg
   ot devices                             # my person's devices on the relay
   ot device default phone                # my main device: the only one that notifies
+  ot device rename laptop "Work laptop"  # rename one of my devices (the admin: a service's too)
   ot device revoke old-phone             # new group key without it, then revoked
   ot group show                          # members and key fingerprints
   ot group rotate --exclude phone        # lost device: new group key without it

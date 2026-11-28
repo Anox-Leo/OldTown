@@ -390,6 +390,13 @@ pub enum PublishIn {
 }
 
 #[derive(Debug, Serialize)]
+pub struct ServiceRename {
+    pub user: String,
+    #[serde(flatten)]
+    pub out: PublishOut,
+}
+
+#[derive(Debug, Serialize)]
 pub struct PublishOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
@@ -906,6 +913,40 @@ impl CoreState {
                 Ok(PublishOut { frame: Some(frame), head })
             }
         }
+    }
+
+    pub fn rename_member(&mut self, device: &str, name: &str) -> Result<Output, String> {
+        let device: DeviceId = device.parse().map_err(err)?;
+        let mut out = Output::default();
+        out.push(self.secure.rename_member(&device, name).map_err(err)?);
+        Ok(out)
+    }
+
+    pub fn service_rename_entry(
+        &mut self,
+        device: &str,
+        name: &str,
+    ) -> Result<Option<ServiceRename>, String> {
+        let device: DeviceId = device.parse().map_err(err)?;
+        let Some((user, mut member)) = self.secure.service_member_of(&device) else {
+            return Ok(None);
+        };
+        member.name = name.to_owned();
+        let out = match self.secure.next_service_entry(&user, Some(&member)).map_err(err)? {
+            NextEntry::Done(head) => PublishOut { frame: None, head },
+            NextEntry::Entry(own) => {
+                let frame = Frame::RosterPublish {
+                    user: own.user.clone(),
+                    seq: own.entry.seq,
+                    entry: own.entry.entry.clone(),
+                };
+                let head = Some(own.head());
+                self.publishing_services.retain(|o| o.user != own.user);
+                self.publishing_services.push(*own);
+                PublishOut { frame: Some(frame), head }
+            }
+        };
+        Ok(Some(ServiceRename { user: user.to_string(), out }))
     }
 
     pub fn service_entry_published(&mut self, user: &str, seq: u64) -> Result<Output, String> {

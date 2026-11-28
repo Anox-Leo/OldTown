@@ -113,6 +113,10 @@ impl Secure {
                     }
                     Some((m, None)) => roster::with_member(&c.roster, m.clone())
                         .map_err(|e| ClientError::Invalid(e.to_string()))?,
+                    Some((m, Some(old))) if old.name != m.name => {
+                        roster::renamed(&c.roster, &m.device_id, &m.name)
+                            .map_err(|e| ClientError::Invalid(e.to_string()))?
+                    }
                     _ if current => return Ok(NextEntry::Done(Some(c.head()))),
                     _ => Roster { version: c.roster.version + 1, ..c.roster.clone() },
                 };
@@ -146,6 +150,14 @@ impl Secure {
             }
         }
         fx
+    }
+
+    pub fn service_member_of(&self, device: &DeviceId) -> Option<(UserId, Member)> {
+        self.directory.people.iter().find_map(|(id, k)| {
+            let service = UserCert::read_unverified(&k.cert).is_ok_and(|c| c.role == Role::Service);
+            let member = k.chain.as_ref()?.roster.member(device)?;
+            service.then(|| (id.clone(), member.clone()))
+        })
     }
 
     pub fn services_to_republish(&self) -> Vec<UserId> {

@@ -63,6 +63,7 @@ pub struct UserRevoked {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeviceChanges {
+    pub name: Option<String>,
     pub kind: Option<DeviceKind>,
     pub reachable: Option<bool>,
     pub default: Option<bool>,
@@ -603,6 +604,28 @@ impl Store {
             return Err(StoreError::Forbidden("appareil d'une autre personne"));
         }
         let owner = user_in(&mut tx, &device.user_id).await?;
+        if let Some(name) = &changes.name {
+            if device.user_id != peer.user && owner.role != Role::Service {
+                return Err(StoreError::Forbidden(
+                    "l'admin ne renomme que ses appareils et ceux des services",
+                ));
+            }
+            if !ot_proto::valid_device_name(name) {
+                return Err(StoreError::Invalid("nom invalide : 1 à 64 caractères imprimables"));
+            }
+            let taken: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM devices
+                 WHERE user_id = ? AND name = ? AND revoked_at IS NULL AND id != ?)",
+            )
+            .bind(device.user_id.as_str())
+            .bind(name)
+            .bind(target.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+            if taken {
+                return Err(StoreError::NameTaken(name.clone()));
+            }
+        }
 
         let kind = match changes.kind {
             Some(DeviceKind::Unknown) | None => device.kind,
@@ -641,8 +664,10 @@ impl Store {
             None => device.features.iter().map(Feature::as_str).collect::<Vec<_>>().join(","),
         };
         sqlx::query(
-            "UPDATE devices SET kind = ?, reachable = ?, is_default = ?, features = ? WHERE id = ?",
+            "UPDATE devices SET name = ?, kind = ?, reachable = ?, is_default = ?, features = ?
+             WHERE id = ?",
         )
+        .bind(changes.name.as_deref().unwrap_or(&device.name))
         .bind(kind.map(DeviceKind::as_str))
         .bind(reachable)
         .bind(is_default)

@@ -74,6 +74,7 @@ export interface DirectoryUser {
 }
 
 export interface DeviceSettings {
+  name?: string;
   kind?: DeviceKindName;
   reachable?: boolean;
   default?: boolean;
@@ -173,6 +174,7 @@ export const request = {
   }),
   deviceUpdate: (device: string, s: DeviceSettings): ClientFrame => {
     const f: ClientFrame = { t: 'device_update', device };
+    if (s.name !== undefined) f['name'] = s.name;
     if (s.kind !== undefined) f['kind'] = s.kind;
     if (s.reachable !== undefined) f['reachable'] = s.reachable;
     if (s.default !== undefined) f['default'] = s.default;

@@ -15,6 +15,10 @@ pub enum RosterError {
     Duplicate,
     #[error("appareil déjà membre du groupe")]
     AlreadyMember,
+    #[error("appareil absent du groupe")]
+    UnknownMember,
+    #[error("nom d'appareil invalide : 1 à 64 caractères imprimables")]
+    BadName,
 }
 
 pub fn genesis(me: Member) -> Roster {
@@ -70,6 +74,18 @@ pub fn with_member(current: &Roster, member: Member) -> Result<Roster, RosterErr
     Ok(next)
 }
 
+pub fn renamed(current: &Roster, id: &DeviceId, name: &str) -> Result<Roster, RosterError> {
+    if !ot_proto::valid_device_name(name) {
+        return Err(RosterError::BadName);
+    }
+    let mut next = current.clone();
+    let member =
+        next.members.iter_mut().find(|m| &m.device_id == id).ok_or(RosterError::UnknownMember)?;
+    member.name = name.to_owned();
+    next.version += 1;
+    Ok(next)
+}
+
 pub fn rotated(current: &Roster, epoch: u32, excluded: &[DeviceId]) -> Roster {
     Roster {
         epoch,
@@ -95,6 +111,19 @@ mod tests {
             exchange_key: [seed + 100; 32],
             added_epoch: 1,
         }
+    }
+
+    #[test]
+    fn a_renamed_member_keeps_its_keys_and_epoch() {
+        let (a, b) = (member(1), member(2));
+        let current = with_member(&genesis(a.clone()), b.clone()).unwrap();
+        let next = renamed(&current, &b.device_id, "Tablette du salon").unwrap();
+        assert_eq!((next.epoch, next.version), (current.epoch, current.version + 1));
+        assert_eq!(next.member(&b.device_id).unwrap().name, "Tablette du salon");
+        assert_eq!(check_replacement(&current, &next, &a.device_id, &b.device_id), Ok(()));
+        assert_eq!(renamed(&current, &b.device_id, " x"), Err(RosterError::BadName));
+        let stranger = member(3);
+        assert_eq!(renamed(&current, &stranger.device_id, "x"), Err(RosterError::UnknownMember));
     }
 
     #[test]

@@ -11,7 +11,8 @@ rotation ; fichiers : `upload`, `startUpload`, `sealChunk`, `sealFile`,
 `adminInitStart`/`adminRoot`/`adoptAdminRoot`, `certifiedBy`/`recertify`,
 `servicesToRepublish`/`nextServiceEntry`/`serviceEntryPublished` ; lu
 partout, note 0079 : `sealRead`, événement `read`, capacités passées à
-`declarationFrame`), `Hasher`
+`declarationFrame` ; renommer, note 0083 : `renameMember`,
+`serviceRenameEntry`), `Hasher`
 (SHA-256 en flux), `fileGeometry`, `decodeFrame`, `parseJoin`,
 `parseInvite`, `qrCode`.
 
