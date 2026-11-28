@@ -45,3 +45,6 @@ Thumbs.db
 
 # Généré par `npm run wasm` (crates/ot-wasm), jamais versionné.
 /src/wasm/
+
+# Captures de la popup (`npm run capture`), jamais versionnées.
+/captures/

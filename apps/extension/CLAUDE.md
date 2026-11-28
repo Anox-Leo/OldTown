@@ -155,6 +155,15 @@ l'interface.
   `OT_BIN_DIR`), puis `ng test`
   (interface). `npm run lint` = ESLint, Prettier et `tsc` du service worker
   et des tests.
+- **Captures** (Playwright, dépendance de développement) : `npm run capture`
+  construit la popup (`ng build` en développement, dans `dist/captures`),
+  la sert en local et la rend dans Chromium sans service worker : un faux
+  `chrome` (`scripts/capture/fake-chrome.mjs`) pousse l'état et répond aux
+  requêtes d'après les scénarios de `scripts/capture/scenarios.mjs`
+  (données fictives : Alice, Bob), en nuit et en parchemin. PNG dans
+  `captures/`, jamais versionnés. `npm run capture -- accueil` pour un seul
+  scénario, `--no-build` pour réutiliser la construction. Navigateur une
+  fois : `npx playwright install --only-shell chromium`.
 - **Pas de commentaires** (note 0066) : le pourquoi va dans une note de
   `docs/decisions/`, le quoi dans les noms et les tests, un raccourci dans
   une issue. La règle `local/no-comments` (`eslint-rules/no-comments.js`)
