@@ -7,6 +7,7 @@ import {
   inChannel,
   userChannel,
 } from '../shared/api';
+import { postSummary } from '../shared/post';
 import { AVATAR_COLORS } from '../shared/tokens';
 
 export type DeviceKind =
@@ -85,7 +86,8 @@ export function conversations(
 }
 
 export function preview(item: Item): string {
-  const body = item.body.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const text = item.body.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const body = text || postSummary(item.files ?? []);
   return item.outgoing ? `Vous : ${body}` : body;
 }
 

@@ -4,13 +4,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Engine } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
 import { type Item, type Push, channelOf, inChannel, userChannel } from '../src/shared/api';
-import { Cli, MemoryKV, Relay, eventually, loadWasm } from './support';
+import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
+const files = new MemFiles();
 
 function open(): Promise<Engine> {
   return Engine.open({
     kv: new MemoryKV(),
+    files,
+    relayAllowed: async () => true,
     keys: new IndexedDbKeySource(new IDBFactory()),
     timing: FAST,
     log: process.env['OT_TEST_LOG'] ? (m, e) => console.warn(`[engine] ${m}`, e ?? '') : undefined,
@@ -124,6 +127,39 @@ describe('extension, appareil de l’admin', () => {
     expect(inChannel(reply, userChannel(bobUser), engine.state().device?.id)).toBe(true);
     const copy = await received(phone, (m) => m['body'] === 'bonjour Bob');
     expect(copy['from_name']).toBe('alice-chrome');
+  }, 90_000);
+
+  it('envoie à Bob un texte et deux fichiers en un seul message', async () => {
+    const webp = new Uint8Array(64);
+    webp.set(new TextEncoder().encode('RIFF'), 0);
+    webp.set(new TextEncoder().encode('WEBP'), 8);
+    const thumb = Buffer.from(webp).toString('base64');
+    files.files.set('outgoing/p1', new Uint8Array(3000).fill(1));
+    files.files.set('outgoing/p2', new Uint8Array(2000).fill(2));
+    const listen = bob.listen();
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      await engine.sendPost(
+        'Les photos de dimanche',
+        [
+          { path: 'outgoing/p1', name: 'plage.jpg', mime: 'image/jpeg', size: 3000, thumb },
+          { path: 'outgoing/p2', name: 'notes.txt', mime: 'text/plain', size: 2000 },
+        ],
+        userChannel(bobUser),
+      );
+      const post = await eventually('reçu par Bob', () =>
+        listen.messages.find((m) => m['kind'] === 'post'),
+      );
+      expect(post['text']).toBe('Les photos de dimanche');
+      expect(
+        (post['files'] as { name: string; thumb: boolean }[]).map((f) => [f.name, f.thumb]),
+      ).toEqual([
+        ['plage.jpg', true],
+        ['notes.txt', false],
+      ]);
+    } finally {
+      listen.stop();
+    }
   }, 90_000);
 
   it('règle le réseau, renomme et coupe un lien', async () => {

@@ -77,7 +77,24 @@ export type CoreEvent =
   | { type: 'person_joined'; user: string; name: string; device_name: string; fingerprint: string }
   | { type: 'joined'; user: string }
   | { type: 'invite_failed'; reason: string }
-  | { type: 'read'; user: string; until: number };
+  | { type: 'read'; user: string; until: number }
+  | ({
+      type: 'post';
+      seq: number;
+      msg_id: string;
+      from: string;
+      created_at: string;
+      text?: string;
+      files: {
+        blob_id: string;
+        name: string;
+        mime: string;
+        size: number;
+        thumb?: string;
+        duration_ms?: number;
+      }[];
+      to?: string[];
+    } & Origin);
 
 export type ClientEvent =
   | CoreEvent

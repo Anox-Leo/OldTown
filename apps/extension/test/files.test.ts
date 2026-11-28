@@ -5,56 +5,12 @@ import path from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Engine, type FileStorage, NO_RECIPIENT, NO_RELAY_ACCESS } from '../src/background/engine';
+import { Engine, NO_RECIPIENT, NO_RELAY_ACCESS, keepThumbs } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
-import type { ByteSource } from '../src/background/transfer';
-import { Cli, MemoryKV, Relay, eventually, loadWasm } from './support';
+import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 const TRANSFER = { chunkSize: 64 * 1024, retryInitial: 20, retryMax: 200 };
-
-class MemFiles implements FileStorage {
-  readonly files = new Map<string, Uint8Array>();
-  reads = 0;
-  failAfter = Infinity;
-
-  async source(p: string): Promise<ByteSource> {
-    const data = this.files.get(p);
-    if (!data) throw new Error(`absent : ${p}`);
-    return {
-      size: data.length,
-      read: async (offset, length) => {
-        if (++this.reads > this.failAfter) throw new Error('service worker arrêté');
-        return data.slice(offset, offset + length);
-      },
-    };
-  }
-
-  async getChunk(blobId: string, index: number): Promise<Uint8Array | undefined> {
-    return this.files.get(`cache/${blobId}/${index}`);
-  }
-
-  async putChunk(blobId: string, index: number, sealed: Uint8Array): Promise<void> {
-    this.files.set(`cache/${blobId}/${index}`, sealed);
-  }
-
-  async removeCache(blobId: string): Promise<void> {
-    for (const k of [...this.files.keys()]) {
-      if (k.startsWith(`cache/${blobId}/`)) this.files.delete(k);
-    }
-  }
-
-  async listCache(): Promise<string[]> {
-    const ids = [...this.files.keys()]
-      .filter((k) => k.startsWith('cache/'))
-      .map((k) => k.split('/')[1] ?? '');
-    return [...new Set(ids)];
-  }
-
-  async remove(p: string): Promise<void> {
-    this.files.delete(p);
-  }
-}
 
 function sample(len: number): Uint8Array {
   const out = new Uint8Array(len);
@@ -136,6 +92,53 @@ describe('fichiers entre l’extension et la CLI', () => {
     } finally {
       listen.stop();
     }
+  });
+
+  it('envoi groupé vers un appareil sans post-v1 connu : repli en messages séparés', async () => {
+    const a = sample(150_000);
+    const b = sample(40_000);
+    files.files.set('outgoing/p1', a);
+    files.files.set('outgoing/p2', b);
+    const listen = phone.listen();
+    try {
+      await engine.sendPost(
+        'Les photos de dimanche',
+        [
+          { path: 'outgoing/p1', name: 'plage.jpg', mime: 'image/jpeg', size: a.length },
+          { path: 'outgoing/p2', name: 'notes.txt', mime: 'text/plain', size: b.length },
+        ],
+        phoneId(),
+      );
+      expect(files.files.has('outgoing/p1')).toBe(false);
+      expect(files.files.has('outgoing/p2')).toBe(false);
+      const got = await eventually('reçus par le téléphone', () =>
+        listen.messages.length >= 3 ? listen.messages : undefined,
+      );
+      expect(got.map((m) => (m['kind'] === 'text' ? m['body'] : m['name']))).toEqual([
+        'Les photos de dimanche',
+        'plage.jpg',
+        'notes.txt',
+      ]);
+      const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-post-'));
+      await phone.run('download', String(got[2]?.['blob_id']), '--to', dir);
+      expect(Buffer.compare(readFileSync(path.join(dir, 'notes.txt')), b)).toBe(0);
+    } finally {
+      listen.stop();
+    }
+    const sent = (await engine.history()).filter((i) => i.outgoing && i.kind === 'post');
+    expect(sent.map((i) => [i.body, i.files?.map((f) => f.name)])).toEqual([
+      ['Les photos de dimanche', ['plage.jpg', 'notes.txt']],
+    ]);
+  });
+
+  it('retire les vignettes en partant de la dernière', () => {
+    expect(keepThumbs(['a', undefined, 'b', 'c'], 1)).toEqual([
+      'a',
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(keepThumbs(['a', 'b'], 4)).toEqual(['a', 'b']);
   });
 
   it('reçoit un fichier : copie chiffrée d’office, servi en clair par son adresse', async () => {

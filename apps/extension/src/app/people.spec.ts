@@ -5,6 +5,7 @@ import {
   type PersonView,
   alertsOnArrival,
   channelOf,
+  filesOf,
   inChannel,
   isPrimary,
   lastSeen,
@@ -21,12 +22,14 @@ import {
   initials,
   myDevices,
   personConversations,
+  preview,
   pronoun,
   railPeople,
   unread,
   validDeviceName,
 } from './devices';
 import { isExpired } from '../shared/files';
+import { postSummary } from '../shared/post';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
@@ -425,5 +428,35 @@ describe('mes appareils dans les réglages (H2)', () => {
     expect(validDeviceName('  Tablette ', 'Tablette')).toBe(false);
     expect(validDeviceName('   ', 'Tablette')).toBe(false);
     expect(validDeviceName('x'.repeat(65), 'Tablette')).toBe(false);
+  });
+});
+
+describe('envoi groupé : aperçu (H3)', () => {
+  const f = (name: string, mime: string, durationMs?: number) => ({
+    blobId: `blob_${name}`,
+    name,
+    mime,
+    size: 1,
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  });
+
+  it('résume les pièces d’un envoi sans texte', () => {
+    expect(postSummary([f('a.jpg', 'image/jpeg'), f('b.png', 'image/png')])).toBe('2 photos');
+    expect(postSummary([f('v.mp4', 'video/mp4', 42_000)])).toBe('Vidéo · 0:42');
+    expect(postSummary([f('a.jpg', 'image/jpeg'), f('v.mp4', 'video/mp4')])).toBe(
+      '2 photos et vidéos',
+    );
+    expect(postSummary([f('a.jpg', 'image/jpeg'), f('devis.pdf', 'application/pdf')])).toBe(
+      '2 fichiers',
+    );
+    expect(postSummary([f('devis.pdf', 'application/pdf')])).toBe('devis.pdf');
+  });
+
+  it('l’aperçu d’un envoi groupé est son texte, sinon son résumé', () => {
+    const post = item({ kind: 'post', body: '', files: [f('a.jpg', 'image/jpeg')] });
+    expect(preview(post)).toBe('Photo');
+    expect(preview({ ...post, body: 'Dimanche' })).toBe('Dimanche');
+    expect(filesOf(post).map((x) => x.name)).toEqual(['a.jpg']);
+    expect(filesOf(item({ file: f('b.txt', 'text/plain') })).map((x) => x.name)).toEqual(['b.txt']);
   });
 });
