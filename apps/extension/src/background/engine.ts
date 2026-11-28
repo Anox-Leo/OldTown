@@ -1287,6 +1287,10 @@ export class Engine {
     return this.people.updateDevice(device, settings);
   }
 
+  renameDevice(device: string, name: string): Promise<void> {
+    return this.people.renameDevice(device, name.trim());
+  }
+
   removeDevice(device: string): Promise<void> {
     return this.people.removeDevice(device);
   }

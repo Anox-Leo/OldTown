@@ -1,0 +1,201 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+import type { PersonDeviceView, RelayDevice, StateView } from '../shared/api';
+import { BackgroundService } from './background.service';
+import { deviceKind } from './devices';
+import { connectionStatus } from './status';
+
+@Component({
+  selector: 'app-admin-settings',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule],
+  template: `
+    @let s = state();
+    @if (s.device; as d) {
+      <h2 class="label">Cet appareil</h2>
+      <div class="group pad">
+        <p>
+          <strong>{{ d.name }}</strong><span class="muted mono id">{{ d.id }}</span>
+        </p>
+        <p class="small" [class]="status().tone">● {{ status().text }}</p>
+        @if (s.connectionError && s.connection !== 'online') {
+          <p class="small muted">Dernière erreur : {{ s.connectionError }}</p>
+        }
+        <label for="url">URL du relais</label>
+        <div class="line">
+          <input
+            id="url"
+            class="grow"
+            [(ngModel)]="serverUrl"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <button (click)="saveUrl()" [disabled]="serverUrl === d.serverUrl">Enregistrer</button>
+        </div>
+      </div>
+    }
+
+    @if (s.rootMissing || s.alerts.length) {
+      <h2 class="label">Annuaire</h2>
+      <div class="group pad">
+        @if (s.rootMissing; as root) {
+          <p class="small">
+            L'annuaire n'est pas encore publié. Sa racine portera le nom
+            <strong>{{ root.name }}</strong>, signé une fois pour toutes : s'il ne convient pas, le
+            changer d'abord sur le relais (<code>ot-server user rename owner &lt;nom&gt;</code>).
+          </p>
+          <button class="primary" (click)="adminInit()" [disabled]="busy()">
+            Publier l'annuaire
+          </button>
+        }
+        @for (a of s.alerts; track $index) {
+          <p class="small danger">
+            @switch (a.kind) {
+              @case ('fork') {
+                Le relais publie pour vous un autre groupe que le vôtre : n'ajoutez ni ne retirez
+                d'appareil avant d'avoir vérifié.
+              }
+              @case ('rejected') {
+                Objet refusé pour {{ nameOf($any(a).user) }} : {{ $any(a).reason }}.
+              }
+              @case ('keys_changed') {
+                Les clés de {{ nameOf($any(a).user) }} ont changé (nouvel appareil après une
+                réinvitation ?).
+              }
+            }
+          </p>
+        }
+      </div>
+    }
+
+    @if (unknown().length) {
+      <h2 class="label">Inconnus du groupe</h2>
+      <div class="group pad">
+        @for (dev of unknown(); track dev.id) {
+          <p class="line small">
+            <span class="grow">{{ dev.name }}</span>
+            <span class="muted">{{ dev.online ? 'en ligne' : 'hors ligne' }}</span>
+          </p>
+        }
+      </div>
+    }
+
+    @if (cli().length) {
+      <h2 class="label">Ligne de commande</h2>
+      <div class="group pad">
+        @for (dev of cli(); track dev.device_id) {
+          <p class="line small">
+            <span class="grow">{{ dev.name }}</span>
+            <span class="muted">{{ dev.online ? 'en ligne' : 'hors ligne' }}</span>
+          </p>
+        }
+      </div>
+    }
+
+    <h2 class="label">Administration</h2>
+    <div class="group">
+      <button class="row" (click)="openAdmin()">
+        <span class="txt"><span class="t1">Personnes, invitations et réseau</span></span>
+      </button>
+    </div>
+
+    @if (error(); as e) {
+      <div class="banner danger" role="alert">{{ e }}</div>
+    }
+    <p class="small muted version">Version {{ s.version }}</p>
+  `,
+  styles: `
+    .pad {
+      padding: var(--space-md) var(--space-lg);
+    }
+    .pad p {
+      margin: 0 0 6px;
+    }
+    .line {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .id {
+      margin-left: 8px;
+    }
+    .version {
+      margin-top: var(--space-xl);
+    }
+    .ok {
+      color: var(--success);
+    }
+    .warning {
+      color: var(--warning-fg);
+    }
+    .danger {
+      color: var(--danger-fg);
+    }
+  `,
+})
+export class AdminSettingsComponent {
+  protected readonly bg = inject(BackgroundService);
+  protected readonly state = computed(() => this.bg.state() as StateView);
+  protected readonly status = computed(() => connectionStatus(this.state()));
+  private readonly relay = signal<RelayDevice[]>([]);
+  protected readonly unknown = computed(() => this.relay().filter((d) => !d.member));
+  protected readonly cli = computed((): PersonDeviceView[] => {
+    const s = this.state();
+    const me = s.people.find((p) => p.user === s.me);
+    return (me?.devices ?? []).filter((d) => deviceKind(d.kind) === 'cli');
+  });
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | undefined>(undefined);
+  protected serverUrl = '';
+
+  constructor() {
+    effect(() => {
+      this.serverUrl = this.state().device?.serverUrl ?? '';
+    });
+    void this.loadRelay();
+  }
+
+  private async loadRelay(): Promise<void> {
+    try {
+      this.relay.set(await this.bg.request<RelayDevice[]>({ type: 'devices' }));
+    } catch {
+      this.relay.set([]);
+    }
+  }
+
+  protected nameOf(user: string): string {
+    return this.state().people.find((p) => p.user === user)?.name ?? user;
+  }
+
+  private async act(run: () => Promise<unknown>): Promise<void> {
+    this.busy.set(true);
+    this.error.set(undefined);
+    try {
+      await run();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected saveUrl(): Promise<void> {
+    return this.act(() => this.bg.request({ type: 'set-server-url', url: this.serverUrl }));
+  }
+
+  protected adminInit(): Promise<void> {
+    return this.act(() => this.bg.request({ type: 'admin-init' }));
+  }
+
+  protected openAdmin(): Promise<chrome.tabs.Tab> {
+    return chrome.tabs.create({ url: 'admin.html' });
+  }
+}

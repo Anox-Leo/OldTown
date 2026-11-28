@@ -84,8 +84,16 @@ l'interface.
   elle (ses appareils par défaut) puis ses appareils joignables. Canaux
   `user:<id>` et `user:<id>/<appareil>` (`channelOf`, `inChannel` dans
   `shared/api.ts`), destinataires des envois, menus et raccourcis compris.
-  Appareils `cli` hors des conversations (« Ligne de commande » repliée
-  dans les réglages). Page `admin.html` (admin seulement) : inviter,
+  Appareils `cli` hors des conversations (« Ligne de commande » dans les
+  réglages de l'admin). **Réglages** (`options.html`, H2) : « Mes
+  appareils », une seule liste (`my-devices.ts`, règle `myDevices`) avec
+  le principal (radio, confirmation), renommer (`rename-device` :
+  `device_update {name}`, `renameMember`, journal) et retirer, puis
+  « Oublier cet appareil » ; services, apparence, raccourcis, historique.
+  L'admin a en plus `admin-settings.ts` : cet appareil et l'URL du relais,
+  annuaire, inconnus du groupe, ligne de commande, administration,
+  version. Plus de section des codes ni de « Nouvelle clé de groupe ».
+  Page `admin.html` (admin seulement) : inviter,
   personnes, grille du réseau (une case par paire, les deux sens), services.
 - **Élément reçu perdu** (note 0067) : il est acquitté quoi qu'il arrive,
   comme dans `ot-core`. Un échec de son traitement (stockage) est réessayé
@@ -111,8 +119,7 @@ l'interface.
   onglet actif en HTTPS sur son site (`sameSite` : même domaine
   enregistrable, `tldts`) et accès aux pages HTTPS accordé (`OTP_ORIGINS`) ;
   puis notification. Sinon raccourci `fill-otp` (`Alt+Shift+O`,
-  `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`)
-  ou section des réglages. Code expiré : historique seulement.
+  `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
 - **Fichiers envoyés** (étape 5, notes 0026, 0027, 0029) : le trombone de
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
   l'OPFS (`outgoing/<id>`), puis le service worker l'envoie.

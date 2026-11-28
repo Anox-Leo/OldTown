@@ -14,6 +14,7 @@ import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
 import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath } from '../shared/files';
+import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
 import { BADGE } from '../shared/tokens';
@@ -188,7 +189,11 @@ chrome.runtime.onMessage.addListener((msg: Request & { target?: string }, sender
   handle(msg).then(
     (value) => reply({ ok: true, value } satisfies Reply),
     (err: unknown) =>
-      reply({ ok: false, error: err instanceof Error ? err.message : String(err) } satisfies Reply),
+      reply({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        ...(err instanceof RelayError ? { code: err.code } : {}),
+      } satisfies Reply),
   );
   return true;
 });
@@ -254,6 +259,8 @@ async function handle(req: Request): Promise<unknown> {
       return e.linkSet(req.from, req.to, req.allowed);
     case 'update-device':
       return e.updateDevice(req.device, req.settings);
+    case 'rename-device':
+      return e.renameDevice(req.device, req.name);
     case 'remove-device':
       return e.removeDevice(req.device);
     case 'mute-service':

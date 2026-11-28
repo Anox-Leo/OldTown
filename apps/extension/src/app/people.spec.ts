@@ -19,9 +19,12 @@ import {
   conversations,
   deviceKind,
   initials,
+  myDevices,
   personConversations,
+  pronoun,
   railPeople,
   unread,
+  validDeviceName,
 } from './devices';
 import { isExpired } from '../shared/files';
 
@@ -387,5 +390,40 @@ describe('appareil principal : qui notifie et télécharge (C2)', () => {
     expect(isExpired({}, createdAt, hours(47))).toBe(false);
     expect(isExpired({}, createdAt, hours(48))).toBe(true);
     expect(isExpired({ cached: true }, createdAt, hours(72))).toBe(false);
+  });
+});
+
+describe('mes appareils dans les réglages (H2)', () => {
+  const me = person('usr_me', 'Moi', [
+    device(ME, 'MacBook', { kind: 'laptop', online: true }),
+    device('dev_tab', 'Tablette', { kind: 'tablet' }),
+    device('dev_tel', 'Pixel 8', { kind: 'phone', default: true, online: true }),
+    device('dev_cli', 'serveur', { kind: 'cli' }),
+    device('dev_old', 'Ancien', { kind: 'desktop', up_to_date: false }),
+  ]);
+
+  it('une seule liste : principal, cet appareil, puis par nom, sans la ligne de commande', () => {
+    const rows = myDevices(me, ME);
+    expect(rows.map((r) => r.device.name)).toEqual(['Pixel 8', 'MacBook', 'Ancien', 'Tablette']);
+    expect(rows.map((r) => r.status)).toEqual([
+      'Principal · en ligne',
+      'Cet ordinateur',
+      'Pas à jour',
+      'Hors ligne',
+    ]);
+    expect(rows.map((r) => r.self)).toEqual([false, true, false, false]);
+  });
+
+  it('confirmation au pronom de la catégorie', () => {
+    expect(pronoun('tablet')).toBe('Elle');
+    expect(pronoun('phone')).toBe('Il');
+    expect(pronoun('desktop')).toBe('Il');
+  });
+
+  it('« Renommer » seulement pour un nom changé, non vide, de 64 caractères au plus', () => {
+    expect(validDeviceName('Tablette du salon', 'Tablette')).toBe(true);
+    expect(validDeviceName('  Tablette ', 'Tablette')).toBe(false);
+    expect(validDeviceName('   ', 'Tablette')).toBe(false);
+    expect(validDeviceName('x'.repeat(65), 'Tablette')).toBe(false);
   });
 });

@@ -10,9 +10,11 @@ import {
 import { AVATAR_COLORS } from '../shared/tokens';
 
 export type DeviceKind =
-  'phone' | 'tablet' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown' | 'person';
+  'phone' | 'tablet' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown' | 'person' | 'service';
 
-export function deviceKind(kind?: PersonDeviceView['kind']): Exclude<DeviceKind, 'person'> {
+export type HardwareKind = Exclude<DeviceKind, 'person' | 'service'>;
+
+export function deviceKind(kind?: PersonDeviceView['kind']): HardwareKind {
   return kind ?? 'unknown';
 }
 
@@ -158,4 +160,43 @@ export function unread(
   return items.filter(
     (i) => !i.outgoing && i.fromUser === user && (Date.parse(i.createdAt) || 0) > since,
   ).length;
+}
+
+export interface MyDeviceRow {
+  device: PersonDeviceView;
+  kind: HardwareKind;
+  self: boolean;
+  status: string;
+}
+
+export function myDevices(me: PersonView | undefined, self: string | undefined): MyDeviceRow[] {
+  return (me?.devices ?? [])
+    .filter((d) => deviceKind(d.kind) !== 'cli')
+    .map((d): MyDeviceRow => {
+      const mine = d.device_id === self;
+      const where = mine ? 'cet ordinateur' : d.online ? 'en ligne' : 'hors ligne';
+      const state = d.up_to_date || mine ? where : 'pas à jour';
+      const status = d.default ? `Principal · ${state}` : state;
+      return {
+        device: d,
+        kind: deviceKind(d.kind),
+        self: mine,
+        status: status.charAt(0).toLocaleUpperCase('fr') + status.slice(1),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.device.default) - Number(a.device.default) ||
+        Number(b.self) - Number(a.self) ||
+        a.device.name.localeCompare(b.device.name, 'fr'),
+    );
+}
+
+export function pronoun(kind: DeviceKind): 'Il' | 'Elle' {
+  return kind === 'tablet' ? 'Elle' : 'Il';
+}
+
+export function validDeviceName(name: string, current: string): boolean {
+  const n = name.trim();
+  return n.length > 0 && [...n].length <= 64 && n !== current && !/\p{Cc}/u.test(n);
 }

@@ -424,6 +424,19 @@ export class People {
     await this.read();
   }
 
+  async renameDevice(device: string, name: string): Promise<void> {
+    const { client } = this.ready();
+    await client.call(request.deviceUpdate(device, { name }));
+    if (this.host.group()?.members.some((m) => m.device_id === device)) {
+      const { core } = this.ready();
+      const out = JSON.parse(core.renameMember(device, name)) as CoreOutput;
+      await this.host.persistVault();
+      await this.host.apply(out);
+      await this.publish({ kind: 'if_behind' });
+    }
+    await this.read();
+  }
+
   async removeDevice(device: string): Promise<void> {
     const { client } = this.ready();
     const mine = this.host.group()?.members.some((m) => m.device_id === device) ?? false;
