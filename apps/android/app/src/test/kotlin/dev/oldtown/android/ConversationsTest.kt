@@ -377,7 +377,7 @@ class ConversationsTest {
         assertEquals(at(5), readUntil(items, userChannel(BOB), ME))
         assertEquals(at(6), readUntil(items, userChannel(CAROL), ME))
         assertNull(readUntil(items, userChannel("usr_dan"), ME))
-        assertNull(readUntil(items, "dev_tel", ME))
+        assertEquals(at(2), readUntil(items, "dev_tel", ME))
     }
 
     private val myDevices = listOf(member(ME, "Moi"), member("dev_tel", "Téléphone"), member("dev_pc", "PC du bureau"), member("dev_cli", "serveur"))

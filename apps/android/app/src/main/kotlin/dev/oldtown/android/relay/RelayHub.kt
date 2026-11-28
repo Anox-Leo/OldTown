@@ -157,6 +157,11 @@ object RelayHub {
         _state.update { it.copy(opened = all) }
     }
 
+    suspend fun markOpenedHere(context: Context, key: String, until: Long) {
+        val all = withContext(Dispatchers.IO) { dev.oldtown.core.markOpened(store(context), key, until) }
+        _state.update { it.copy(opened = all) }
+    }
+
     internal fun applyRead(user: String, until: Long) = _state.update { s ->
         s.copy(opened = s.opened + (user to maxOf(s.opened[user] ?: 0L, until)))
     }

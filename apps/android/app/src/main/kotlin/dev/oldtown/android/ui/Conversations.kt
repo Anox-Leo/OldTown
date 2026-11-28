@@ -79,10 +79,8 @@ fun notificationsToClear(
         .map { it.msgId }
 }
 
-fun readUntil(items: List<Received>, channel: String, me: String?): Long? {
-    if (parseChannel(channel) !is ChannelTarget.Person) return null
-    return items.filter { fromTheOtherSide(it, channel) && inChannel(it, channel, me) }.maxOfOrNull { it.createdAtMs }
-}
+fun readUntil(items: List<Received>, channel: String, me: String?): Long? =
+    items.filter { fromTheOtherSide(it, channel) && inChannel(it, channel, me) }.maxOfOrNull { it.createdAtMs }
 
 fun openedKey(channel: String): String = when (val t = parseChannel(channel)) {
     is ChannelTarget.Mine -> t.device
