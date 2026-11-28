@@ -33,7 +33,16 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'user_revoked'
   | 'conflict'
+  | 'device_revoked'
+  | 'auth_timeout'
+  | 'pairing_expired'
   | 'unknown';
+
+export const SESSION_ENDING_CODES: readonly ErrorCode[] = [
+  'auth_failed',
+  'device_revoked',
+  'user_revoked',
+];
 
 export interface SignedBlob {
   data: string;

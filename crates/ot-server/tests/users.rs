@@ -942,7 +942,7 @@ async fn invitation_round_trip_over_websocket() {
             sig,
         })
         .await;
-    assert_eq!(error_code(&mut again).await, ErrorCode::PairingInvalid);
+    assert_eq!(error_code(&mut again).await, ErrorCode::PairingExpired, "invitation déjà servie");
 
     let bob = device(bob_id.clone(), "bob-phone", identity);
     let (mut b, _) = Raw::login(&server, &bob).await;
@@ -1020,7 +1020,8 @@ async fn invitation_round_trip_over_websocket() {
         sig: bob.identity.sign_challenge(&nonce, &bob_id),
     })
     .await;
-    assert_eq!(error_code(&mut raw).await, ErrorCode::AuthFailed);
+    let code = error_code(&mut raw).await;
+    assert_eq!(code, ErrorCode::DeviceRevoked, "ses appareils sont révoqués avec elle");
 }
 
 #[tokio::test]
@@ -1049,7 +1050,7 @@ async fn expired_invitation_is_refused_over_websocket() {
         sig,
     })
     .await;
-    assert_eq!(error_code(&mut raw).await, ErrorCode::PairingInvalid);
+    assert_eq!(error_code(&mut raw).await, ErrorCode::PairingExpired);
     admin.send(&Frame::UserInvite { name: "Root".into(), role: Role::Admin, links: vec![] }).await;
     assert_eq!(error_code(&mut admin).await, ErrorCode::BadFrame);
 }

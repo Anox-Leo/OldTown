@@ -27,11 +27,12 @@ impl From<ClientError> for OtError {
         let message = e.to_string();
         match e {
             ClientError::Connection(_) | ClientError::Closed => Self::Offline { message },
-            ClientError::Rejected { code: ErrorCode::AuthFailed, .. } => {
-                Self::AuthFailed { message }
-            }
             ClientError::Rejected {
-                code: ErrorCode::PairingInvalid | ErrorCode::NameTaken,
+                code: ErrorCode::AuthFailed | ErrorCode::DeviceRevoked | ErrorCode::UserRevoked,
+                ..
+            } => Self::AuthFailed { message },
+            ClientError::Rejected {
+                code: ErrorCode::PairingInvalid | ErrorCode::PairingExpired | ErrorCode::NameTaken,
                 ..
             }
             | ClientError::Pairing(_) => Self::Pairing { message },

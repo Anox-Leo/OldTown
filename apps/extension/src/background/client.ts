@@ -4,6 +4,7 @@ import {
   type ErrorCode,
   REPLIES,
   type ServerFrame,
+  SESSION_ENDING_CODES,
   answers,
   callReference,
   decode,
@@ -413,7 +414,7 @@ export class RelayClient {
         return;
       }
       case 'error':
-        if (frame.code === 'auth_failed') {
+        if (SESSION_ENDING_CODES.includes(frame.code)) {
           this.authFailed = true;
           await this.emit({ type: 'auth_failed', message: frame.message });
         } else {
@@ -448,7 +449,7 @@ export class RelayClient {
         await this.emit({ type: 'relay_directory_changed' });
         return;
       case 'error': {
-        if (frame.code === 'auth_failed') {
+        if (SESSION_ENDING_CODES.includes(frame.code)) {
           this.authFailed = true;
           ws.close();
           return;

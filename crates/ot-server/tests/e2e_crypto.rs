@@ -140,7 +140,7 @@ async fn wrong_code_fails_at_relay() {
     .await
     .unwrap_err();
     assert!(
-        matches!(err, ClientError::Rejected { code: ErrorCode::PairingInvalid, .. }),
+        matches!(err, ClientError::Rejected { code: ErrorCode::PairingExpired, .. }),
         "{err:?}"
     );
     let err = redeem_pairing(
@@ -285,5 +285,5 @@ async fn pairing_token_expires() {
     ))
     .await
     .unwrap_err();
-    assert!(matches!(err, ClientError::Rejected { code: ErrorCode::PairingInvalid, .. }));
+    assert!(matches!(err, ClientError::Rejected { code: ErrorCode::PairingExpired, .. }));
 }

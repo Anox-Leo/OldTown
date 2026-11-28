@@ -1052,7 +1052,7 @@ impl Worker {
                     send_frame(ws, &Frame::Auth { device_id: device_id.clone(), sig }).await?;
                 }
                 Frame::Welcome { pending, .. } => return Ok(pending),
-                Frame::Error { code: ErrorCode::AuthFailed, message, .. } => {
+                Frame::Error { code, message, .. } if ends_session(code) => {
                     return Err(End::AuthFailed(message));
                 }
                 other => tracing::debug!(t = other.type_name(), "trame ignorée avant welcome"),
@@ -1228,7 +1228,7 @@ impl Worker {
                 }
             }
             Frame::Pong => {}
-            Frame::Error { code: ErrorCode::AuthFailed, message, .. } => {
+            Frame::Error { code, message, .. } if ends_session(code) => {
                 return Err(End::AuthFailed(message));
             }
             reply @ (Frame::UserInvited { .. }
@@ -1587,6 +1587,10 @@ async fn recv_frame(ws: &mut Ws) -> Result<Frame, End> {
             return Ok(frame);
         }
     }
+}
+
+fn ends_session(code: ErrorCode) -> bool {
+    matches!(code, ErrorCode::AuthFailed | ErrorCode::DeviceRevoked | ErrorCode::UserRevoked)
 }
 
 #[cfg(test)]
