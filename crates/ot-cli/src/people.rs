@@ -1,22 +1,19 @@
 use std::io::{IsTerminal, Read};
-use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use ot_core::proto::{AdminUser, DeviceKind, UserState};
 use ot_core::{
     Client, DeviceId, DeviceProfile, DeviceSettings, Event, Events, Identity, InviteCode,
-    InviteUri, OutgoingFile, Person, Role, Target, TlsRoots, UserId,
+    InviteUri, Person, Role, Target, TlsRoots, UserId,
 };
 use time::UtcOffset;
 use time::macros::format_description;
 
 use crate::files::{Config, Home};
-use crate::transfer::{FileSource, guess_mime, human_size, source_id};
 use crate::{
     AdminCommand, COMMAND_TIMEOUT, LinkCommand, OnOff, ServiceCommand, connected, print_qr,
-    progress_bar, registered, start, within,
+    registered, start, within,
 };
 
 const JOIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -126,7 +123,7 @@ async fn directory(client: &Client) -> Result<Vec<Person>> {
     Ok(people)
 }
 
-async fn target(client: &Client, user: &str) -> Result<UserId> {
+pub(crate) async fn target(client: &Client, user: &str) -> Result<UserId> {
     let people = directory(client).await?;
     Ok(find_person(&people, user)?.id.clone())
 }
@@ -155,33 +152,6 @@ pub async fn send_to_user(home: &Home, text: Vec<String>, user: &str) -> Result<
     .await;
     client.shutdown().await;
     eprintln!("envoyé ({})", res?.msg_id);
-    Ok(())
-}
-
-pub async fn send_file_to_user(home: &Home, path: &Path, user: &str) -> Result<()> {
-    let source = Arc::new(FileSource::open(path)?);
-    let name =
-        path.file_name().and_then(|n| n.to_str()).context("nom de fichier illisible")?.to_owned();
-    let size = ot_core::ChunkSource::size(&*source);
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let user = target(&client, user).await?;
-        let file = OutgoingFile {
-            source_id: source_id(path)?,
-            name: name.clone(),
-            mime: guess_mime(path).to_owned(),
-            to: Vec::new(),
-            to_user: Some(user),
-        };
-        eprintln!("envoi de {name} ({})…", human_size(size));
-        client.send_file(file, source, progress_bar()).await.map_err(|e| {
-            anyhow!("{e}\nRelancer la même commande reprend l'envoi là où il s'est arrêté.")
-        })
-    }
-    .await;
-    client.shutdown().await;
-    eprintln!("\rfichier envoyé ({})", res?.msg_id);
     Ok(())
 }
 

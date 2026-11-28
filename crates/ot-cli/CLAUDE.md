@@ -6,7 +6,9 @@ Binaire `ot` : outil d'usage en terminal et banc d'essai du protocole
 `send --file`, `listen --download-dir`, `files` et `download` à l'étape 5 ;
 `otp-bridge`, note 0045 ; à l'étape 10, `users`, `send --to-user`, `device`,
 `mute`, `invite join`, `admin …`, `pair join --qr --service` et
-`otp-bridge --to-user`, dans `people.rs` ; `device rename`, note 0083).
+`otp-bridge --to-user`, dans `people.rs` ; `device rename`, note 0083 ;
+`send --file a --file b "texte"`, un envoi groupé, note 0081 : la CLI
+annonce `post-v1`, et `listen` télécharge chaque fichier d'un `post`).
 
 - Mince couche au-dessus de `ot-core` : pas de logique de protocole ici.
 - Fichiers locaux dans `files.rs` (`config.toml`, `device.key`,

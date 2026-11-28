@@ -26,7 +26,10 @@ elle avance, prévient mes autres appareils ; un « lu » reçu met à jour
 `opened.json` puis donne `Event::Read`. Renommer : `rename_device` (note 0083). Catégorie choisie à l'appairage
 (note 0084) : `join` et `join_invite` la rangent dans `device.json`
 (`phone`, `tablet`, `laptop`, `desktop`), le client la déclare ensuite ;
-sans elle, `phone`.
+sans elle, `phone`. Envoi groupé (note 0081) : `send_post` (sources et
+`PostAttachment` dans le même ordre) ; un `post` reçu ou envoyé est un
+seul élément d'historique, ses fichiers dans `files` (vignette, durée),
+téléchargés un par un par `download_blob`.
 
 - Types exposés simples (`types.rs`) : chaînes, entiers, enregistrements.
   Jamais de clé (pas même celle d'un fichier) ; seuls `Invitation` et

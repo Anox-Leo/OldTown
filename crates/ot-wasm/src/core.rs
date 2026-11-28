@@ -68,6 +68,18 @@ pub enum EventOut {
         #[serde(flatten)]
         file: FileOut,
     },
+    Post {
+        seq: i64,
+        msg_id: String,
+        from: String,
+        #[serde(with = "time::serde::rfc3339")]
+        created_at: OffsetDateTime,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        files: Vec<PostFileOut>,
+        #[serde(flatten)]
+        origin: OriginOut,
+    },
     DirectoryChanged,
     DirectoryRejected {
         user: String,
@@ -125,6 +137,63 @@ impl From<&Origin> for OriginOut {
             to_user: o.to_user.as_ref().map(ToString::to_string),
         }
     }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct PostFileOut {
+    #[serde(flatten)]
+    pub file: FileOut,
+    #[serde(skip_serializing_if = "Option::is_none", with = "b64::opt_bytes")]
+    pub thumb: Option<Vec<u8>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+impl From<ot_core::PostItem> for PostFileOut {
+    fn from(p: ot_core::PostItem) -> Self {
+        Self { file: p.file.into(), thumb: p.thumb, duration_ms: p.duration_ms }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostDraftIn {
+    #[serde(default)]
+    pub text: Option<String>,
+    pub to: Vec<DeviceId>,
+    #[serde(default)]
+    pub to_user: Option<UserId>,
+    pub files: Vec<DraftFileIn>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DraftFileIn {
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    #[serde(default, with = "b64::opt_bytes")]
+    pub thumb: Option<Vec<u8>>,
+    #[serde(default)]
+    pub duration_ms: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostIn {
+    #[serde(default)]
+    pub text: Option<String>,
+    pub files: Vec<PostFileIn>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostFileIn {
+    pub source_id: String,
+    #[serde(default, with = "b64::opt_bytes")]
+    pub thumb: Option<Vec<u8>>,
+    #[serde(default)]
+    pub duration_ms: Option<u32>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -226,6 +295,15 @@ impl EventOut {
             }
             Event::KeyringError { message } => Self::KeyringError { message },
             Event::File(f) => Self::File { seq: f.seq, file: f.file.into() },
+            Event::Post(p) => Self::Post {
+                seq: p.seq,
+                msg_id: p.msg_id.to_string(),
+                from: p.from.to_string(),
+                created_at: p.created_at,
+                text: p.text,
+                files: p.files.into_iter().map(PostFileOut::from).collect(),
+                origin: (&p.origin).into(),
+            },
             Event::Otp(o) => Self::Otp {
                 auto_fill: o.auto_fill(),
                 origin: (&o.origin).into(),
@@ -638,6 +716,49 @@ impl CoreState {
             None => self.secure.seal_file(&p.meta, p.to),
         }
         .map_err(err)
+    }
+
+    pub fn post_thumbs_that_fit(&self, draft: PostDraftIn) -> Result<usize, String> {
+        let files = draft
+            .files
+            .iter()
+            .map(|f| {
+                let meta = new_file_meta(
+                    ot_proto::BlobId::generate(),
+                    &f.name,
+                    &f.mime,
+                    f.size,
+                    ot_core::crypto::FILE_CHUNK_SIZE,
+                    [0; 32],
+                )
+                .ok_or("fichier trop gros")?;
+                Ok(ot_core::Attachment { meta, thumb: f.thumb.clone(), duration_ms: f.duration_ms })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let text = draft.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        self.secure
+            .post_thumbs_that_fit(text, &files, &draft.to, draft.to_user.is_some())
+            .map_err(err)
+    }
+
+    pub fn seal_post(&self, post: PostIn) -> Result<Vec<Envelope>, String> {
+        let mut target = None;
+        let mut files = Vec::with_capacity(post.files.len());
+        for f in post.files {
+            let p = self.pending_upload(&f.source_id)?;
+            let dest = (p.to.clone(), p.to_user.clone());
+            if target.get_or_insert_with(|| dest.clone()) != &dest {
+                return Err("fichiers d'un même envoi pour des destinataires différents".into());
+            }
+            files.push(ot_core::Attachment {
+                meta: p.meta,
+                thumb: f.thumb,
+                duration_ms: f.duration_ms,
+            });
+        }
+        let (to, to_user) = target.ok_or("aucun fichier")?;
+        let text = post.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        self.secure.seal_post(text, &files, to, to_user.is_some()).map_err(err)
     }
 
     pub fn forget_upload(&self, source_id: &str) -> Result<(), String> {
@@ -1096,6 +1217,73 @@ mod tests {
         assert_eq!(json[0]["code"], "482913");
         assert_eq!(json[0]["sender_domain"], "google.com");
         assert_eq!(json[0]["expires_at"], 1_793_628_791);
+    }
+
+    #[test]
+    fn a_post_is_sealed_from_pending_uploads() {
+        let mut phone = sponsor();
+        let (vault, id) = extension();
+        let (mut core, _) = CoreState::open(vault.clone(), &id).unwrap();
+        let offer = core.offer("chrome").unwrap();
+        core.process(1, welcome(&mut phone, &offer.qr));
+        let to = [phone.id.to_string()];
+
+        let draft = serde_json::json!({
+            "text": "deux fichiers",
+            "to": to,
+            "files": [
+                {"name": "a.jpg", "mime": "image/jpeg", "size": 40, "thumb": b64::encode(b"RIFF\0\0\0\0WEBPVP8 x")},
+                {"name": "b.txt", "mime": "text/plain", "size": 3},
+            ],
+        });
+        let draft: PostDraftIn = serde_json::from_value(draft).unwrap();
+        assert_eq!(core.post_thumbs_that_fit(draft).unwrap(), 1);
+
+        for (sid, name, size) in [("a", "a.jpg", 40), ("b", "b.txt", 3)] {
+            core.start_upload(
+                sid,
+                name,
+                "application/x",
+                size,
+                16,
+                &[1; 32],
+                &to,
+                None,
+                &BlobId::generate().to_string(),
+                "2099-01-01T00:00:00Z",
+            )
+            .unwrap();
+        }
+        let post = serde_json::json!({"text": "deux fichiers", "files": [{"source_id": "a"}, {"source_id": "b"}]});
+        let envs = core.seal_post(serde_json::from_value(post).unwrap()).unwrap();
+        assert_eq!(envs.len(), 3, "le téléphone n'annonce pas post-v1 : texte et deux fichiers");
+        let mut kinds = Vec::new();
+        for (i, env) in envs.into_iter().enumerate() {
+            for fx in phone.secure.process(i as i64 + 2, env, OffsetDateTime::now_utc()) {
+                match fx {
+                    Effect::Emit(Event::Message(_)) => kinds.push("text"),
+                    Effect::Emit(Event::File(_)) => kinds.push("file"),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(kinds, ["text", "file", "file"]);
+        let missing = serde_json::json!({"files": [{"source_id": "z"}]});
+        assert!(core.seal_post(serde_json::from_value(missing).unwrap()).is_err());
+
+        let out = EventOut::from_event(Event::Post(ot_core::ReceivedPost {
+            seq: 1,
+            msg_id: ot_core::Ulid::generate(),
+            from: phone.id.clone(),
+            to: vec![],
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            text: Some("x".into()),
+            files: vec![],
+            origin: ot_core::Origin::default(),
+        }))
+        .unwrap();
+        let json = serde_json::to_value(&out).unwrap();
+        assert_eq!((json["type"].as_str(), json["text"].as_str()), (Some("post"), Some("x")));
     }
 
     #[test]

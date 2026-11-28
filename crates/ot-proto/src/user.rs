@@ -179,6 +179,8 @@ pub const FEATURE_USERS_V1: &str = "users-v1";
 
 pub const FEATURE_READ_V1: &str = "read-v1";
 
+pub const FEATURE_POST_V1: &str = "post-v1";
+
 pub const MAX_FEATURES: usize = 16;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -192,6 +194,10 @@ impl Feature {
 
     pub fn read_v1() -> Self {
         Self(FEATURE_READ_V1.to_owned())
+    }
+
+    pub fn post_v1() -> Self {
+        Self(FEATURE_POST_V1.to_owned())
     }
 
     pub fn as_str(&self) -> &str {

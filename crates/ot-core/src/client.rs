@@ -17,13 +17,15 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::directory::{DirectoryRead, Person, ReadStep};
-use crate::files::{FileInfo, FileMeta, PendingUpload, new_file_meta};
+use crate::files::{
+    Attachment, FileInfo, FileMeta, PendingUpload, PostInfo, PostItem, new_file_meta,
+};
 use crate::keyring::Keyring;
 use crate::secure::{Effect, GroupInfo, Publish, Secure};
 use crate::tls::{self, TlsRoots};
 use crate::transfer::{
-    ChunkSink, ChunkSource, OutgoingFile, Progress, TransferConfig, Transfers, blocking,
-    hash_source,
+    ChunkSink, ChunkSource, OutgoingFile, OutgoingPost, Progress, TransferConfig, Transfers,
+    blocking, hash_source,
 };
 use crate::types::{Accepted, AdminRoot, ClientError, Event, Origin, PairingInvitation, Target};
 use crate::{Dedup, Identity};
@@ -367,9 +369,6 @@ impl Client {
         source: Arc<dyn ChunkSource>,
         progress: Arc<dyn Progress>,
     ) -> Result<(Accepted, FileInfo), ClientError> {
-        let t = &self.transfers;
-        let size = source.size();
-        let now = OffsetDateTime::now_utc();
         let to = match file.to_user.clone() {
             Some(user) => self.with_fresh(move |s| s.recipients(&user)).await?,
             None => {
@@ -377,6 +376,134 @@ impl Client {
                 file.to.clone()
             }
         };
+        let pending = self.deposit(&file, to, source, progress).await?;
+        let (meta, to) = (Box::new(pending.meta.clone()), pending.to.clone());
+        let to_user = pending.to_user.clone();
+        let accepted = self.request(|tx| Command::SendFile(meta, to, to_user, tx)).await?;
+        let sid = pending.source_id;
+        self.with_secure(move |s| s.forget_upload(&sid)).await?;
+        tracing::info!(blob = %pending.meta.blob_id, "fichier envoyé");
+        let info = FileInfo {
+            msg_id: accepted.msg_id,
+            from: self.device_id.clone(),
+            created_at: OffsetDateTime::now_utc(),
+            blob_id: pending.meta.blob_id.clone(),
+            name: pending.meta.name.clone(),
+            mime: pending.meta.mime.clone(),
+            size: pending.meta.size,
+            origin: Origin { to_user: pending.to_user, ..Origin::default() },
+        };
+        Ok((accepted, info))
+    }
+
+    pub async fn send_post(
+        &self,
+        post: OutgoingPost,
+        files: Vec<(Arc<dyn ChunkSource>, Arc<dyn Progress>)>,
+    ) -> Result<(Accepted, PostInfo), ClientError> {
+        let text = post.text.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
+        if post.files.is_empty() || post.files.len() > ot_crypto::MAX_POST_FILES {
+            return Err(ClientError::Invalid("1 à 32 fichiers par envoi".into()));
+        }
+        if post.files.len() != files.len() {
+            return Err(ClientError::Invalid("une source par fichier".into()));
+        }
+        if post.files.iter().filter(|f| f.thumb.is_some()).count() > ot_crypto::MAX_POST_THUMBS {
+            return Err(ClientError::Invalid("4 vignettes au plus".into()));
+        }
+        let to = match post.to_user.clone() {
+            Some(user) => self.with_fresh(move |s| s.recipients(&user)).await?,
+            None => {
+                self.with_secure(|s| s.info().map(|_| ()).ok_or(ClientError::NoGroup)).await?;
+                post.to.clone()
+            }
+        };
+        let to_user = post.to_user.is_some();
+        let chunk_size = self.transfers.config.chunk_size;
+        let mut drafts = Vec::with_capacity(post.files.len());
+        for (a, (source, _)) in post.files.iter().zip(&files) {
+            let meta = new_file_meta(
+                BlobId::generate(),
+                &a.name,
+                &a.mime,
+                source.size(),
+                chunk_size,
+                [0; 32],
+            )
+            .ok_or_else(|| ClientError::Invalid(format!("{} : fichier trop gros", a.name)))?;
+            drafts.push(Attachment { meta, thumb: a.thumb.clone(), duration_ms: a.duration_ms });
+        }
+        let (t, d, dest) = (text.clone(), drafts, to.clone());
+        let kept = self
+            .with_secure(move |s| s.post_thumbs_that_fit(t.as_deref(), &d, &dest, to_user))
+            .await?;
+        let mut thumbs = 0;
+        let mut attachments = Vec::with_capacity(post.files.len());
+        for (a, (source, progress)) in post.files.iter().zip(files) {
+            let file = OutgoingFile {
+                source_id: a.source_id.clone(),
+                name: a.name.clone(),
+                mime: a.mime.clone(),
+                to: post.to.clone(),
+                to_user: post.to_user.clone(),
+            };
+            let pending = self.deposit(&file, to.clone(), source, progress).await?;
+            let thumb = a.thumb.clone().filter(|_| {
+                thumbs += 1;
+                thumbs <= kept
+            });
+            attachments.push((
+                pending.source_id,
+                Attachment { meta: pending.meta, thumb, duration_ms: a.duration_ms },
+            ));
+        }
+        let metas: Vec<Attachment> = attachments.iter().map(|(_, a)| a.clone()).collect();
+        let (t, m, dest) = (text.clone(), metas.clone(), to.clone());
+        let envs = self.with_secure(move |s| s.seal_post(t.as_deref(), &m, dest, to_user)).await?;
+        let mut first = None;
+        for env in envs {
+            let accepted = self.send_envelope(env).await?;
+            first.get_or_insert(accepted);
+        }
+        let accepted =
+            first.ok_or_else(|| ClientError::NoRecipient("aucun destinataire".into()))?;
+        for (sid, _) in attachments {
+            self.with_secure(move |s| s.forget_upload(&sid)).await?;
+        }
+        tracing::info!(files = metas.len(), "envoi groupé");
+        let origin = Origin { to_user: post.to_user, ..Origin::default() };
+        let created_at = OffsetDateTime::now_utc();
+        let items = metas
+            .into_iter()
+            .map(|a| PostItem {
+                file: FileInfo {
+                    msg_id: accepted.msg_id,
+                    from: self.device_id.clone(),
+                    created_at,
+                    blob_id: a.meta.blob_id.clone(),
+                    name: a.meta.name.clone(),
+                    mime: a.meta.mime.clone(),
+                    size: a.meta.size,
+                    origin: origin.clone(),
+                },
+                thumb: a.thumb,
+                duration_ms: a.duration_ms,
+            })
+            .collect();
+        let info = PostInfo { msg_id: accepted.msg_id, created_at, text, files: items, origin };
+        Ok((accepted, info))
+    }
+
+    async fn deposit(
+        &self,
+        file: &OutgoingFile,
+        to: Vec<DeviceId>,
+        source: Arc<dyn ChunkSource>,
+        progress: Arc<dyn Progress>,
+    ) -> Result<PendingUpload, ClientError> {
+        let t = &self.transfers;
+        let size = source.size();
+        let now = OffsetDateTime::now_utc();
         let sid = file.source_id.clone();
         let mut pending = self.with_secure(move |s| s.upload(&sid, size, now)).await?;
         let mut missing = None;
@@ -418,24 +545,8 @@ impl Client {
             }
         };
         let missing = missing.unwrap_or_else(|| (0..pending.meta.chunks).collect());
-        t.upload(&pending.meta, missing, source, progress).await?;
-        let (meta, to) = (Box::new(pending.meta.clone()), pending.to.clone());
-        let to_user = pending.to_user.clone();
-        let accepted = self.request(|tx| Command::SendFile(meta, to, to_user, tx)).await?;
-        let sid = pending.source_id;
-        self.with_secure(move |s| s.forget_upload(&sid)).await?;
-        tracing::info!(blob = %pending.meta.blob_id, "fichier envoyé");
-        let info = FileInfo {
-            msg_id: accepted.msg_id,
-            from: self.device_id.clone(),
-            created_at: OffsetDateTime::now_utc(),
-            blob_id: pending.meta.blob_id.clone(),
-            name: pending.meta.name.clone(),
-            mime: pending.meta.mime.clone(),
-            size: pending.meta.size,
-            origin: Origin { to_user: pending.to_user, ..Origin::default() },
-        };
-        Ok((accepted, info))
+        self.transfers.upload(&pending.meta, missing, source, progress).await?;
+        Ok(pending)
     }
 
     pub async fn cancel_upload(&self, source_id: &str) -> Result<(), ClientError> {

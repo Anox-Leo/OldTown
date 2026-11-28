@@ -83,6 +83,7 @@ pub enum Event {
     Joined { user: UserId },
     InviteFailed { reason: String },
     Read { user: UserId, until: u64 },
+    Post(crate::files::ReceivedPost),
 }
 
 #[derive(Debug, Clone)]

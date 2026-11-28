@@ -283,12 +283,9 @@ async fn files_both_ways() {
     let a = OtClient::start(a_store.clone(), Vec::new()).unwrap();
     next(&a, connected).await;
     let pc_id = Identity::generate();
-    let mut pc = ClientConfig::new(
-        url.clone(),
-        ot_core::DeviceId::generate(),
-        pc_id,
-        Arc::new(MemoryKeyring::new()),
-    );
+    let pc_device = ot_core::DeviceId::generate();
+    let mut pc =
+        ClientConfig::new(url.clone(), pc_device.clone(), pc_id, Arc::new(MemoryKeyring::new()));
     pc.backoff =
         ot_core::Backoff { initial: Duration::from_millis(50), max: Duration::from_millis(200) };
     let (pc, mut pc_events) = Client::start(pc);
@@ -356,6 +353,55 @@ async fn files_both_ways() {
     assert_eq!(history[0].file.as_ref().unwrap().saved_uri, saved.saved_uri);
     let raw = String::from_utf8(a_store.0.lock().unwrap()["history.json"].clone()).unwrap();
     assert!(!raw.contains("\"key\"") && !raw.contains("nonce"), "{raw}");
+
+    let unknown = a.download_blob(
+        received.msg_id.clone(),
+        "blob_x".into(),
+        Arc::new(MemSink::default()),
+        Arc::new(Quiet),
+    );
+    assert!(matches!(unknown.await, Err(OtError::Invalid { .. })));
+
+    let thumb = b"RIFF\0\0\0\0WEBPVP8 vignette".to_vec();
+    let attachments = vec![
+        crate::PostAttachment {
+            source_id: "content://media/images/2".into(),
+            name: "IMG_0002.jpg".into(),
+            mime: "image/jpeg".into(),
+            thumb: Some(thumb.clone()),
+            duration_ms: None,
+        },
+        crate::PostAttachment {
+            source_id: "content://media/files/3".into(),
+            name: "notes.txt".into(),
+            mime: "text/plain".into(),
+            thumb: None,
+            duration_ms: None,
+        },
+    ];
+    let sources: Vec<Arc<dyn FileSource>> =
+        vec![Arc::new(MemSource(photo.clone())), Arc::new(MemSource(b"notes".to_vec()))];
+    let to = vec![pc_device.to_string()];
+    let msg = a
+        .send_post(Some("deux pièces".into()), sources, attachments, to, None, Arc::new(Quiet))
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    within(async {
+        while seen.len() < 3 {
+            match pc_events.next().await {
+                Some(ot_core::Event::Message(m)) => seen.push(m.content.body),
+                Some(ot_core::Event::File(f)) => seen.push(f.file.name),
+                _ => {}
+            }
+        }
+    })
+    .await;
+    assert_eq!(seen, ["deux pièces", "IMG_0002.jpg", "notes.txt"], "repli sans post-v1");
+    let item =
+        crate::history(a_store.clone()).unwrap().into_iter().find(|i| i.msg_id == msg).unwrap();
+    assert_eq!((item.body.as_str(), item.files.len()), ("deux pièces", 2), "un seul élément");
+    assert_eq!(item.files[0].thumb.as_deref(), Some(&thumb[..]));
 }
 
 #[test]
@@ -461,6 +507,7 @@ fn history_keeps_the_last_hundred() {
             to_user: None,
             to_device: None,
             auto_fill: false,
+            files: Vec::new(),
         };
         local.push_history(item).unwrap();
     }

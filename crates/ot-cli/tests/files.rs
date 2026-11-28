@@ -69,4 +69,34 @@ async fn file_between_two_cli_devices() {
     .expect("fichier téléchargé par listen");
     assert!(std::fs::read(&second).unwrap() == data);
     let _ = listen.kill().await;
+
+    let (one, two) = (root.path().join("un.txt"), root.path().join("deux.txt"));
+    std::fs::write(&one, b"1").unwrap();
+    std::fs::write(&two, b"2").unwrap();
+    let args = ["send", "--file", one.to_str().unwrap(), "--file", two.to_str().unwrap()];
+    ot(&home_a, &[&args[..], &["--to", "windows", "légende"]].concat()).await;
+    let mut listen = Command::new(env!("CARGO_BIN_EXE_ot"))
+        .arg("--home")
+        .arg(&home_b)
+        .args(["listen", "--json"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(listen.stdout.take().unwrap()).lines();
+    let mut got = Vec::new();
+    while got.len() < 3 {
+        let line = tokio::time::timeout(Duration::from_secs(20), lines.next_line())
+            .await
+            .expect("repli en messages séparés")
+            .unwrap()
+            .unwrap();
+        got.push(serde_json::from_str::<serde_json::Value>(&line).unwrap());
+    }
+    let kinds: Vec<_> = got.iter().map(|m| m["kind"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(kinds, ["text", "file", "file"], "sans annuaire, pas de post-v1 connu : {got:?}");
+    assert_eq!(got[0]["body"], "légende");
+    assert_eq!((&got[1]["name"], &got[2]["name"]), (&"un.txt".into(), &"deux.txt".into()));
+    let _ = listen.kill().await;
 }

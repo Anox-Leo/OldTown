@@ -124,6 +124,9 @@ pub struct Received {
     #[serde(default)]
     #[uniffi(default = false)]
     pub auto_fill: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[uniffi(default = [])]
+    pub files: Vec<crate::FileItem>,
 }
 
 impl Received {

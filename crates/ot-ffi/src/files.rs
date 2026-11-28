@@ -31,6 +31,12 @@ pub struct FileItem {
     pub size: u64,
     #[serde(default)]
     pub saved_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub thumb: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub duration_ms: Option<u32>,
 }
 
 impl FileItem {
@@ -41,8 +47,25 @@ impl FileItem {
             mime: f.mime.clone(),
             size: f.size,
             saved_uri: None,
+            thumb: None,
+            duration_ms: None,
         }
     }
+
+    pub(crate) fn from_post(p: &ot_core::PostItem) -> Self {
+        Self { thumb: p.thumb.clone(), duration_ms: p.duration_ms, ..Self::from_info(&p.file) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PostAttachment {
+    pub source_id: String,
+    pub name: String,
+    pub mime: String,
+    #[uniffi(default = None)]
+    pub thumb: Option<Vec<u8>>,
+    #[uniffi(default = None)]
+    pub duration_ms: Option<u32>,
 }
 
 pub(crate) struct Source(pub Arc<dyn FileSource>);

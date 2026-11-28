@@ -13,7 +13,8 @@ sont dans `ot-core`) et, à l'étape 5, chiffrement des fichiers par morceaux
 - Chaque clé n'admet que ses corps (`KeyKind::admits`), au scellement comme
   à l'ouverture : corps d'invitation sous la clé d'invitation seulement,
   `service_welcome` en `0x04` seulement, `read` en `0x01` seulement (note
-  0079), `0x05` seulement `text`, `link`, `file`, `otp`.
+  0079), `post` en `0x01` et `0x05` seulement (note 0081 : 1 à 32 fichiers,
+  4 vignettes WebP de 6 Kio au plus, vérifiées sans décoder l'image), `0x05` seulement `text`, `link`, `file`, `otp`.
 - `0x05` (note 0056) : `msg_id` dans l'`info` HKDF de chaque `k_i` (le nonce
   nul de `wrap_i` reste sûr même si l'éphémère se répète), et engagement
   `SHA-256("ot-multi-commit-v1" ‖ K)` après la table, vérifié après l'AEAD :

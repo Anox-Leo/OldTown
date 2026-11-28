@@ -73,6 +73,23 @@ pub struct OutgoingFile {
     pub to_user: Option<UserId>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct OutgoingAttachment {
+    pub source_id: String,
+    pub name: String,
+    pub mime: String,
+    pub thumb: Option<Vec<u8>>,
+    pub duration_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct OutgoingPost {
+    pub text: Option<String>,
+    pub files: Vec<OutgoingAttachment>,
+    pub to: Vec<DeviceId>,
+    pub to_user: Option<UserId>,
+}
+
 #[derive(Clone)]
 struct Stall(Arc<Mutex<Instant>>);
 

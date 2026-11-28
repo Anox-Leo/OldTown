@@ -74,6 +74,91 @@ pub enum Body {
         user: UserId,
         until: u64,
     },
+    Post {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        files: Vec<PostFile>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostFile {
+    pub blob_id: BlobId,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub chunk_size: u32,
+    pub chunks: u32,
+    pub key: FileKey,
+    #[serde(with = "b64::array")]
+    pub nonce: [u8; FILE_NONCE_LEN],
+    #[serde(with = "b64::array")]
+    pub sha256: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "b64::opt_bytes")]
+    pub thumb: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+pub const MAX_POST_FILES: usize = 32;
+
+pub const MAX_POST_THUMBS: usize = 4;
+
+pub const MAX_THUMB_BYTES: usize = 6 * 1024;
+
+pub fn is_webp(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
+}
+
+impl PostFile {
+    pub fn file_body(&self) -> Body {
+        Body::File {
+            blob_id: self.blob_id.clone(),
+            name: self.name.clone(),
+            mime: self.mime.clone(),
+            size: self.size,
+            chunk_size: self.chunk_size,
+            chunks: self.chunks,
+            key: self.key.clone(),
+            nonce: self.nonce,
+            sha256: self.sha256,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        check_layout(self.size, self.chunk_size, self.chunks)?;
+        let bad = |why: &str| Err(CryptoError::Body(format!("post : {why}")));
+        if let Some(thumb) = &self.thumb
+            && (thumb.len() > MAX_THUMB_BYTES || !is_webp(thumb))
+        {
+            return bad("vignette WebP de 6 Kio au plus attendue");
+        }
+        if self.duration_ms.is_some() && !self.mime.starts_with("video/") {
+            return bad("durée d'un fichier qui n'est pas une vidéo");
+        }
+        Ok(())
+    }
+}
+
+fn check_post(text: Option<&str>, files: &[PostFile]) -> Result<()> {
+    let bad = |why: &str| Err(CryptoError::Body(format!("post : {why}")));
+    if text.is_some_and(str::is_empty) {
+        return bad("texte vide");
+    }
+    if files.is_empty() || files.len() > MAX_POST_FILES {
+        return bad("1 à 32 fichiers");
+    }
+    if files.iter().filter(|f| f.thumb.is_some()).count() > MAX_POST_THUMBS {
+        return bad("4 vignettes au plus");
+    }
+    for (i, f) in files.iter().enumerate() {
+        if files[..i].iter().any(|o| o.blob_id == f.blob_id) {
+            return bad("fichier en double");
+        }
+        f.check()?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +252,7 @@ impl Body {
             Self::InviteWelcome { .. } => "invite_welcome",
             Self::ServiceWelcome { .. } => "service_welcome",
             Self::Read { .. } => "read",
+            Self::Post { .. } => "post",
         }
     }
 
@@ -184,6 +270,7 @@ impl Body {
             Self::InviteRequest { name, .. } if !ot_proto::valid_device_name(name) => {
                 return Err(CryptoError::Body("invite_request : nom invalide".into()));
             }
+            Self::Post { text, files } => check_post(text.as_deref(), files)?,
             Self::Read { until: 0, .. } => {
                 return Err(CryptoError::Body("read : instant nul".into()));
             }
@@ -305,6 +392,104 @@ mod tests {
         assert!(bad(br#"{"kind":"read","user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0","until":-1}"#));
         assert!(bad(br#"{"kind":"read","user":"dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5","until":1}"#));
         assert!(bad(br#"{"kind":"read","user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0","until":1,"x":1}"#));
+    }
+
+    fn webp(len: usize) -> Vec<u8> {
+        let mut v = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        v.resize(len, 7);
+        v
+    }
+
+    fn post_file(seed: u8, mime: &str) -> PostFile {
+        PostFile {
+            blob_id: format!("blob_01J9Z3Q5RT8YB6ZK4C2D7E9F{seed:02}").parse().unwrap(),
+            name: format!("IMG_{seed}.jpg"),
+            mime: mime.into(),
+            size: 2_500_000,
+            chunk_size: crate::FILE_CHUNK_SIZE,
+            chunks: 3,
+            key: FileKey::from_bytes([seed; 32]),
+            nonce: [seed; FILE_NONCE_LEN],
+            sha256: [seed; 32],
+            thumb: None,
+            duration_ms: None,
+        }
+    }
+
+    fn post(files: Vec<PostFile>) -> Body {
+        Body::Post { text: Some("Les photos de dimanche".into()), files }
+    }
+
+    #[test]
+    fn post_format() {
+        let mut photo = post_file(1, "image/jpeg");
+        photo.thumb = Some(webp(40));
+        let mut video = post_file(2, "video/mp4");
+        video.duration_ms = Some(42_000);
+        let body = post(vec![photo, video, post_file(3, "application/zip")]);
+        let json = String::from_utf8(body.to_json().to_vec()).unwrap();
+        assert!(
+            json.starts_with(
+                r#"{"kind":"post","text":"Les photos de dimanche","files":[{"blob_id":"#
+            ),
+            "{json}"
+        );
+        assert!(json.contains(r#""thumb":"UklGRgAAAABXRUJQVlA4"#), "{json}");
+        assert!(json.contains(r#""duration_ms":42000"#), "{json}");
+        assert_eq!(json.matches("thumb").count(), 1, "absent sans vignette");
+        assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
+        assert_eq!(body.kind(), "post");
+        let alone = Body::Post { text: None, files: vec![post_file(4, "image/png")] };
+        assert!(!String::from_utf8_lossy(&alone.to_json()).contains("text"));
+        assert_eq!(Body::from_json(&alone.to_json()).unwrap(), alone);
+    }
+
+    #[test]
+    fn post_rejects_bad_shapes() {
+        let bad = |body: Body| Body::from_json(&body.to_json()).is_err();
+        assert!(bad(post(vec![])));
+        assert!(
+            bad(post((0..33).map(|i| post_file(i % 20, "image/png")).collect())),
+            "33 fichiers"
+        );
+        assert!(bad(post(vec![post_file(1, "image/png"), post_file(1, "image/png")])), "en double");
+        assert!(bad(Body::Post {
+            text: Some(String::new()),
+            files: vec![post_file(1, "image/png")]
+        }));
+        let thumbs = (0..5)
+            .map(|i| PostFile { thumb: Some(webp(40)), ..post_file(i, "image/png") })
+            .collect();
+        assert!(bad(post(thumbs)), "cinq vignettes");
+        let four: Vec<_> = (0..5)
+            .map(|i| PostFile { thumb: (i < 4).then(|| webp(40)), ..post_file(i, "image/png") })
+            .collect();
+        assert!(!bad(post(four)), "quatre vignettes, sur n'importe quels fichiers");
+        assert!(!bad(post(vec![PostFile {
+            thumb: Some(webp(MAX_THUMB_BYTES)),
+            ..post_file(1, "image/png")
+        }])));
+        assert!(bad(post(vec![PostFile {
+            thumb: Some(webp(MAX_THUMB_BYTES + 1)),
+            ..post_file(1, "image/png")
+        }])));
+        assert!(
+            bad(post(vec![PostFile { thumb: Some(vec![0xFF; 40]), ..post_file(1, "image/png") }])),
+            "pas du WebP"
+        );
+        assert!(bad(post(vec![PostFile { duration_ms: Some(1), ..post_file(1, "image/png") }])));
+        assert!(bad(post(vec![PostFile { chunks: 9, ..post_file(1, "image/png") }])), "géométrie");
+        let mut json =
+            String::from_utf8(post(vec![post_file(1, "image/png")]).to_json().to_vec()).unwrap();
+        json.insert_str(json.len() - 3, r#","x":1"#);
+        assert!(Body::from_json(json.as_bytes()).is_err(), "{json}");
+    }
+
+    #[test]
+    fn a_post_file_falls_back_to_a_file_body() {
+        let f = post_file(1, "image/jpeg");
+        let Body::File { blob_id, name, size, .. } = f.file_body() else { panic!("file attendu") };
+        assert_eq!((blob_id, name.as_str(), size), (f.blob_id.clone(), "IMG_1.jpg", 2_500_000));
     }
 
     #[test]

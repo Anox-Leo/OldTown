@@ -208,6 +208,7 @@ impl KeyKind {
             Body::InviteRequest { .. } | Body::InviteWelcome { .. } => self == Self::Invite,
             Body::ServiceWelcome { .. } => self == Self::PairQr,
             Body::Read { .. } => self == Self::Group,
+            Body::Post { .. } => matches!(self, Self::Group | Self::Multi),
             Body::Text { .. } | Body::Link { .. } | Body::File { .. } | Body::Otp(_) => {
                 self != Self::Invite
             }
