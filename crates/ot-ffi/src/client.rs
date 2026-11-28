@@ -42,7 +42,13 @@ impl OtClient {
             Arc::new(keyring.clone()),
         );
         config.seen = local.seen();
-        config.kind = Some(ot_core::DeviceKind::Phone);
+        config.kind = Some(
+            device
+                .kind
+                .as_deref()
+                .and_then(|k| k.parse().ok())
+                .unwrap_or(ot_core::DeviceKind::Phone),
+        );
         config.features = features
             .iter()
             .map(|f| f.parse().map_err(|e| OtError::Invalid { message: format!("{e}") }))

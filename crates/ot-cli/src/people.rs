@@ -32,6 +32,7 @@ pub fn role_name(role: Role) -> &'static str {
 fn kind_name(kind: Option<DeviceKind>) -> &'static str {
     match kind {
         Some(DeviceKind::Phone) => "téléphone",
+        Some(DeviceKind::Tablet) => "tablette",
         Some(DeviceKind::Laptop) => "portable",
         Some(DeviceKind::Desktop) => "ordinateur",
         Some(DeviceKind::Browser) => "navigateur",
@@ -270,7 +271,7 @@ async fn update(home: &Home, device: &str, settings: DeviceSettings) -> Result<(
 pub async fn device_kind(home: &Home, device: &str, kind: &str) -> Result<()> {
     let kind =
         kind.parse::<DeviceKind>().ok().filter(|k| *k != DeviceKind::Unknown).ok_or_else(|| {
-            anyhow!("nature inconnue : {kind} (phone, laptop, desktop, browser, cli)")
+            anyhow!("nature inconnue : {kind} (phone, tablet, laptop, desktop, browser, cli)")
         })?;
     update(home, device, DeviceSettings { kind: Some(kind), ..DeviceSettings::default() }).await
 }

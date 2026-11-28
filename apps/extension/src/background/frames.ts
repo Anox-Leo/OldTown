@@ -41,7 +41,8 @@ export interface SignedBlob {
 }
 
 export type Role = 'admin' | 'member' | 'service';
-export type DeviceKindName = 'phone' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown';
+export type DeviceKindName =
+  'phone' | 'tablet' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown';
 
 export interface AdminUser {
   id: string;

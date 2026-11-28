@@ -62,6 +62,7 @@ async fn phone(url: &str, relay: &Store) -> Arc<TestStore> {
             device_id: id.to_string(),
             name: "android".into(),
             server_url: url.into(),
+            kind: None,
         })
         .unwrap();
     ot_core::init_group(&local.keyring(), &id, "android", &identity, false).unwrap();
@@ -98,11 +99,14 @@ async fn phone_joins_by_code_then_exchanges() {
     };
     let b_store = Arc::new(TestStore::default());
     assert_eq!(device_state(b_store.clone()).unwrap(), None);
-    let device =
-        join(b_store.clone(), server_url.clone(), code.clone(), "pixel".into()).await.unwrap();
-    assert_eq!(device.name, "pixel");
+    let tablet = Some("tablet".to_owned());
+    let device = join(b_store.clone(), server_url.clone(), code.clone(), "pixel".into(), tablet)
+        .await
+        .unwrap();
+    assert_eq!((device.name.as_str(), device.kind.as_deref()), ("pixel", Some("tablet")));
+    assert_eq!(device_state(b_store.clone()).unwrap(), Some(device.clone()), "catégorie rangée");
     assert!(matches!(
-        join(b_store.clone(), server_url, code, "pixel".into()).await,
+        join(b_store.clone(), server_url, code, "pixel".into(), None).await,
         Err(OtError::Invalid { .. })
     ));
 
@@ -371,12 +375,15 @@ fn old_history_without_files_still_reads() {
 async fn bad_join_inputs_are_refused_before_contact() {
     let store = Arc::new(TestStore::default());
     let code = "ot1-court".to_owned();
-    for (url, code, name) in [
-        ("wss://relais:7878", code.clone(), "pixel"),
-        ("relais:7878", code.clone(), "pixel"),
-        ("wss://relais:7878", code, " "),
+    for (url, code, name, kind) in [
+        ("wss://relais:7878", code.clone(), "pixel", None),
+        ("relais:7878", code.clone(), "pixel", None),
+        ("wss://relais:7878", code.clone(), " ", None),
+        ("wss://relais:7878", code.clone(), "pixel", Some("cli")),
+        ("wss://relais:7878", code, "pixel", Some("toaster")),
     ] {
-        let res = join(store.clone(), url.into(), code, name.into()).await;
+        let kind = kind.map(str::to_owned);
+        let res = join(store.clone(), url.into(), code, name.into(), kind).await;
         assert!(matches!(res, Err(OtError::Pairing { .. } | OtError::Invalid { .. })), "{res:?}");
     }
     assert!(store.names().is_empty(), "rien d'écrit");

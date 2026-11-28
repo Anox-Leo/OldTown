@@ -69,6 +69,9 @@ pub struct DeviceState {
     pub device_id: String,
     pub name: String,
     pub server_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]

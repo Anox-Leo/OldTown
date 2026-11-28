@@ -253,8 +253,10 @@ pub async fn join(
     server_url: String,
     code: String,
     name: String,
+    kind: Option<String>,
 ) -> Result<DeviceState, OtError> {
     on_runtime(async move {
+        let kind = chosen_kind(kind)?;
         let local = Local::new(store);
         if local.device()?.is_some() {
             return Err(OtError::Invalid {
@@ -284,6 +286,7 @@ pub async fn join(
             device_id: redeemed.device_id.to_string(),
             name: name.clone(),
             server_url: uri.server_url,
+            kind,
         };
         local.save_device(&device)?;
         local.save_pending_join(&PendingJoin {
@@ -302,8 +305,10 @@ pub async fn join_invite(
     server_url: String,
     code: String,
     name: String,
+    kind: Option<String>,
 ) -> Result<DeviceState, OtError> {
     on_runtime(async move {
+        let kind = chosen_kind(kind)?;
         let local = Local::new(store);
         if local.device()?.is_some() {
             return Err(OtError::Invalid {
@@ -331,11 +336,25 @@ pub async fn join_invite(
             device_id: redeemed.device_id.to_string(),
             name,
             server_url: uri.server_url,
+            kind,
         };
         local.save_device(&device)?;
         Ok(device)
     })
     .await
+}
+
+fn chosen_kind(kind: Option<String>) -> Result<Option<String>, OtError> {
+    use ot_core::proto::DeviceKind;
+    match kind.as_deref().map(str::parse::<DeviceKind>) {
+        None => Ok(None),
+        Some(Ok(
+            k @ (DeviceKind::Phone | DeviceKind::Tablet | DeviceKind::Laptop | DeviceKind::Desktop),
+        )) => Ok(Some(k.as_str().to_owned())),
+        Some(_) => Err(OtError::Invalid {
+            message: "catégorie inconnue : phone, tablet, laptop ou desktop".into(),
+        }),
+    }
 }
 
 #[uniffi::export]

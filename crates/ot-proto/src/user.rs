@@ -132,6 +132,7 @@ impl FromStr for UserState {
 #[serde(rename_all = "lowercase")]
 pub enum DeviceKind {
     Phone,
+    Tablet,
     Laptop,
     Desktop,
     Browser,
@@ -144,6 +145,7 @@ impl DeviceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Phone => "phone",
+            Self::Tablet => "tablet",
             Self::Laptop => "laptop",
             Self::Desktop => "desktop",
             Self::Browser => "browser",
@@ -159,6 +161,7 @@ impl FromStr for DeviceKind {
     fn from_str(s: &str) -> Result<Self, ()> {
         match s {
             "phone" => Ok(Self::Phone),
+            "tablet" => Ok(Self::Tablet),
             "laptop" => Ok(Self::Laptop),
             "desktop" => Ok(Self::Desktop),
             "browser" => Ok(Self::Browser),
@@ -344,8 +347,17 @@ mod tests {
 
     #[test]
     fn unknown_kind_is_read_as_unknown() {
-        let kind: DeviceKind = serde_json::from_str("\"tablet\"").unwrap();
+        let kind: DeviceKind = serde_json::from_str("\"watch\"").unwrap();
         assert_eq!(kind, DeviceKind::Unknown);
-        assert_eq!("tablet".parse::<DeviceKind>(), Err(()));
+        assert_eq!("watch".parse::<DeviceKind>(), Err(()));
+    }
+
+    #[test]
+    fn tablet_is_a_kind() {
+        let kind: DeviceKind = serde_json::from_str("\"tablet\"").unwrap();
+        assert_eq!(kind, DeviceKind::Tablet);
+        assert_eq!("tablet".parse::<DeviceKind>(), Ok(DeviceKind::Tablet));
+        assert_eq!(serde_json::to_string(&DeviceKind::Tablet).unwrap(), "\"tablet\"");
+        assert_eq!(DeviceKind::Tablet.as_str(), "tablet");
     }
 }

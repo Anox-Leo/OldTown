@@ -272,12 +272,12 @@ async fn a_client_declares_its_configured_kind() {
     let url = net.server.url();
     let (a0, a1) = (net.a[0].id.clone(), net.a[1].id.clone());
     let mut phone = config(&net.a[0], &url);
-    phone.kind = Some(DeviceKind::Phone);
+    phone.kind = Some(DeviceKind::Tablet);
     let (_c0, mut e0) = Client::start(phone);
     wait_connected(&mut e0).await;
     let (c1, mut e1) = online(&net.a[1], &url).await;
 
-    people_until(&c1, &mut e1, |p| kind_of(p, &a0) == Some(Some(DeviceKind::Phone))).await;
+    people_until(&c1, &mut e1, |p| kind_of(p, &a0) == Some(Some(DeviceKind::Tablet))).await;
     let people = people_until(&c1, &mut e1, |p| up_to_date(p, &net.alice, 2)).await;
     assert_eq!(kind_of(&people, &a1), Some(None), "sans catégorie configurée, rien n'est déclaré");
 }
