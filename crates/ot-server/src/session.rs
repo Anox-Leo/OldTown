@@ -73,7 +73,8 @@ async fn authenticate(
     loop {
         let msg = match timeout_at(deadline, socket.recv()).await {
             Err(_) => {
-                return auth_failed(inner, socket, ip, "délai d'authentification dépassé").await;
+                let why = "délai d'authentification dépassé";
+                return auth_failed(inner, socket, ip, ErrorCode::AuthTimeout, why).await;
             }
             Ok(None | Some(Err(_)) | Some(Ok(Message::Close(_)))) => {
                 return Err(Close("connexion fermée"));
@@ -94,7 +95,8 @@ async fn authenticate(
                 let device = match inner.store.device(&device_id).await {
                     Ok(Some(d)) if d.revoked_at.is_none() => d,
                     Ok(_) => {
-                        return auth_failed(inner, socket, ip, "appareil inconnu ou révoqué").await;
+                        let why = "appareil inconnu ou révoqué";
+                        return auth_failed(inner, socket, ip, ErrorCode::DeviceRevoked, why).await;
                     }
                     Err(e) => {
                         tracing::error!(error = %e, "lecture de l'appareil");
@@ -106,11 +108,15 @@ async fn authenticate(
                 };
                 if !auth::verify(&device.public_key, &nonce, &device_id, &sig) {
                     tracing::warn!(device = %device_id, "signature invalide");
-                    return auth_failed(inner, socket, ip, "signature invalide").await;
+                    let why = "signature invalide";
+                    return auth_failed(inner, socket, ip, ErrorCode::AuthFailed, why).await;
                 }
                 return match inner.store.peer(&device_id).await {
                     Ok(Some(peer)) => Ok(peer),
-                    Ok(None) => auth_failed(inner, socket, ip, "personne révoquée").await,
+                    Ok(None) => {
+                        let why = "personne révoquée";
+                        auth_failed(inner, socket, ip, ErrorCode::UserRevoked, why).await
+                    }
                     Err(e) => {
                         tracing::error!(error = %e, "lecture de la personne");
                         let error = Frame::error(ErrorCode::AuthFailed, "erreur interne", None);
@@ -157,11 +163,12 @@ async fn auth_failed(
     inner: &Inner,
     socket: &mut WebSocket,
     ip: IpAddr,
+    code: ErrorCode,
     message: &'static str,
 ) -> Result<crate::users::Peer, Close> {
     Metrics::inc(&inner.metrics.auth_failures);
     inner.limits.failed(ip);
-    send(socket, &Frame::error(ErrorCode::AuthFailed, message, None)).await?;
+    send(socket, &Frame::error(code, message, None)).await?;
     Err(Close("auth_failed"))
 }
 
@@ -216,7 +223,7 @@ async fn redeem(
         }
         Err(StoreError::PairingInvalid) => {
             let msg = "jeton inconnu, expiré ou déjà utilisé".into();
-            pairing_rejected(inner, socket, ErrorCode::PairingInvalid, msg).await
+            pairing_rejected(inner, socket, ErrorCode::PairingExpired, msg).await
         }
         Err(StoreError::KeyTaken) => {
             let msg = "clé publique déjà enregistrée".into();
@@ -246,7 +253,8 @@ async fn pairing_rejected(
 ) -> Result<std::convert::Infallible, Rejected> {
     Metrics::inc(&inner.metrics.pairings_rejected);
     send(socket, &Frame::error(code, message, None)).await?;
-    Err(if code == ErrorCode::PairingInvalid { Rejected::Invalid } else { Rejected::Other })
+    let invalid = matches!(code, ErrorCode::PairingInvalid | ErrorCode::PairingExpired);
+    Err(if invalid { Rejected::Invalid } else { Rejected::Other })
 }
 
 struct Active<'a> {

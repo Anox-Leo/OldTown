@@ -91,7 +91,7 @@ async fn used_token_is_refused() {
         Frame::PairRedeemed { .. }
     ));
     let again = redeem(&server, &token, "android", &Identity::generate()).await;
-    assert_error(again, ErrorCode::PairingInvalid);
+    assert_error(again, ErrorCode::PairingExpired);
 }
 
 #[tokio::test]
@@ -102,7 +102,7 @@ async fn expired_token_is_refused() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_error(
         redeem(&server, &token, "windows", &Identity::generate()).await,
-        ErrorCode::PairingInvalid,
+        ErrorCode::PairingExpired,
     );
 
     let stats = server.relay.purge_once().await.unwrap();
@@ -113,7 +113,7 @@ async fn expired_token_is_refused() {
 async fn unknown_token_is_refused() {
     let (server, _) = setup(test_config()).await;
     let reply = redeem(&server, &[1; PAIR_TOKEN_LEN], "windows", &Identity::generate()).await;
-    assert_error(reply, ErrorCode::PairingInvalid);
+    assert_error(reply, ErrorCode::PairingExpired);
     let (_, body) = http_get(server.admin, "/metrics").await;
     assert!(body.contains("ot_pairings_total{result=\"rejected\"} 1"), "{body}");
 }
@@ -169,7 +169,7 @@ async fn revoked_sponsor_token_is_refused() {
     server.relay.store().revoke_device("mac", now_ms()).await.unwrap();
     assert_error(
         redeem(&server, &token, "windows", &Identity::generate()).await,
-        ErrorCode::PairingInvalid,
+        ErrorCode::PairingExpired,
     );
 }
 

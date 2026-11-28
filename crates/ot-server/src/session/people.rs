@@ -489,7 +489,7 @@ pub(super) async fn redeem_invite(
         }
         Err(StoreError::PairingInvalid) => {
             let msg = "invitation inconnue, expirée ou déjà utilisée".into();
-            invite_rejected(inner, socket, ErrorCode::PairingInvalid, msg).await
+            invite_rejected(inner, socket, ErrorCode::PairingExpired, msg).await
         }
         Err(StoreError::KeyTaken) => {
             let msg = "clé publique déjà enregistrée".into();

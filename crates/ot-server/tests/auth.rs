@@ -7,12 +7,16 @@ use ot_core::Identity;
 use ot_proto::{DeviceId, ErrorCode, Frame};
 use ot_server::store::Store;
 
-async fn expect_auth_failed(raw: &mut Raw) {
+async fn expect_refused(raw: &mut Raw, expected: ErrorCode) {
     match raw.recv().await {
-        Some(Frame::Error { code: ErrorCode::AuthFailed, .. }) => {}
-        other => panic!("auth_failed attendu, reçu {other:?}"),
+        Some(Frame::Error { code, .. }) if code == expected => {}
+        other => panic!("{expected:?} attendu, reçu {other:?}"),
     }
     assert_eq!(raw.recv().await, None, "la connexion doit être fermée");
+}
+
+async fn expect_auth_failed(raw: &mut Raw) {
+    expect_refused(raw, ErrorCode::AuthFailed).await;
 }
 
 async fn setup() -> (TestServer, TestDevice) {
@@ -46,7 +50,7 @@ async fn unknown_device_is_refused() {
     let mut raw = Raw::connect(&server).await;
     let nonce = raw.challenge().await;
     raw.send(&Frame::Auth { sig: stranger.sign_challenge(&nonce, &id), device_id: id }).await;
-    expect_auth_failed(&mut raw).await;
+    expect_refused(&mut raw, ErrorCode::DeviceRevoked).await;
 }
 
 #[tokio::test]
@@ -82,7 +86,7 @@ async fn revoked_device_is_refused() {
     let nonce = raw.challenge().await;
     let sig = dev.identity.sign_challenge(&nonce, &dev.id);
     raw.send(&Frame::Auth { device_id: dev.id.clone(), sig }).await;
-    expect_auth_failed(&mut raw).await;
+    expect_refused(&mut raw, ErrorCode::DeviceRevoked).await;
 
     let (_client, mut events) = dev.client(&server.url());
     loop {
@@ -117,5 +121,5 @@ async fn auth_times_out() {
     let server = TestServer::start(store, config).await;
     let mut raw = Raw::connect(&server).await;
     raw.challenge().await;
-    expect_auth_failed(&mut raw).await;
+    expect_refused(&mut raw, ErrorCode::AuthTimeout).await;
 }

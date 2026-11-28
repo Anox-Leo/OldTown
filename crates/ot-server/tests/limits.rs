@@ -34,7 +34,7 @@ async fn fail_auth(server: &TestServer, forwarded: Option<&str>) {
     let mut raw = connect(server, forwarded).await.expect("connexion admise");
     raw.challenge().await;
     raw.send(&Frame::Auth { device_id: DeviceId::generate(), sig: [0; 64] }).await;
-    assert!(matches!(raw.recv().await, Some(Frame::Error { code: ErrorCode::AuthFailed, .. })));
+    assert!(matches!(raw.recv().await, Some(Frame::Error { code: ErrorCode::DeviceRevoked, .. })));
     assert_eq!(raw.recv().await, None);
 }
 
@@ -87,7 +87,7 @@ async fn an_auth_timeout_gives_the_place_back() {
     let mut idle = connect(&server, None).await.unwrap();
     idle.challenge().await;
     assert_eq!(connect(&server, None).await.err(), Some(503));
-    assert!(matches!(idle.recv().await, Some(Frame::Error { code: ErrorCode::AuthFailed, .. })));
+    assert!(matches!(idle.recv().await, Some(Frame::Error { code: ErrorCode::AuthTimeout, .. })));
     assert_eq!(idle.recv().await, None);
     let mut next = connect(&server, None).await.expect("place rendue au délai");
     next.challenge().await;
@@ -131,7 +131,7 @@ async fn invalid_pairing_tokens_count_as_failures() {
         raw.send(&Frame::PairRedeem { token, name: "pc".into(), public_key, sig }).await;
         assert!(matches!(
             raw.recv().await,
-            Some(Frame::Error { code: ErrorCode::PairingInvalid, .. })
+            Some(Frame::Error { code: ErrorCode::PairingExpired, .. })
         ));
     }
     assert_eq!(connect(&server, None).await.err(), Some(503));

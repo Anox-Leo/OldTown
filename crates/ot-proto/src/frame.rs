@@ -256,6 +256,9 @@ pub enum ErrorCode {
     QuotaExceeded,
     UserRevoked,
     Conflict,
+    DeviceRevoked,
+    AuthTimeout,
+    PairingExpired,
     #[serde(other)]
     Unknown,
 }

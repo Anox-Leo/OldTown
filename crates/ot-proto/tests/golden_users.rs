@@ -189,11 +189,16 @@ fn new_error_codes() {
         (ErrorCode::QuotaExceeded, "quota_exceeded"),
         (ErrorCode::UserRevoked, "user_revoked"),
         (ErrorCode::Conflict, "conflict"),
+        (ErrorCode::DeviceRevoked, "device_revoked"),
+        (ErrorCode::AuthTimeout, "auth_timeout"),
+        (ErrorCode::PairingExpired, "pairing_expired"),
     ] {
         let json = Frame::error(code, "x", None).to_json();
         assert!(json.contains(&format!("\"code\":\"{text}\"")), "{json}");
         assert_eq!(Frame::from_json(&json).unwrap(), Frame::error(code, "x", None));
     }
+    let later = r#"{"v":1,"t":"error","code":"rate_limited","message":"x"}"#;
+    assert_eq!(Frame::from_json(later).unwrap(), Frame::error(ErrorCode::Unknown, "x", None));
 }
 
 #[test]

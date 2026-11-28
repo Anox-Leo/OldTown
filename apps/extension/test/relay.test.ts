@@ -294,6 +294,14 @@ describe('extension contre ot-server', () => {
     reopened.close();
   });
 
+  it('un appareil retiré le sait et ne se reconnecte plus', async () => {
+    await eventually('connexion', () => engine.state().connection === 'online' || undefined);
+    await phone.run('device', 'revoke', 'chrome');
+    await eventually('refus du relais', () =>
+      engine.state().connection === 'auth_failed' ? true : undefined,
+    );
+  });
+
   it('oublier l’appareil efface tout', async () => {
     await engine.forget();
     expect(engine.state().phase).toBe('unconfigured');

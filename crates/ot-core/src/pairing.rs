@@ -101,9 +101,9 @@ async fn exchange<T>(
             }
             Frame::Error { code, message, .. } => {
                 return Err(match code {
-                    ErrorCode::PairingInvalid | ErrorCode::NameTaken => {
-                        ClientError::Rejected { code, message }
-                    }
+                    ErrorCode::PairingInvalid
+                    | ErrorCode::PairingExpired
+                    | ErrorCode::NameTaken => ClientError::Rejected { code, message },
                     _ => ClientError::Pairing(message),
                 });
             }
