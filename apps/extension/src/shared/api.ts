@@ -1,16 +1,19 @@
 export type Connection = 'offline' | 'connecting' | 'online' | 'auth_failed';
 
+export type ComputerKind = 'laptop' | 'desktop';
+
 export interface DeviceView {
   id: string;
   name: string;
   serverUrl: string;
+  kind?: ComputerKind;
   invited?: boolean;
 }
 
 export interface PersonDeviceView {
   device_id: string;
   name: string;
-  kind?: 'phone' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown';
+  kind?: 'phone' | 'tablet' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown';
   reachable: boolean;
   default: boolean;
   up_to_date: boolean;
@@ -248,11 +251,11 @@ export interface RelayDevice {
 
 export type Request =
   | { type: 'state' }
-  | { type: 'setup-offer'; serverUrl: string; name: string }
-  | { type: 'setup-code'; text: string; serverUrl: string; name: string }
+  | { type: 'setup-offer'; serverUrl: string; name: string; kind: ComputerKind }
+  | { type: 'setup-code'; text: string; serverUrl: string; name: string; kind: ComputerKind }
   | { type: 'cancel-pairing' }
   | { type: 'send'; text: string; to: string }
-  | { type: 'setup-invite'; text: string; name: string }
+  | { type: 'setup-invite'; text: string; name: string; kind: ComputerKind }
   | { type: 'set-recipient'; to: string }
   | { type: 'history' }
   | { type: 'clear-history' }

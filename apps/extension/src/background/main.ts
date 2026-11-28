@@ -199,9 +199,9 @@ async function handle(req: Request): Promise<unknown> {
     case 'state':
       return e.state();
     case 'setup-offer':
-      return e.setupOffer(req.serverUrl, req.name);
+      return e.setupOffer(req.serverUrl, req.name, req.kind);
     case 'setup-code':
-      return e.setupCode(req.text, req.serverUrl, req.name);
+      return e.setupCode(req.text, req.serverUrl, req.name, req.kind);
     case 'cancel-pairing':
     case 'forget':
       return e.forget();
@@ -230,7 +230,7 @@ async function handle(req: Request): Promise<unknown> {
         to: req.to,
       });
     case 'setup-invite':
-      return e.setupInvite(req.text, req.name);
+      return e.setupInvite(req.text, req.name, req.kind);
     case 'mark-read':
       await e.markRead(req.channel);
       return clearRead(e, req.channel);

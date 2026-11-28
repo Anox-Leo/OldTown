@@ -1,14 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import type { ComputerKind } from '../shared/api';
 import { BackgroundService } from './background.service';
 import { LogoComponent } from './brand';
+import { IconComponent } from './icon';
 import { suggestedName } from './status';
 
 @Component({
   selector: 'app-setup',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LogoComponent],
+  imports: [FormsModule, IconComponent, LogoComponent],
   template: `
     <h1><app-logo [size]="36" /></h1>
     <p class="muted">
@@ -47,6 +49,19 @@ import { suggestedName } from './status';
     }
     <label for="name">Nom de cet appareil</label>
     <input id="name" [(ngModel)]="name" maxlength="64" autocomplete="off" />
+    <div class="modes kinds" role="radiogroup" aria-label="Type d'ordinateur">
+      @for (k of kinds; track k.kind) {
+        <button
+          role="radio"
+          [attr.aria-checked]="kind() === k.kind"
+          [class.selected]="kind() === k.kind"
+          (click)="kind.set(k.kind)"
+        >
+          <app-icon [name]="k.kind" [size]="18" />
+          {{ k.label }}
+        </button>
+      }
+    </div>
 
     @if (mode() === 'invite') {
       <label for="invite">Lien d'invitation</label>
@@ -108,6 +123,15 @@ import { suggestedName } from './status';
     .modes button {
       flex: 1;
     }
+    .kinds {
+      margin-top: 10px;
+    }
+    .kinds button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
     .modes button.selected {
       border-color: var(--primary);
       color: var(--primary-text);
@@ -118,6 +142,11 @@ export class SetupComponent {
   protected readonly bg = inject(BackgroundService);
   protected readonly mode = signal<'qr' | 'code' | 'invite'>('qr');
   protected readonly busy = signal(false);
+  protected readonly kind = signal<ComputerKind>('laptop');
+  protected readonly kinds: readonly { kind: ComputerKind; label: string }[] = [
+    { kind: 'laptop', label: 'Ordinateur portable' },
+    { kind: 'desktop', label: 'Ordinateur fixe' },
+  ];
   protected serverUrl = 'wss://';
   protected name = suggestedName(navigator.platform, 'brave' in navigator ? 'Brave' : 'Chrome');
   protected code = '';
@@ -125,13 +154,23 @@ export class SetupComponent {
 
   protected async acceptInvite(): Promise<void> {
     this.busy.set(true);
-    await this.bg.run({ type: 'setup-invite', text: this.invite, name: this.name });
+    await this.bg.run({
+      type: 'setup-invite',
+      text: this.invite,
+      name: this.name,
+      kind: this.kind(),
+    });
     this.busy.set(false);
   }
 
   protected async offer(): Promise<void> {
     this.busy.set(true);
-    await this.bg.run({ type: 'setup-offer', serverUrl: this.serverUrl, name: this.name });
+    await this.bg.run({
+      type: 'setup-offer',
+      serverUrl: this.serverUrl,
+      name: this.name,
+      kind: this.kind(),
+    });
     this.busy.set(false);
   }
 
@@ -142,6 +181,7 @@ export class SetupComponent {
       text: this.code,
       serverUrl: this.serverUrl,
       name: this.name,
+      kind: this.kind(),
     });
     this.busy.set(false);
   }

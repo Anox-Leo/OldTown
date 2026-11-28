@@ -9,7 +9,8 @@ import {
 } from '../shared/api';
 import { AVATAR_COLORS } from '../shared/tokens';
 
-export type DeviceKind = 'phone' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown' | 'person';
+export type DeviceKind =
+  'phone' | 'tablet' | 'laptop' | 'desktop' | 'browser' | 'cli' | 'unknown' | 'person';
 
 export function deviceKind(kind?: PersonDeviceView['kind']): Exclude<DeviceKind, 'person'> {
   return kind ?? 'unknown';

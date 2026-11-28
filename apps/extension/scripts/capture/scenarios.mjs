@@ -124,6 +124,18 @@ const items = [
 ];
 
 export const scenarios = [
+  {
+    name: 'appairage',
+    state: {
+      ...ready,
+      phase: 'unconfigured',
+      device: undefined,
+      group: undefined,
+      people: [],
+      me: undefined,
+      connection: 'offline',
+    },
+  },
   { name: 'accueil', state: ready, items },
   {
     name: 'conversation',
