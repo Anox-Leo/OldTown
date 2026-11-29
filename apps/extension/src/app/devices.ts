@@ -1,13 +1,15 @@
 import {
+  type FileView,
   type Item,
   type MemberView,
   type PersonDeviceView,
   type PersonView,
-  channelOf,
+  filesOf,
   inChannel,
+  parseChannel,
   userChannel,
 } from '../shared/api';
-import { postSummary } from '../shared/post';
+import { isPhoto, isVideo, isVisual, postSummary } from '../shared/post';
 import { AVATAR_COLORS } from '../shared/tokens';
 
 export type DeviceKind =
@@ -26,17 +28,6 @@ export function avatarColor(id: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return AVATAR_COLORS[(h >>> 0) % AVATAR_COLORS.length] ?? AVATAR_COLORS[0];
-}
-
-export interface Conversation {
-  id: string;
-  name: string;
-  kind: DeviceKind;
-  color: string;
-  last?: Item;
-  note?: string;
-  outdated?: boolean;
-  online?: boolean;
 }
 
 export function initials(name: string): string {
@@ -58,110 +49,172 @@ function latest(items: Iterable<Item>): Item | undefined {
   return last;
 }
 
-export function conversations(
-  members: readonly MemberView[],
-  items: readonly Item[],
-  me: string | undefined,
-  profiles: readonly PersonDeviceView[] = [],
-): Conversation[] {
-  const profile = new Map(profiles.map((p) => [p.device_id, p]));
-  const last = new Map<string, Item>();
-  for (const item of items) {
-    const c = channelOf(item, me);
-    const prev = last.get(c);
-    if (!prev || Date.parse(item.createdAt) > Date.parse(prev.createdAt)) last.set(c, item);
-  }
-  const at = (c: Conversation) => (c.last ? Date.parse(c.last.createdAt) || 0 : 0);
-  return members
-    .filter((m) => m.device_id !== me)
-    .map((m): Conversation => ({
-      id: m.device_id,
-      name: m.name,
-      kind: deviceKind(profile.get(m.device_id)?.kind),
-      color: avatarColor(m.device_id),
-      last: last.get(m.device_id),
-    }))
-    .filter((c) => c.kind !== 'cli')
-    .sort((a, b) => at(b) - at(a) || a.name.localeCompare(b.name, 'fr'));
+const ms = (iso: string | undefined) => Date.parse(iso ?? '') || 0;
+
+const byName = (a: string, b: string) => a.localeCompare(b, 'fr');
+
+export function openedKey(channel: string): string {
+  const t = parseChannel(channel);
+  return t.user ?? t.device;
 }
 
-export function preview(item: Item): string {
-  const text = item.body.replace(/\s+/g, ' ').trim().slice(0, 200);
-  const body = text || postSummary(item.files ?? []);
-  return item.outgoing ? `Vous : ${body}` : body;
+function fromTheOtherSide(item: Item, channel: string): boolean {
+  const t = parseChannel(channel);
+  if (item.outgoing) return false;
+  return t.user === undefined || item.fromUser === t.user;
 }
 
-export function personConversations(
-  person: PersonView,
-  items: readonly Item[],
-  me: string | undefined,
-): Conversation[] {
-  const channel = userChannel(person.user);
-  const mine = items.filter((i) => inChannel(i, channel, me));
-  const head: Conversation = {
-    id: channel,
-    name: person.name,
-    kind: 'person',
-    color: avatarColor(person.user),
-    last: latest(mine),
-    note: person.role === 'service' ? 'service' : 'ses appareils par défaut',
-    online: person.devices.some((d) => d.online),
-  };
-  const devices = person.devices
-    .filter((d) => d.reachable)
-    .map((d): Conversation => {
-      const id = userChannel(person.user, d.device_id);
-      const notes = [
-        d.default ? 'par défaut' : '',
-        d.up_to_date ? '' : 'pas à jour, ne recevra rien',
-      ];
-      return {
-        id,
-        name: d.name,
-        kind: deviceKind(d.kind),
-        color: avatarColor(d.device_id),
-        last: latest(mine.filter((i) => inChannel(i, id, me))),
-        note: notes.filter(Boolean).join(' · ') || undefined,
-        outdated: !d.up_to_date,
-        online: d.online,
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  return person.role === 'service' ? [head] : [head, ...devices];
-}
-
-function personOf(item: Item): string | undefined {
-  return item.toUser ?? item.fromUser;
-}
-
-export function railPeople(
-  people: readonly PersonView[],
-  items: readonly Item[],
-  meUser: string | undefined,
-): PersonView[] {
-  const last = new Map<string, number>();
+export function readUntil(items: readonly Item[], channel: string, me: string | undefined): number {
+  let last = 0;
   for (const i of items) {
-    const p = personOf(i);
-    const t = Date.parse(i.createdAt) || 0;
-    if (p && t > (last.get(p) ?? 0)) last.set(p, t);
+    if (fromTheOtherSide(i, channel) && inChannel(i, channel, me))
+      last = Math.max(last, ms(i.createdAt));
   }
-  return people
-    .filter((p) => p.user !== meUser)
-    .sort(
-      (a, b) =>
-        (last.get(b.user) ?? 0) - (last.get(a.user) ?? 0) || a.name.localeCompare(b.name, 'fr'),
-    );
+  return last;
 }
 
 export function unread(
   items: readonly Item[],
-  user: string,
+  channel: string,
+  me: string | undefined,
   opened: Readonly<Record<string, string>>,
 ): number {
-  const since = Date.parse(opened[user] ?? '') || 0;
+  const since = ms(opened[openedKey(channel)]);
   return items.filter(
-    (i) => !i.outgoing && i.fromUser === user && (Date.parse(i.createdAt) || 0) > since,
+    (i) => ms(i.createdAt) > since && fromTheOtherSide(i, channel) && inChannel(i, channel, me),
   ).length;
+}
+
+const MAX_COUNT = 99;
+
+export function countLabel(n: number): string {
+  return n > MAX_COUNT ? `${MAX_COUNT}+` : String(n);
+}
+
+function mePerson(people: readonly PersonView[], me: string | undefined): PersonView | undefined {
+  return people.find((p) => p.devices.some((d) => d.device_id === me));
+}
+
+export interface BandEntry {
+  channel: string;
+  name: string;
+  kind: DeviceKind;
+  color: string;
+  unread: number;
+  lastAt: number;
+}
+
+export function band(
+  members: readonly MemberView[],
+  items: readonly Item[],
+  me: string | undefined,
+  people: readonly PersonView[],
+  opened: Readonly<Record<string, string>>,
+): BandEntry[] {
+  const profiles = new Map((mePerson(people, me)?.devices ?? []).map((d) => [d.device_id, d]));
+  const entry = (channel: string, name: string, kind: DeviceKind, colorOf: string): BandEntry => ({
+    channel,
+    name,
+    kind,
+    color: avatarColor(colorOf),
+    unread: unread(items, channel, me, opened),
+    lastAt: ms(latest(items.filter((i) => inChannel(i, channel, me)))?.createdAt),
+  });
+  const devices = members
+    .filter((m) => m.device_id !== me && deviceKind(profiles.get(m.device_id)?.kind) !== 'cli')
+    .map((m) =>
+      entry(m.device_id, m.name, deviceKind(profiles.get(m.device_id)?.kind), m.device_id),
+    );
+  const services = people
+    .filter((p) => p.role === 'service')
+    .map((p) => entry(userChannel(p.user), p.name, 'service', p.user));
+  return [...devices, ...services].sort(
+    (a, b) =>
+      b.lastAt - a.lastAt ||
+      Number(a.kind === 'service') - Number(b.kind === 'service') ||
+      byName(a.name, b.name),
+  );
+}
+
+export interface PersonRow {
+  channel: string;
+  name: string;
+  color: string;
+  last?: Item;
+  unread: number;
+}
+
+export function personRows(
+  people: readonly PersonView[],
+  items: readonly Item[],
+  me: string | undefined,
+  opened: Readonly<Record<string, string>>,
+): PersonRow[] {
+  const meUser = mePerson(people, me)?.user;
+  return people
+    .filter((p) => p.user !== meUser && p.role !== 'service')
+    .map((p): PersonRow => {
+      const channel = userChannel(p.user);
+      return {
+        channel,
+        name: p.name,
+        color: avatarColor(p.user),
+        last: latest(items.filter((i) => inChannel(i, channel, me))),
+        unread: unread(items, channel, me, opened),
+      };
+    })
+    .sort((a, b) => ms(b.last?.createdAt) - ms(a.last?.createdAt) || byName(a.name, b.name));
+}
+
+export type Attachment = 'none' | 'photo' | 'video' | 'document';
+
+export interface LastLine {
+  attachment: Attachment;
+  text: string;
+}
+
+export function isMine(item: Item): boolean {
+  return !!item.outgoing || (item.fromUser === undefined && item.toUser !== undefined);
+}
+
+function describe(files: readonly FileView[]): LastLine | undefined {
+  const first = files[0];
+  if (!first) return undefined;
+  const label = postSummary(files);
+  if (files.every((f) => isPhoto(f.mime))) return { attachment: 'photo', text: label };
+  if (files.every((f) => isVideo(f.mime))) return { attachment: 'video', text: label };
+  if (files.every((f) => isVisual(f.mime))) return { attachment: 'photo', text: label };
+  return { attachment: 'document', text: label };
+}
+
+export function lastLine(item: Item): LastLine {
+  const text = item.body.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const files = filesOf(item);
+  const described = describe(files) ?? { attachment: 'none', text };
+  const shown = item.files?.length && text ? text : described.text;
+  return { attachment: described.attachment, text: isMine(item) ? `Vous : ${shown}` : shown };
+}
+
+const DAY_MS = 86_400_000;
+
+export function listDate(iso: string, now = Date.now(), timeZone?: string): string {
+  const day = (t: number) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(t);
+    return Date.parse(`${parts}T00:00:00Z`) / DAY_MS;
+  };
+  const at = Date.parse(iso);
+  const days = day(now) - day(at);
+  const fmt = (o: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('fr-FR', { timeZone, ...o }).format(at);
+  if (days === 0) return fmt({ hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return 'Hier';
+  if (days >= 2 && days <= 6) return fmt({ weekday: 'short' });
+  return fmt({ day: '2-digit', month: '2-digit' });
 }
 
 export interface MyDeviceRow {
@@ -201,4 +254,34 @@ export function pronoun(kind: DeviceKind): 'Il' | 'Elle' {
 export function validDeviceName(name: string, current: string): boolean {
   const n = name.trim();
   return n.length > 0 && [...n].length <= 64 && n !== current && !/\p{Cc}/u.test(n);
+}
+
+export function totalUnread(
+  members: readonly MemberView[],
+  items: readonly Item[],
+  me: string | undefined,
+  people: readonly PersonView[],
+  opened: Readonly<Record<string, string>>,
+): number {
+  const devices = band(members, items, me, people, opened).filter((e) => e.kind !== 'service');
+  const persons = personRows(people, items, me, opened);
+  return [...devices, ...persons].reduce((n, e) => n + e.unread, 0);
+}
+
+export const LONG_OUTAGE_MS = 2 * 60_000;
+
+export interface Badge {
+  text: string;
+  tone: 'ok' | 'problem';
+}
+
+export function badge(state: {
+  refused: boolean;
+  offlineFor: number;
+  flashing: boolean;
+  unread: number;
+}): Badge {
+  if (state.refused || state.offlineFor >= LONG_OUTAGE_MS) return { text: '!', tone: 'problem' };
+  if (state.flashing) return { text: '✓', tone: 'ok' };
+  return { text: state.unread ? countLabel(state.unread) : '', tone: 'ok' };
 }

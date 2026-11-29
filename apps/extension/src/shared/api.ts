@@ -229,15 +229,6 @@ export function notificationsToClear(
     .map((i) => i.msgId);
 }
 
-export function lastSeen(items: readonly Item[], channel: string, me: string | undefined): number {
-  let last = 0;
-  for (const i of items) {
-    const t = Date.parse(i.createdAt) || 0;
-    if (t > last && !i.outgoing && inChannel(i, channel, me)) last = t;
-  }
-  return last;
-}
-
 export function isPrimary(me: PersonView | undefined, device: string | undefined): boolean {
   const mine = me?.devices ?? [];
   const self = mine.find((d) => d.device_id === device);

@@ -20,6 +20,7 @@ import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
 import { BADGE } from '../shared/tokens';
+import { LONG_OUTAGE_MS, badge, totalUnread } from '../app/devices';
 
 const KEEPALIVE_ALARM = 'keepalive';
 const MENU_ROOT = 'send';
@@ -30,6 +31,7 @@ const AUTO_OPEN_MAX_AGE = 2 * 60_000;
 const NOTIFICATION_COPY = 0;
 const NOTIFICATION_GRANT_OTP = 1;
 const PENDING_CHAT_MAX_AGE = 10_000;
+const FLASH_MS = 2_000;
 
 function log(message: string, error?: unknown): void {
   if (error === undefined) console.warn(`[oldtown] ${message}`);
@@ -119,7 +121,7 @@ function onPush(e: Engine, push: Push): void {
   for (const port of popups) port.postMessage(push);
   if (push.type === 'state') void updateMenus(push.state);
   if (push.type === 'item') void deliverItem(e, push.item);
-  if (push.type === 'state') void updateBadge(e.state());
+  if (push.type === 'state' || push.type === 'item') void updateBadge(e.state());
   if (push.type === 'person-joined') void personJoined(push);
   if (push.type === 'read') void clearRead(e, push.channel, push.until);
 }
@@ -134,10 +136,37 @@ async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promis
   });
 }
 
+let offlineSince: number | undefined;
+let outageTimer: ReturnType<typeof setTimeout> | undefined;
+let flashUntil = 0;
+
 async function updateBadge(state: StateView): Promise<void> {
-  const problem = state.phase === 'ready' && state.connection !== 'online';
-  if (problem) await setBadgeColors(BADGE.problem);
-  await chrome.action.setBadgeText({ text: problem ? '!' : '' });
+  const ready = state.phase === 'ready';
+  const offline = ready && state.connection !== 'online' && state.connection !== 'auth_failed';
+  if (!offline) offlineSince = undefined;
+  else if (offlineSince === undefined) {
+    offlineSince = Date.now();
+    clearTimeout(outageTimer);
+    outageTimer = setTimeout(
+      () => void engine().then((e) => updateBadge(e.state())),
+      LONG_OUTAGE_MS + 1_000,
+    );
+  }
+  const items = ready ? await (await engine()).history() : [];
+  const shown = badge({
+    refused: ready && state.connection === 'auth_failed',
+    offlineFor: offlineSince === undefined ? 0 : Date.now() - offlineSince,
+    flashing: Date.now() < flashUntil,
+    unread: totalUnread(
+      state.group?.members ?? [],
+      items,
+      state.device?.id,
+      state.people,
+      state.opened,
+    ),
+  });
+  await setBadgeColors(shown.tone === 'problem' ? BADGE.problem : BADGE.ok);
+  await chrome.action.setBadgeText({ text: shown.text });
 }
 
 async function setBadgeColors(background: string): Promise<void> {
@@ -425,9 +454,10 @@ async function problem(message: string, title = 'OldTown : envoi impossible'): P
 }
 
 async function flashSent(): Promise<void> {
-  await setBadgeColors(BADGE.ok);
-  await chrome.action.setBadgeText({ text: '✓' });
-  setTimeout(() => void engine().then((e) => updateBadge(e.state())), 1500);
+  flashUntil = Date.now() + FLASH_MS;
+  const e = await engine();
+  await updateBadge(e.state());
+  setTimeout(() => void updateBadge(e.state()), FLASH_MS + 50);
 }
 
 async function sendFromBrowser(text: string, to: string, shortcut = false): Promise<void> {

@@ -8,152 +8,159 @@ import {
   untracked,
 } from '@angular/core';
 
-import { type Item, type RelayDevice, type StateView, parseChannel } from '../shared/api';
+import {
+  type Item,
+  type RelayDevice,
+  type StateView,
+  parseChannel,
+  userChannel,
+} from '../shared/api';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { LogoComponent } from './brand';
 import { ChatComponent } from './chat';
 import {
-  type Conversation,
-  conversations,
+  type Attachment,
+  type BandEntry,
+  band,
+  countLabel,
   initials,
-  personConversations,
-  preview,
+  lastLine,
+  listDate,
+  personRows,
 } from './devices';
-import { IconComponent } from './icon';
-import { RailComponent } from './rail';
-import { connectionStatus, shortTime } from './status';
+import { IconComponent, type IconName } from './icon';
+import { connectionStatus } from './status';
 
 const PRESENCE_EVERY_MS = 15_000;
+
+const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
+  none: undefined,
+  photo: 'image',
+  video: 'video',
+  document: 'filetext',
+};
 
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarComponent, ChatComponent, IconComponent, LogoComponent, RailComponent],
+  imports: [AvatarComponent, ChatComponent, IconComponent, LogoComponent],
   template: `
     @let s = state();
-    @if (showRail()) {
-      <app-rail
-        [people]="s.people"
-        [items]="bg.items()"
-        [me]="s.me"
-        [opened]="s.opened"
-        [admin]="s.admin"
-        [selected]="person()?.user"
-        (choose)="choosePerson($event)"
-        (invite)="openAdmin()"
-      />
-    }
-    <div class="main">
-      @if (open(); as id) {
-        <app-chat [channel]="id.channel" [presence]="presence()" (back)="open.set(undefined)" />
-      } @else {
-        <header class="row">
-          @if (person(); as p) {
-            <h1 class="grow person-title">{{ p.name }}</h1>
-          } @else {
-            <h1 class="grow"><app-logo [size]="26" /></h1>
-          }
-          <button
-            class="icon ghost"
-            (click)="openSettings()"
-            title="Réglages"
-            aria-label="Réglages"
-          >
-            <app-icon name="settings" />
-          </button>
-        </header>
-        @if (status().help; as help) {
-          <div class="banner warning">{{ help }}</div>
-        }
-        @if (s.alerts.length) {
-          <div class="banner danger" role="alert">
-            Annuaire : {{ s.alerts.length }} alerte{{ s.alerts.length > 1 ? 's' : '' }}, voir les
-            réglages.
-          </div>
-        }
-        @if (s.lostItems) {
-          <div class="banner danger row" role="alert">
-            <span class="grow">
-              @if (s.lostItems === 1) {
-                Un élément reçu n'a pas pu être enregistré : demandez-le à nouveau.
-              } @else {
-                {{ s.lostItems }} éléments reçus n'ont pas pu être enregistrés : demandez-les à
-                nouveau.
-              }
-            </span>
-            <button class="small" (click)="dismissLost()">OK</button>
-          </div>
-        }
-        @if (bg.error(); as error) {
-          <div class="banner danger" role="alert">{{ error }}</div>
-        }
-        <ul class="chats" aria-label="Conversations">
-          @for (c of list(); track c.id) {
+    @if (open(); as channel) {
+      <app-chat [channel]="channel" [presence]="presence()" (back)="open.set(undefined)" />
+    } @else {
+      <header class="topbar">
+        <h1 class="grow"><app-logo [size]="26" /></h1>
+        <button
+          class="ghost"
+          (click)="openSettings()"
+          title="Mes appareils"
+          aria-label="Mes appareils"
+        >
+          <app-icon name="devices" [size]="20" />
+        </button>
+        <button class="ghost" (click)="openSettings()" title="Réglages" aria-label="Réglages">
+          <app-icon name="settings" [size]="20" />
+        </button>
+      </header>
+      @if (status().help; as help) {
+        <div class="banner warning">{{ help }}</div>
+      }
+      @if (s.alerts.length && s.admin) {
+        <div class="banner danger" role="alert">
+          Annuaire : {{ s.alerts.length }} alerte{{ s.alerts.length > 1 ? 's' : '' }}, voir les
+          réglages.
+        </div>
+      }
+      @if (s.lostItems) {
+        <div class="banner danger row" role="alert">
+          <span class="grow">
+            @if (s.lostItems === 1) {
+              Un élément reçu n'a pas pu être enregistré : demandez-le à nouveau.
+            } @else {
+              {{ s.lostItems }} éléments reçus n'ont pas pu être enregistrés : demandez-les à
+              nouveau.
+            }
+          </span>
+          <button class="small" (click)="dismissLost()">OK</button>
+        </div>
+      }
+      @if (bg.error(); as error) {
+        <div class="banner danger" role="alert">{{ error }}</div>
+      }
+      @if (strip().length) {
+        <ul class="band" aria-label="Mes appareils et services">
+          @for (e of strip(); track e.channel) {
             <li>
-              <button class="chat" (click)="select(c)">
+              <button class="band-item" (click)="select(e.channel)">
                 <span class="avatar">
-                  <app-avatar [kind]="c.kind" [color]="c.color" [initials]="initialsOf(c.name)" />
-                  @if (isOnline(c)) {
+                  <app-avatar [kind]="e.kind" [color]="e.color" [size]="48" />
+                  @if (e.unread) {
+                    <span class="count">{{ count(e.unread) }}</span>
+                  } @else if (isOnline(e)) {
                     <span class="dot" title="En ligne"></span>
                   }
                 </span>
-                <span class="body">
-                  <span class="top">
-                    <span class="name">{{ c.name }}</span>
-                    @if (c.last; as last) {
-                      <span class="time">{{ time(last) }}</span>
-                    }
-                  </span>
-                  @if (c.note; as note) {
-                    <span class="note" [class.warn]="c.outdated">{{ note }}</span>
-                  }
-                  <span class="last">
-                    @if (c.last; as last) {
-                      @if (last.file) {
-                        <app-icon name="paperclip" [size]="13" />
-                      }
-                      <span class="text">{{ previewOf(last) }}</span>
-                    } @else {
-                      <span class="text">Aucun message</span>
-                    }
-                  </span>
-                </span>
+                <span class="band-name" [class.unread]="e.unread">{{ e.name }}</span>
               </button>
             </li>
           }
         </ul>
       }
-    </div>
+      <h2 class="section-title">Messages</h2>
+      <ul class="people" aria-label="Messages">
+        @for (r of rows(); track r.channel) {
+          <li>
+            <button class="person" (click)="select(r.channel)">
+              <app-avatar
+                kind="person"
+                [color]="r.color"
+                [initials]="initialsOf(r.name)"
+                [size]="40"
+              />
+              <span class="body">
+                <span class="l1">
+                  <span class="who">{{ r.name }}</span>
+                  @if (r.last; as last) {
+                    <span class="when" [class.unread]="r.unread">{{ date(last) }}</span>
+                  }
+                </span>
+                <span class="l2">
+                  @if (r.last; as last) {
+                    @let line = lineOf(last);
+                    <span class="last" [class.unread]="r.unread">
+                      @if (icon(line.attachment); as name) {
+                        <app-icon [name]="name" [size]="14" />
+                      }
+                      <span class="text">{{ line.text }}</span>
+                    </span>
+                  } @else {
+                    <span class="last"><span class="text">Aucun message</span></span>
+                  }
+                  @if (r.unread) {
+                    <span class="count">{{ count(r.unread) }}</span>
+                  }
+                </span>
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
   `,
   styles: `
     :host {
       display: flex;
+      flex-direction: column;
       height: 580px;
     }
-    .main {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-    }
-    .person-title {
-      font-size: var(--text-title);
-      font-weight: 600;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .note {
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .note.warn {
-      color: var(--warning-fg);
-    }
-    header {
+    .topbar {
       flex: none;
-      padding: 10px 12px 6px 16px;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 10px 8px 6px 16px;
     }
     h1 {
       margin: 0;
@@ -164,7 +171,7 @@ const PRESENCE_EVERY_MS = 15_000;
       border: none;
       background: none;
       color: var(--muted);
-      padding: 6px;
+      padding: 8px;
     }
     .ghost:hover {
       color: var(--fg);
@@ -172,31 +179,68 @@ const PRESENCE_EVERY_MS = 15_000;
     .banner {
       margin: 4px 12px;
     }
-    .chats {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
+    ul {
       list-style: none;
       margin: 0;
-      padding: 4px 0;
+      padding: 0;
     }
-    .chat {
-      width: 100%;
+    .band {
+      flex: none;
       display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 0 16px;
-      border: none;
-      border-radius: 0;
-      background: none;
-      text-align: left;
+      overflow-x: auto;
+      padding: 6px 6px 4px;
+      scrollbar-width: none;
     }
-    .chat:hover:not(:disabled) {
+    .band-item {
+      width: calc((380px - 12px) / 3.6);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 4px;
+      border: none;
+      border-radius: var(--radius-card);
+      background: none;
+    }
+    .band-item:hover,
+    .person:hover {
       background: var(--hover);
     }
     .avatar {
       position: relative;
       display: inline-flex;
+    }
+    .band-name {
+      max-width: 100%;
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .band-name.unread {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .count {
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 20px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .avatar .count {
+      position: absolute;
+      top: -4px;
+      right: -6px;
+      border: 2px solid var(--screen);
+      line-height: 16px;
     }
     .dot {
       position: absolute;
@@ -208,22 +252,45 @@ const PRESENCE_EVERY_MS = 15_000;
       background: var(--success);
       border: 2px solid var(--screen);
     }
+    .section-title {
+      flex: none;
+      margin: 8px 16px 4px;
+      font-size: var(--text-small);
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .people {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-bottom: 6px;
+    }
+    .person {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 0;
+      background: none;
+      text-align: left;
+    }
     .body {
       flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
       gap: 2px;
-      padding: 12px 0;
     }
-    .top,
-    .last {
+    .l1,
+    .l2 {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       min-width: 0;
     }
-    .name {
+    .who {
       flex: 1;
       min-width: 0;
       font-weight: 600;
@@ -231,23 +298,31 @@ const PRESENCE_EVERY_MS = 15_000;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .time {
+    .when {
       flex: none;
       font-size: 11px;
       color: var(--muted);
     }
+    .when.unread {
+      color: var(--primary-text);
+      font-weight: 600;
+    }
     .last {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
       color: var(--muted);
       font-size: 13px;
+    }
+    .last.unread {
+      color: var(--fg);
     }
     .last .text {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-    /* Séparateur à la WhatsApp : sous le texte, pas sous l'avatar. */
-    li + li .body {
-      border-top: 1px solid var(--border);
     }
   `,
 })
@@ -256,23 +331,15 @@ export class HomeComponent {
   protected readonly state = computed(() => this.bg.state() as StateView);
   protected readonly status = computed(() => connectionStatus(this.state()));
   private readonly online = computed(() => this.state().connection === 'online');
-  protected readonly personId = signal<string | undefined>(undefined);
-  protected readonly person = computed(() => {
-    const id = this.personId();
-    return id ? this.state().people.find((p) => p.user === id) : undefined;
-  });
-  protected readonly showRail = computed(() => {
+  protected readonly strip = computed(() => {
     const s = this.state();
-    return !!s.me && (s.admin || s.people.some((p) => p.user !== s.me));
+    return band(s.group?.members ?? [], this.bg.items(), s.device?.id, s.people, s.opened);
   });
-  protected readonly list = computed(() => {
+  protected readonly rows = computed(() => {
     const s = this.state();
-    const p = this.person();
-    if (p) return personConversations(p, this.bg.items(), s.device?.id);
-    const mine = s.people.find((x) => x.user === s.me)?.devices ?? [];
-    return conversations(s.group?.members ?? [], this.bg.items(), s.device?.id, mine);
+    return personRows(s.people, this.bg.items(), s.device?.id, s.opened);
   });
-  protected readonly open = signal<{ channel: string } | undefined>(undefined);
+  protected readonly open = signal<string | undefined>(undefined);
   protected readonly presence = signal<ReadonlyMap<string, boolean> | undefined>(undefined);
 
   constructor() {
@@ -280,9 +347,10 @@ export class HomeComponent {
       const channel = this.bg.openChat();
       if (channel === undefined) return;
       untracked(() => {
-        this.personId.set(parseChannel(channel).user);
-        const c = this.list().find((x) => x.id === channel);
-        if (c) this.select(c);
+        const user = parseChannel(channel).user;
+        const target = user === undefined ? channel : userChannel(user);
+        const known = [...this.strip(), ...this.rows()].some((e) => e.channel === target);
+        if (known) this.select(target);
         this.bg.openChat.set(undefined);
       });
     });
@@ -310,34 +378,33 @@ export class HomeComponent {
     }
   }
 
-  protected select(c: Conversation): void {
-    this.open.set({ channel: c.id });
-    void this.bg.run({ type: 'set-recipient', to: c.id });
+  protected select(channel: string): void {
+    this.open.set(channel);
+    void this.bg.run({ type: 'set-recipient', to: channel });
   }
 
-  protected choosePerson(user: string | undefined): void {
-    this.open.set(undefined);
-    this.personId.set(user);
+  protected isOnline(e: BandEntry): boolean {
+    return e.kind !== 'service' && (this.presence()?.get(e.channel) ?? false);
+  }
+
+  protected count(n: number): string {
+    return countLabel(n);
   }
 
   protected initialsOf(name: string): string {
     return initials(name);
   }
 
-  protected isOnline(c: Conversation): boolean {
-    return c.online ?? this.presence()?.get(c.id) ?? false;
+  protected date(item: Item): string {
+    return listDate(item.createdAt);
   }
 
-  protected openAdmin(): Promise<chrome.tabs.Tab> {
-    return chrome.tabs.create({ url: 'admin.html' });
+  protected lineOf(item: Item): ReturnType<typeof lastLine> {
+    return lastLine(item);
   }
 
-  protected time(item: Item): string {
-    return shortTime(item.createdAt);
-  }
-
-  protected previewOf(item: Item): string {
-    return preview(item);
+  protected icon(a: Attachment): IconName | undefined {
+    return ATTACHMENT_ICONS[a];
   }
 
   protected openSettings(): Promise<void> {
