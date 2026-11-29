@@ -84,7 +84,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   « Joignable » ni de choix de catégorie dans les écrans (notes 0079,
   0084). Réglages (`ui/SettingsScreen`, sections par
   `settingsSections`) : pour tous, téléphone (notifications, batterie),
-  services, apparence (« Comme le système », « Nuit », « Parchemin »,
+  services, apparence (« Système », « Nuit », « Parchemin »,
   `AppearanceStore`, préférence locale), historique ; l'admin a en plus
   connexion (URL du relais), cet appareil, annuaire (`DirectorySettings`),
   administration et version. Administration dans

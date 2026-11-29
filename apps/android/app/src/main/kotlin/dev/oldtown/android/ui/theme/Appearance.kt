@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class Appearance(val key: String, val label: String) {
-    SYSTEM("system", "Comme le système"),
+    SYSTEM("system", "Système"),
     NIGHT("night", "Nuit"),
     PARCHMENT("parchment", "Parchemin"),
 }
