@@ -87,12 +87,12 @@ class ScreensCaptureTest(private val theme: String) {
 
     @Test
     fun myDevices() = capture("mes-appareils") {
-        MyDevicesScreen(Sample.hub, onBack = {}, open = {}, onForgotten = {})
+        MyDevicesScreen(Sample.hub, onBack = {}, open = {})
     }
 
     @Test
     fun myDevicesAsAdmin() = capture("mes-appareils-admin") {
-        MyDevicesScreen(Sample.admin, onBack = {}, open = {}, onForgotten = {})
+        MyDevicesScreen(Sample.admin, onBack = {}, open = {})
     }
 
     @Test

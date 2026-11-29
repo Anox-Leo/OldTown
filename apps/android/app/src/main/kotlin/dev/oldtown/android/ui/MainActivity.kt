@@ -167,7 +167,7 @@ private fun App() {
                         }
                     }
                 })
-                Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
+                Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Admin -> AdminScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Invite -> InviteScreen(hub, onBack = pop)
                 is Screen.Person -> PersonAdminScreen(hub, screen.userId, onBack = pop)

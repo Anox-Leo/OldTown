@@ -77,8 +77,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   l'accueil) : mes appareils hors CLI (règle `myDevices` de
   `ui/MyDevices.kt`, mêmes cas que l'extension), un seul principal au
   bouton radio, renommer (`renameDevice`), retirer (`removeDevice` :
-  nouvelle clé et révocation), ajouter, « Oublier cet appareil » ; pour
-  l'admin, « Ligne de commande » et « Inconnus du groupe ». Confirmations
+  nouvelle clé et révocation ; un appareil ne se retire pas lui-même,
+  on le retire depuis un autre), ajouter ; pour l'admin, « Ligne de
+  commande » et « Inconnus du groupe ». Confirmations
   en une phrase, pronom selon la catégorie (`pronoun`). Plus de
   « Joignable » ni de choix de catégorie dans les écrans (notes 0079,
   0084). Réglages : `PeopleSettings` ; administration dans

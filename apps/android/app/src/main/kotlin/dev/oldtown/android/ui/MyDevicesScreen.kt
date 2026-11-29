@@ -58,23 +58,19 @@ import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.RelayDevice
-import dev.oldtown.core.forgetDevice
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private sealed interface Pending {
     data class Main(val row: MyDeviceRow) : Pending
     data class Rename(val device: PersonDevice) : Pending
     data class Remove(val device: PersonDevice, val kind: DeviceKind) : Pending
-    data object Forget : Pending
 }
 
 private const val FAILED = "Ça n'a pas marché. Réessayez."
 
 @Composable
-fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit, onForgotten: () -> Unit) {
+fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -86,7 +82,6 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit, o
         PersonDevice(it.deviceId, it.name, null, reachable = true, default = false, upToDate = true, online = false)
     }
     val rows = myDevices(devices, me)
-    val selfKind = rows.firstOrNull { it.self }?.kind ?: DeviceKind.PHONE
 
     LaunchedEffect(hub.isAdmin, hub.group?.rosterVersion) {
         if (!hub.isAdmin) return@LaunchedEffect
@@ -161,8 +156,6 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit, o
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            WideButton("Oublier cet appareil", OtIcons.Logout, danger = true, onClick = { pending = Pending.Forget })
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -204,22 +197,6 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit, o
                     pending = null
                     error = FAILED
                 }
-            }
-        }
-        Pending.Forget -> Confirm(
-            title = "Oublier ${selfLabel(selfKind)} ?",
-            text = "${pronoun(selfKind)} ne recevra plus vos messages et ses conversations seront effacées. " +
-                "Pour ${if (selfKind == DeviceKind.TABLET) "la" else "le"} réutiliser, il faudra l'ajouter de nouveau.",
-            confirm = "Oublier",
-            danger = true,
-            onDismiss = { pending = null },
-        ) {
-            pending = null
-            scope.launch {
-                RelayHub.stop(context)
-                withContext(Dispatchers.IO) { forgetDevice(RelayHub.store(context)) }
-                RelayHub.reload(context)
-                onForgotten()
             }
         }
     }
