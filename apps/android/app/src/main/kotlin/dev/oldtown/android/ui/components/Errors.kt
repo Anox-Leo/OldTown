@@ -1,0 +1,200 @@
+package dev.oldtown.android.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import dev.oldtown.android.ui.BRIEF_MS
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorClass
+import dev.oldtown.android.ui.ErrorDisplay
+import dev.oldtown.android.ui.UserError
+import dev.oldtown.android.ui.theme.Mono
+import dev.oldtown.android.ui.theme.Ot
+import dev.oldtown.android.ui.theme.OtShapes
+import kotlinx.coroutines.delay
+
+@Composable
+private fun ErrorActions(actions: List<ErrorAction>, color: Color, onAction: (ErrorAction) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        actions.forEach { action ->
+            Text(
+                action.label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = color,
+                modifier = Modifier
+                    .clip(OtShapes.control)
+                    .clickable { onAction(action) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun ErrorDetails(detail: String, modifier: Modifier = Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val c = Ot.colors
+    Column(modifier) {
+        Text(
+            "Détails",
+            style = MaterialTheme.typography.labelSmall.copy(textDecoration = TextDecoration.Underline),
+            color = c.muted,
+            modifier = Modifier.clip(OtShapes.control).clickable { open = !open }.padding(vertical = 2.dp),
+        )
+        if (open) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+                color = c.muted,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .fillMaxWidth()
+                    .clip(OtShapes.control)
+                    .background(c.groupedCard)
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun ErrorBanner(error: UserError, onAction: (ErrorAction) -> Unit, modifier: Modifier = Modifier) {
+    val c = Ot.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(OtShapes.control)
+            .background(c.warning)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                error.text.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.foreground,
+                modifier = Modifier.weight(1f),
+            )
+            if (error.actions.isNotEmpty()) {
+                Spacer(Modifier.width(10.dp))
+                ErrorActions(error.actions, c.warningForeground, onAction)
+            }
+        }
+        error.detail?.let { ErrorDetails(it) }
+    }
+}
+
+@Composable
+fun ErrorState(error: UserError, onAction: (ErrorAction) -> Unit, modifier: Modifier = Modifier) {
+    val c = Ot.colors
+    Column(modifier) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            error.text?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error.isQuiet()) c.muted else c.dangerForeground,
+                )
+            }
+            if (error.actions.isNotEmpty()) ErrorActions(error.actions, c.primaryText, onAction)
+        }
+        error.detail?.let { ErrorDetails(it) }
+    }
+}
+
+fun UserError.isQuiet(): Boolean =
+    errorClass == ErrorClass.PASSING || (errorClass == ErrorClass.SILENT && actions.isEmpty())
+
+data class Brief(val error: UserError, val onAction: (ErrorAction) -> Unit = {})
+
+@Stable
+class BriefState {
+    var current by mutableStateOf<Brief?>(null)
+        private set
+
+    private var shown = 0L
+
+    val generation: Long get() = shown
+
+    fun show(error: UserError, onAction: (ErrorAction) -> Unit = {}) {
+        if (error.display == ErrorDisplay.NONE || error.text == null) return
+        shown += 1
+        current = Brief(error, onAction)
+    }
+
+    fun dismiss() {
+        current = null
+    }
+
+    fun act(action: ErrorAction) {
+        val brief = current
+        dismiss()
+        brief?.onAction?.invoke(action)
+    }
+}
+
+@Composable
+fun rememberBriefState(): BriefState = remember { BriefState() }
+
+@Composable
+fun BriefHost(state: BriefState, modifier: Modifier = Modifier) {
+    val brief = state.current ?: return
+    LaunchedEffect(state.generation) {
+        delay(BRIEF_MS)
+        state.dismiss()
+    }
+    val c = Ot.colors
+    Box(modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        Row(
+            Modifier
+                .clip(OtShapes.control)
+                .background(c.foreground)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                brief.error.text.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.screen,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (brief.error.actions.isNotEmpty()) {
+                Spacer(Modifier.width(10.dp))
+                ErrorActions(brief.error.actions, c.screen, state::act)
+            }
+        }
+    }
+}
