@@ -30,3 +30,25 @@ export function postSummary(files: readonly FileView[]): string {
   if (files.every((f) => isPhoto(f.mime) || isVideo(f.mime))) return `${n} photos et vidéos`;
   return `${n} fichiers`;
 }
+
+export const MAX_POST_FILES = 32;
+export const MAX_THUMB_BYTES = 6144;
+
+export function isVisual(mime: string): boolean {
+  return isPhoto(mime) || isVideo(mime);
+}
+
+export interface Mosaic {
+  tiles: FileView[];
+  more: number;
+  others: FileView[];
+}
+
+export function mosaic(files: readonly FileView[]): Mosaic {
+  const visual = files.filter((f) => isVisual(f.mime));
+  return {
+    tiles: visual.slice(0, 4),
+    more: Math.max(visual.length - 4, 0),
+    others: files.filter((f) => !isVisual(f.mime)),
+  };
+}

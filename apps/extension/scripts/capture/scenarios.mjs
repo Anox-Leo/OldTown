@@ -186,3 +186,90 @@ export const scenarios = [
   settings('reglages-renommer', {}, (page) => page.click('[aria-label="Renommer Tablette"]')),
   settings('reglages-retirer', {}, (page) => page.click('[aria-label="Retirer Tablette"]')),
 ];
+
+const photo = (n, name = `IMG_${n}.jpg`) => ({
+  blobId: `blob_${n}`,
+  name,
+  mime: 'image/jpeg',
+  size: 2_400_000,
+  ...(n < 9 ? { thumb: `@thumb${n}` } : {}),
+});
+
+const posts = [
+  {
+    msgId: 'p1',
+    from: 'dev_alice',
+    fromName: 'Alice',
+    fromUser: 'usr_alice',
+    createdAt: at(50),
+    kind: 'post',
+    body: '',
+    to: ['dev_mac'],
+    files: [photo(0), photo(1), photo(2), photo(3), photo(9), photo(9)],
+  },
+  {
+    msgId: 'p2',
+    from: 'dev_mac',
+    fromName: 'MacBook',
+    outgoing: true,
+    toUser: 'usr_alice',
+    to: ['dev_alice'],
+    createdAt: at(30),
+    kind: 'post',
+    body: 'Les voilà ! Il en manque deux, je te les envoie ce soir.',
+    files: [photo(4), photo(5), photo(6)],
+  },
+  {
+    msgId: 'p3',
+    from: 'dev_alice',
+    fromName: 'Alice',
+    fromUser: 'usr_alice',
+    to: ['dev_mac'],
+    createdAt: at(5),
+    kind: 'post',
+    body: 'La vidéo et le devis',
+    files: [
+      {
+        blobId: 'blob_v',
+        name: 'VID_0042.mp4',
+        mime: 'video/mp4',
+        size: 48_000_000,
+        thumb: '@thumb7',
+        durationMs: 42_000,
+      },
+      { blobId: 'blob_pdf', name: 'Devis cuisine.pdf', mime: 'application/pdf', size: 81_920 },
+    ],
+  },
+];
+
+scenarios.push({
+  name: 'envoi-groupe',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: posts,
+  act: async (page, images) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat');
+    await page.setInputFiles('app-chat input[type=file]', [
+      { name: 'plage.png', mimeType: 'image/png', buffer: images.png[8] },
+      { name: 'coucher.png', mimeType: 'image/png', buffer: images.png[3] },
+      { name: 'Devis.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') },
+    ]);
+    await page.fill('app-chat textarea', 'Les photos de dimanche, et le devis');
+    await page.waitForSelector('.pend');
+  },
+});
+
+scenarios.push({
+  name: 'envoi-groupe-mosaique',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: posts,
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat .mosaic');
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const list = document.querySelector('app-chat .messages');
+      if (list) list.scrollTop = 0;
+    });
+  },
+});

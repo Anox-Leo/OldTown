@@ -10,7 +10,7 @@ import {
   request,
 } from './frames';
 
-export const FEATURES = ['read-v1'] as const;
+export const FEATURES = ['read-v1', 'post-v1'] as const;
 
 export const FRESH_MS = 60_000;
 export const CHANGED_DEBOUNCE_MS = 2_000;

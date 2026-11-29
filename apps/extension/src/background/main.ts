@@ -4,6 +4,7 @@ import {
   POPUP_PORT,
   alertsOnArrival,
   channelOf,
+  filesOf,
   notificationsToClear,
   primaryOf,
   shortcutChannel,
@@ -14,7 +15,7 @@ import { postSummary } from '../shared/post';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
-import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath } from '../shared/files';
+import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath, saveName } from '../shared/files';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
@@ -235,6 +236,8 @@ async function handle(req: Request): Promise<unknown> {
         size: req.size,
         to: req.to,
       });
+    case 'download-all':
+      return downloadAll(e, req.msgId);
     case 'send-post':
       await e.setRecipient(req.to);
       return e.sendPost(req.text, req.files, req.to);
@@ -744,6 +747,20 @@ chrome.downloads.onChanged.addListener((delta) => {
   rescued.delete(delta.id);
   void offscreen({ target: 'offscreen', type: 'revoke', url }).catch(() => undefined);
 });
+
+async function downloadAll(e: Engine, msgId: string): Promise<void> {
+  const item = await e.item(msgId);
+  for (const f of item ? filesOf(item) : []) {
+    const blobUrl = await offscreen<string | null>({
+      target: 'offscreen',
+      type: 'blob',
+      url: fileUrl(f.blobId, f.name),
+    });
+    if (!blobUrl) continue;
+    const id = await chrome.downloads.download({ url: blobUrl, filename: saveName(f.name) });
+    rescued.set(id, blobUrl);
+  }
+}
 
 async function rescueDownload(id: number, url: string, name: string): Promise<void> {
   await chrome.downloads.cancel(id).catch(() => undefined);

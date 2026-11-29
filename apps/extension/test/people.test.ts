@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -160,6 +164,28 @@ describe('extension, appareil de l’admin', () => {
     } finally {
       listen.stop();
     }
+  }, 90_000);
+
+  it('reçoit de Bob un texte et deux fichiers en un seul élément', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-bob-'));
+    writeFileSync(path.join(dir, 'a.txt'), 'premier');
+    writeFileSync(path.join(dir, 'b.txt'), 'second');
+    await bob.run(
+      'send',
+      '--to-user',
+      'Alice',
+      '--file',
+      path.join(dir, 'a.txt'),
+      '--file',
+      path.join(dir, 'b.txt'),
+      'deux fichiers',
+    );
+    const post = await eventually('envoi groupé reçu', async () =>
+      (await engine.history()).find((i) => i.kind === 'post' && !i.outgoing),
+    );
+    expect(post.body).toBe('deux fichiers');
+    expect(post.fromUser).toBe(bobUser);
+    expect(post.files?.map((f) => f.name)).toEqual(['a.txt', 'b.txt']);
   }, 90_000);
 
   it('règle le réseau, renomme et coupe un lien', async () => {

@@ -48,6 +48,13 @@ const base = `http://127.0.0.1:${typeof address === 'object' && address ? addres
 
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
+const images = await paint(browser);
+const withThumbs = (value) =>
+  JSON.parse(
+    JSON.stringify(value ?? null).replace(/"@thumb(\d)"/g, (_, n) =>
+      JSON.stringify(images.webp[n]),
+    ),
+  );
 const chosen = scenarios.filter((s) => only.length === 0 || only.includes(s.name));
 let failed = false;
 for (const scenario of chosen) {
@@ -66,12 +73,12 @@ for (const scenario of chosen) {
     await page.addInitScript(installFakeChrome, {
       theme,
       state: scenario.state,
-      items: scenario.items ?? [],
+      items: withThumbs(scenario.items ?? []),
       replies: scenario.replies ?? {},
     });
     await page.goto(`${base}/${scenario.page ?? 'index.html'}`);
     await page.waitForSelector('app-root > *');
-    if (scenario.act) await scenario.act(page);
+    if (scenario.act) await scenario.act(page, images);
     await page.evaluate(() => document.fonts.ready);
     const file = path.join(out, `${scenario.name}-${label}.png`);
     await page.screenshot({ path: file, fullPage: scenario.fullPage ?? false });
@@ -82,3 +89,48 @@ for (const scenario of chosen) {
 await browser.close();
 server.close();
 if (failed) process.exit(1);
+
+async function paint(b) {
+  const page = await b.newPage();
+  const out = await page.evaluate(async () => {
+    const palette = [
+      ['#d98b5f', '#f2d3a1', '#6b8fb5'],
+      ['#4f7a6a', '#a9c9a4', '#e8d9b5'],
+      ['#7a5c8e', '#d6a2c4', '#f0e2c8'],
+      ['#355c7d', '#6c9bbf', '#f8b195'],
+      ['#c06c84', '#f67280', '#355c7d'],
+      ['#8a9a5b', '#d9cfa0', '#4a5d3a'],
+      ['#b5651d', '#e6b35a', '#2f3e46'],
+      ['#3a6ea5', '#c0d6df', '#ebebeb'],
+      ['#6d597a', '#b56576', '#eaac8b'],
+    ];
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    const webp = [];
+    const png = [];
+    for (const [sky, ground, sun] of palette) {
+      const g = ctx.createLinearGradient(0, 0, 0, 192);
+      g.addColorStop(0, sky);
+      g.addColorStop(1, ground);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 192);
+      ctx.fillStyle = sun;
+      ctx.beginPath();
+      ctx.arc(180, 60, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ground;
+      ctx.beginPath();
+      ctx.moveTo(0, 192);
+      ctx.lineTo(90, 110);
+      ctx.lineTo(170, 192);
+      ctx.fill();
+      webp.push(canvas.toDataURL('image/webp', 0.5).split(',')[1]);
+      png.push(canvas.toDataURL('image/png').split(',')[1]);
+    }
+    return { webp, png };
+  });
+  await page.close();
+  return { webp: out.webp, png: out.png.map((b64) => Buffer.from(b64, 'base64')) };
+}

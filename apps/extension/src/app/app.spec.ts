@@ -220,7 +220,7 @@ describe('App (popup)', () => {
     expect(el.querySelector('textarea')?.getAttribute('placeholder')).toBe('Message à Téléphone');
     const composer = [...el.querySelectorAll('.composer button')];
     expect(composer.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Envoyer un fichier',
+      'Joindre des fichiers',
       'Envoyer',
     ]);
     el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
@@ -352,7 +352,7 @@ describe('App (popup)', () => {
       expect(a.hasAttribute('download')).toBe(false);
     }
     expect(downloads[0]?.getAttribute('href')).toBe('f/blob_photo.jpg/photo.jpg?dl=1');
-    expect(el.querySelector('[aria-label="Envoyer un fichier"]')).toBeTruthy();
+    expect(el.querySelector('[aria-label="Joindre des fichiers"]')).toBeTruthy();
     expect(el.textContent).toContain("autoriser l'accès au relais");
   });
 

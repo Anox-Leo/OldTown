@@ -125,7 +125,14 @@ l'interface.
   l'OPFS (`outgoing/<id>`), puis le service worker l'envoie. Un envoi
   groupé (`send-post`, note 0081) dépose chaque fichier, puis scelle un
   seul `post` (`sealPost`, vignettes réduites par `postThumbsThatFit`,
-  `keepThumbs`) ; vers un appareil sans `post-v1`, le cœur fait le repli
+  `keepThumbs`) ; la popup prépare les pièces (trombone à choix multiple,
+  glisser-déposer, carrés au-dessus du champ, 32 au plus) et la vignette
+  WebP des quatre premières photos ou vidéos (`thumb.ts`,
+  `OffscreenCanvas`, 6 Kio au plus). L'extension annonce `post-v1` ; un
+  `post` reçu s'affiche en mosaïque (`mosaic` de `shared/post.ts`), avec
+  « Tout télécharger » (`download-all` : chaque fichier en `blob:` par le
+  document offscreen, puis `downloads.download`, note 0086). Vers un
+  appareil sans `post-v1`, le cœur fait le repli
   en messages séparés. Un seul élément d'historique (`kind: 'post'`,
   `files`). Reprise et annulation par envoi entier (`Outgoing.post`).
 - **Fichiers reçus** (note 0029) : le service worker répond lui-même aux
