@@ -64,7 +64,11 @@ l'interface.
   Popup ouverte pour un élément reçu (d'office ou par sa notification) :
   sa conversation directement (push `open`, note 0032). Ouvrir une
   conversation (`mark-read`) efface les notifications de ses éléments
-  (`notificationsToClear`), sur cet appareil seulement.
+  (`notificationsToClear`) et, pour une personne, envoie un « lu »
+  (`sealRead`, date du dernier élément reçu, `lastSeen`) à mes autres
+  appareils qui annoncent `read-v1` ; un « lu » reçu avance `opened` et
+  efface les notifications jusqu'à son instant (note 0079). L'extension
+  annonce `read-v1` (`FEATURES` de `people.ts`).
   L'historique (100 éléments) garde aussi les envois, « en cours » jusqu'à
   `accepted` ; les destinataires d'un reçu viennent de l'enveloppe.
 - **Personnes** (étape 10, `people.ts`, déroulés de `client.rs` refaits

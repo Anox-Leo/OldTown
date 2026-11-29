@@ -8,7 +8,14 @@ import {
   parseJoin,
   version,
 } from '../wasm/ot_wasm.js';
-import { HISTORY_LEN, alertsOnArrival, parseChannel, primaryOf } from '../shared/api';
+import {
+  HISTORY_LEN,
+  alertsOnArrival,
+  lastSeen,
+  parseChannel,
+  primaryOf,
+  userChannel,
+} from '../shared/api';
 import type {
   Connection,
   DeviceView,
@@ -143,6 +150,7 @@ export class Engine {
   private alerts: DirectoryAlert[] = [];
   private lostItems = 0;
   private opened: Record<string, string> = {};
+  private readonly readSent = new Map<string, number>();
   private inviteError?: string;
   private readonly waiters = new Map<string, { resolve(): void; reject(e: Error): void }>();
 
@@ -354,10 +362,34 @@ export class Engine {
     this.changed();
   }
 
-  markRead(channel: string): Promise<void> {
+  async markRead(channel: string): Promise<void> {
     const user = parseChannel(channel).user;
-    if (!user) return Promise.resolve();
-    this.opened = { ...this.opened, [user]: new Date().toISOString() };
+    if (!user) return;
+    await this.setOpened(user, new Date().toISOString());
+    const until = lastSeen(await this.history(), userChannel(user), this.device?.id);
+    if (until > (this.readSent.get(user) ?? 0)) await this.sendRead(user, until);
+  }
+
+  private async sendRead(user: string, until: number): Promise<void> {
+    try {
+      const env = this.core?.sealRead(user, until);
+      if (!env || !this.client) return;
+      await this.client.queue(env);
+      this.readSent.set(user, until);
+    } catch (err) {
+      this.log('« lu » non envoyé', err);
+    }
+  }
+
+  private async applyRead(user: string, until: number): Promise<void> {
+    const at = new Date(until).toISOString();
+    if (Date.parse(this.opened[user] ?? '') >= until) return;
+    await this.setOpened(user, at);
+    this.push({ type: 'read', channel: userChannel(user), until });
+  }
+
+  private setOpened(user: string, at: string): Promise<void> {
+    this.opened = { ...this.opened, [user]: at };
     this.changed();
     const bytes = new TextEncoder().encode(JSON.stringify(this.opened));
     return this.serialWrite(async () => {
@@ -593,6 +625,9 @@ export class Engine {
         }
         this.inviteError = undefined;
         break;
+      case 'read':
+        await this.applyRead(e.user, e.until);
+        return;
       case 'invite_failed':
         this.inviteError = e.reason;
         break;
@@ -638,6 +673,7 @@ export class Engine {
     this.people.stop();
     this.alerts = [];
     this.opened = {};
+    this.readSent.clear();
     this.lostItems = 0;
     this.inviteError = undefined;
   }

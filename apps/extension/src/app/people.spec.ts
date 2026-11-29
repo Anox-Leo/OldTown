@@ -7,6 +7,7 @@ import {
   channelOf,
   inChannel,
   isPrimary,
+  lastSeen,
   notificationsToClear,
   parseChannel,
   shortcutChannel,
@@ -335,6 +336,17 @@ describe('notifications effacées à la lecture (A3)', () => {
   it('une notification déjà fermée, ou sans élément, n’est pas touchée', () => {
     expect(notificationsToClear(['t2', 'joined:usr_dan'], items, 'dev_tel', ME)).toEqual(['t2']);
     expect(notificationsToClear([], items, 'dev_tel', ME)).toEqual([]);
+  });
+
+  it('un « lu » venu d’un autre appareil n’efface que jusqu’à son instant (C3)', () => {
+    const until = Date.parse(at(4));
+    expect(notificationsToClear(shown, items, userChannel(BOB), ME, until)).toEqual(['b1']);
+  });
+
+  it('le « lu » envoyé porte la date du dernier élément reçu de la conversation (C3)', () => {
+    const reply = item({ outgoing: true, toUser: BOB, from: ME, createdAt: at(9) });
+    expect(lastSeen([...items, reply], userChannel(BOB), ME)).toBe(Date.parse(at(5)));
+    expect(lastSeen(items, userChannel('usr_dan'), ME)).toBe(0);
   });
 });
 
