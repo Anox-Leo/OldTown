@@ -40,6 +40,9 @@ import { connectionStatus } from './status';
           />
           <button (click)="saveUrl()" [disabled]="serverUrl === d.serverUrl">Enregistrer</button>
         </div>
+        <button class="forget" [disabled]="busy()" (click)="forget()">
+          {{ confirmForget() ? 'Confirmer l’oubli' : 'Oublier cet appareil' }}
+        </button>
       </div>
     }
 
@@ -130,6 +133,10 @@ import { connectionStatus } from './status';
     .version {
       margin-top: var(--space-xl);
     }
+    .forget {
+      margin-top: var(--space-md);
+      color: var(--danger-fg);
+    }
     .ok {
       color: var(--success);
     }
@@ -153,6 +160,7 @@ export class AdminSettingsComponent {
     return (me?.devices ?? []).filter((d) => deviceKind(d.kind) === 'cli');
   });
   protected readonly busy = signal(false);
+  protected readonly confirmForget = signal(false);
   protected readonly error = signal<string | undefined>(undefined);
   protected serverUrl = '';
 
@@ -189,6 +197,15 @@ export class AdminSettingsComponent {
 
   protected saveUrl(): Promise<void> {
     return this.act(() => this.bg.request({ type: 'set-server-url', url: this.serverUrl }));
+  }
+
+  protected forget(): Promise<void> | undefined {
+    if (!this.confirmForget()) {
+      this.confirmForget.set(true);
+      return undefined;
+    }
+    this.confirmForget.set(false);
+    return this.act(() => this.bg.request({ type: 'forget' }));
   }
 
   protected adminInit(): Promise<void> {
