@@ -3,8 +3,10 @@ import {
   type MemberView,
   type PersonDeviceView,
   type PersonView,
+  alertsOnArrival,
   channelOf,
   inChannel,
+  isPrimary,
   notificationsToClear,
   parseChannel,
   shortcutChannel,
@@ -20,6 +22,7 @@ import {
   railPeople,
   unread,
 } from './devices';
+import { isExpired } from '../shared/files';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
@@ -332,5 +335,45 @@ describe('notifications effacées à la lecture (A3)', () => {
   it('une notification déjà fermée, ou sans élément, n’est pas touchée', () => {
     expect(notificationsToClear(['t2', 'joined:usr_dan'], items, 'dev_tel', ME)).toEqual(['t2']);
     expect(notificationsToClear([], items, 'dev_tel', ME)).toEqual([]);
+  });
+});
+
+describe('appareil principal : qui notifie et télécharge (C2)', () => {
+  const mine = (...devices: PersonDeviceView[]) => person('usr_me', 'Moi', devices);
+
+  it('le principal est celui marqué par défaut', () => {
+    const me = mine(device(ME, 'Mac', { default: true }), device('dev_pc', 'PC'));
+    expect(isPrimary(me, ME)).toBe(true);
+    expect(isPrimary(me, 'dev_pc')).toBe(false);
+  });
+
+  it('sans principal ni annuaire, chaque appareil reste sonore', () => {
+    expect(isPrimary(mine(device(ME, 'Mac'), device('dev_pc', 'PC')), ME)).toBe(true);
+    expect(isPrimary(undefined, ME)).toBe(true);
+    expect(isPrimary(mine(device('dev_pc', 'PC', { default: true })), ME)).toBe(true);
+  });
+
+  it('seul le principal alerte pour une autre personne ou un service', () => {
+    const fromBob = item({ fromUser: BOB });
+    expect(alertsOnArrival(fromBob, true)).toBe(true);
+    expect(alertsOnArrival(fromBob, false)).toBe(false);
+  });
+
+  it('un message d’un de mes appareils alerte toujours', () => {
+    expect(alertsOnArrival(item({ to: [ME] }), false)).toBe(true);
+  });
+
+  it('mes propres messages et leurs copies n’alertent jamais', () => {
+    expect(alertsOnArrival(item({ toUser: BOB }), true)).toBe(false);
+    expect(alertsOnArrival(item({ outgoing: true }), true)).toBe(false);
+  });
+
+  it('un fichier non copié expire 48 h après son envoi', () => {
+    const sent = Date.UTC(2026, 10, 20, 10, 0);
+    const createdAt = new Date(sent).toISOString();
+    const hours = (h: number) => sent + h * 3_600_000;
+    expect(isExpired({}, createdAt, hours(47))).toBe(false);
+    expect(isExpired({}, createdAt, hours(48))).toBe(true);
+    expect(isExpired({ cached: true }, createdAt, hours(72))).toBe(false);
   });
 });

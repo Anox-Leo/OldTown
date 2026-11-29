@@ -2,6 +2,16 @@ export const FILE_PATH = '/f/';
 
 export const AUTO_CACHE_MAX = 20 * 1024 * 1024;
 
+export const FILE_TTL_MS = 48 * 60 * 60 * 1000;
+
+export function isExpired(
+  file: { cached?: boolean },
+  createdAt: string,
+  now: number = Date.now(),
+): boolean {
+  return !file.cached && now - (Date.parse(createdAt) || 0) >= FILE_TTL_MS;
+}
+
 const VIEWABLE =
   /^(image\/(png|jpeg|gif|webp|avif|bmp)|application\/pdf|text\/plain|audio\/(mpeg|mp4|ogg|wav|webm|aac|flac)|video\/(mp4|webm|ogg|quicktime))$/;
 

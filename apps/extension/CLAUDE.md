@@ -87,7 +87,10 @@ l'interface.
   comme dans `ot-core`. Un échec de son traitement (stockage) est réessayé
   trois fois, puis compté (`lostItems`) et signalé dans la popup jusqu'à
   « OK ».
-- **Élément reçu** (note 0024, `deliver`) : popup ouverte → liste seulement ;
+- **Élément reçu** (note 0024, `deliver`) : d'une autre personne ou d'un
+  service, seul mon appareil principal notifie, ouvre et copie un fichier
+  d'office (`alertsOnArrival`, `isPrimary`, note 0079) ; un code est copié
+  et rempli partout. Popup ouverte → liste seulement ;
   navigateur au premier plan et élément récent → lien ouvert dans un onglet,
   texte → popup (`action.openPopup`) ; sinon notification. Un fichier reçu
   que le navigateur affiche s'ouvre dans un onglet pour l'admin seulement ;
