@@ -41,7 +41,8 @@ import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
 import dev.oldtown.android.ui.components.BannerKind
-import dev.oldtown.android.ui.theme.OldTownTheme
+import dev.oldtown.android.ui.theme.AppearanceStore
+import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +52,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) openFrom(intent)
-        setContent { OldTownTheme { App() } }
+        AppearanceStore.load(this)
+        setContent { OldTownAppTheme { App() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,7 +155,7 @@ private fun App() {
                 null -> Box(Modifier.fillMaxSize())
                 "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
                 "home" -> HomeScreen(hub, open = { stack.add(it) })
-                Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) })
+                Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                 Screen.Sponsor -> SponsorScreen(onBack = pop)
                 Screen.ShowCode -> ShowCodeScreen(onBack = pop)
                 is Screen.Conversation -> ConversationScreen(hub, screen.channel, onBack = pop, onOpened = { channel ->
