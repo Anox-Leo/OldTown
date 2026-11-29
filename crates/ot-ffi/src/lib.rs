@@ -77,7 +77,7 @@ pub fn classify_qr(text: String) -> QrKind {
 #[uniffi::export]
 pub fn qr_code(text: String) -> Result<QrCode, OtError> {
     let code = qrcode::QrCode::new(text.as_bytes())
-        .map_err(|e| OtError::Invalid { message: format!("QR impossible : {e}") })?;
+        .map_err(|e| OtError::Internal { message: format!("QR impossible : {e}") })?;
     let size = code.width() as u32;
     let modules = code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
     Ok(QrCode { size, modules })

@@ -385,7 +385,7 @@ impl Secure {
         let mut to: Vec<DeviceId> =
             principal.into_iter().chain(others).map(|d| d.id.clone()).collect();
         if to.is_empty() {
-            return Err(ClientError::NoRecipient(format!(
+            return Err(ClientError::Outdated(format!(
                 "aucun appareil de {} n'est joignable et à jour",
                 person.name
             )));
@@ -1120,7 +1120,7 @@ impl Secure {
             match files.iter_mut().rev().find(|f| f.thumb.is_some()) {
                 Some(last) => last.thumb = None,
                 None => {
-                    return Err(ClientError::Invalid(
+                    return Err(ClientError::TooLarge(
                         "message trop gros : raccourcir le texte ou envoyer moins de fichiers"
                             .into(),
                     ));
@@ -1137,7 +1137,7 @@ impl Secure {
         to_user: bool,
     ) -> Result<Vec<Envelope>, ClientError> {
         if to.is_empty() {
-            return Err(ClientError::NoRecipient("envoi groupé sans destinataire".into()));
+            return Err(ClientError::Invalid("envoi groupé sans destinataire".into()));
         }
         let (able, older): (Vec<_>, Vec<_>) =
             to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_POST_V1));
@@ -1300,7 +1300,7 @@ impl Secure {
                 || m.exchange_key == offer.exchange_key
         });
         if known {
-            return Err(ClientError::Pairing("appareil déjà membre du groupe".into()));
+            return Err(ClientError::AlreadyMember("appareil déjà membre du groupe".into()));
         }
         Ok(())
     }
@@ -2724,7 +2724,7 @@ mod tests {
         );
         let text = "t".repeat(60_000);
         let err = p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, &to, false).unwrap_err();
-        assert!(matches!(err, ClientError::Invalid(_)), "{err}");
+        assert_eq!(err.kind(), crate::ErrorKind::TooLarge, "{err}");
     }
 
     #[test]
@@ -2811,7 +2811,7 @@ mod tests {
         }
         p.read_all();
         let err = p.a[0].secure.recipients(&bob).unwrap_err();
-        assert!(matches!(err, ClientError::NoRecipient(_)), "{err}");
+        assert_eq!(err.kind(), crate::ErrorKind::RecipientOutdated, "{err}");
         let alice = p.alice.clone();
         assert!(matches!(p.a[0].secure.recipients(&alice), Err(ClientError::Invalid(_))));
         let nobody = UserId::generate();

@@ -79,7 +79,7 @@ impl Local {
         let Some(bytes) = self.get(name)? else { return Ok(None) };
         serde_json::from_slice(&bytes)
             .map(Some)
-            .map_err(|e| OtError::Internal { message: format!("{name} est corrompu : {e}") })
+            .map_err(|e| OtError::Storage { message: format!("{name} est corrompu : {e}") })
     }
 
     fn read_history(&self) -> Result<Vec<Received>, OtError> {
@@ -92,13 +92,13 @@ impl Local {
             }
         }
         serde_json::from_value(serde_json::Value::Array(items))
-            .map_err(|e| OtError::Internal { message: format!("{HISTORY} est corrompu : {e}") })
+            .map_err(|e| OtError::Storage { message: format!("{HISTORY} est corrompu : {e}") })
     }
 
     fn write_json<T: Serialize + ?Sized>(&self, name: &str, value: &T) -> Result<(), OtError> {
         let bytes = Zeroizing::new(
             serde_json::to_vec(value)
-                .map_err(|e| OtError::Internal { message: format!("{name} : {e}") })?,
+                .map_err(|e| OtError::Storage { message: format!("{name} : {e}") })?,
         );
         self.put(name, &bytes)
     }
@@ -112,13 +112,13 @@ impl Local {
     }
 
     pub fn identity(&self) -> Result<Identity, OtError> {
-        let bytes = self.get(DEVICE_KEY)?.ok_or_else(|| OtError::Internal {
+        let bytes = self.get(DEVICE_KEY)?.ok_or_else(|| OtError::Storage {
             message: "clé de l'appareil absente : réappairer le téléphone".into(),
         })?;
         let text = Zeroizing::new(String::from_utf8_lossy(&bytes).into_owned());
         let seed =
             Zeroizing::new(b64::decode_array::<32>(text.trim()).ok_or_else(|| {
-                OtError::Internal { message: format!("{DEVICE_KEY} est corrompu") }
+                OtError::Storage { message: format!("{DEVICE_KEY} est corrompu") }
             })?);
         Ok(Identity::from_bytes(&seed))
     }
@@ -237,12 +237,12 @@ fn check_server_url(url: &str) -> Result<String, OtError> {
     let url = url.trim().trim_end_matches('/');
     let rest =
         url.strip_prefix("wss://").or_else(|| url.strip_prefix("ws://")).ok_or_else(|| {
-            OtError::Invalid {
+            OtError::BadUrl {
                 message: "l'URL du relais commence par wss:// (ex. wss://relais:7878)".into(),
             }
         })?;
     if rest.is_empty() || rest.contains(char::is_whitespace) {
-        return Err(OtError::Invalid { message: "URL du relais invalide".into() });
+        return Err(OtError::BadUrl { message: "URL du relais invalide".into() });
     }
     Ok(url.to_owned())
 }
@@ -271,13 +271,13 @@ pub async fn join(
         let kind = chosen_kind(kind)?;
         let local = Local::new(store);
         if local.device()?.is_some() {
-            return Err(OtError::Invalid {
+            return Err(OtError::Internal {
                 message: "ce téléphone est déjà enregistré : l'oublier d'abord".into(),
             });
         }
         let name = name.trim().to_owned();
         if !valid_device_name(&name) {
-            return Err(OtError::Invalid {
+            return Err(OtError::Internal {
                 message: "nom invalide : 1 à 64 caractères imprimables".into(),
             });
         }
@@ -323,20 +323,20 @@ pub async fn join_invite(
         let kind = chosen_kind(kind)?;
         let local = Local::new(store);
         if local.device()?.is_some() {
-            return Err(OtError::Invalid {
+            return Err(OtError::Internal {
                 message: "ce téléphone est déjà enregistré : l'oublier d'abord".into(),
             });
         }
         let name = name.trim().to_owned();
         if !valid_device_name(&name) {
-            return Err(OtError::Invalid {
+            return Err(OtError::Internal {
                 message: "nom invalide : 1 à 64 caractères imprimables".into(),
             });
         }
         let server_url = check_server_url(&server_url)?;
         let uri = InviteUri::parse(&InviteUri { server_url, code }.encode())?;
         let code = InviteCode::parse(&uri.code)
-            .map_err(|e| OtError::Pairing { message: e.to_string() })?;
+            .map_err(|e| OtError::BadCode { message: e.to_string() })?;
         let identity = Identity::generate();
         let redeemed =
             ot_core::redeem_invite(&uri.server_url, &TlsRoots::default(), &identity, &name, &code)
@@ -363,7 +363,7 @@ fn chosen_kind(kind: Option<String>) -> Result<Option<String>, OtError> {
         Some(Ok(
             k @ (DeviceKind::Phone | DeviceKind::Tablet | DeviceKind::Laptop | DeviceKind::Desktop),
         )) => Ok(Some(k.as_str().to_owned())),
-        Some(_) => Err(OtError::Invalid {
+        Some(_) => Err(OtError::Internal {
             message: "catégorie inconnue : phone, tablet, laptop ou desktop".into(),
         }),
     }
@@ -379,7 +379,7 @@ pub fn set_server_url(store: Arc<dyn SecretStore>, url: String) -> Result<Device
     let local = Local::new(store);
     let mut device = local
         .device()?
-        .ok_or_else(|| OtError::NotInGroup { message: "appareil pas encore appairé".into() })?;
+        .ok_or_else(|| OtError::NotPaired { message: "appareil pas encore appairé".into() })?;
     device.server_url = check_server_url(&url)?;
     local.save_device(&device)?;
     Ok(device)

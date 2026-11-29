@@ -134,7 +134,7 @@ object RelayHub {
     suspend fun client(context: Context): OtClient {
         _client.value?.let { return it }
         if (_state.value.device == null) reload(context)
-        if (_state.value.device == null) throw OtException.NotInGroup("appareil pas encore appairé")
+        if (_state.value.device == null) throw OtException.NotPaired("appareil pas encore appairé")
         ensureStarted(context)
         return withTimeout(CLIENT_TIMEOUT_MS) { _client.filterNotNull().first() }
     }

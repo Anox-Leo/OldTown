@@ -1555,6 +1555,7 @@ name = "ot-wasm"
 version = "1.1.0"
 dependencies = [
  "getrandom 0.4.3",
+ "js-sys",
  "ot-core",
  "ot-proto",
  "qrcode",

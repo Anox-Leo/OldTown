@@ -473,7 +473,7 @@ async fn connected(events: &mut Events) -> Result<()> {
         loop {
             match events.next().await {
                 Some(Event::Connected { .. }) => return Ok(()),
-                Some(Event::AuthFailed { message }) => {
+                Some(Event::AuthFailed { message, .. }) => {
                     bail!("authentification refusée : {message}")
                 }
                 Some(Event::Disconnected { reason }) => {
@@ -702,7 +702,7 @@ fn print_event(event: &Event, names: &Names, json: bool, offset: UtcOffset) -> R
     match event {
         Event::Connected { pending } => eprintln!("connecté, {pending} message(s) en attente"),
         Event::Disconnected { reason } => eprintln!("déconnecté : {reason} ; nouvel essai…"),
-        Event::AuthFailed { message } => eprintln!("authentification refusée : {message}"),
+        Event::AuthFailed { message, .. } => eprintln!("authentification refusée : {message}"),
         Event::Rejected { from, reason, .. } => {
             eprintln!("⚠ message de {} rejeté : {reason}", names.device(from))
         }
@@ -1029,7 +1029,7 @@ async fn otp_bridge(
                 Event::Disconnected { reason } => {
                     eprintln!("relais : déconnecté ({reason}) ; nouvel essai…")
                 }
-                Event::AuthFailed { message } => {
+                Event::AuthFailed { message, .. } => {
                     eprintln!("relais : authentification refusée : {message}")
                 }
                 Event::KeyringError { message } => eprintln!("⚠ {message}"),

@@ -5,14 +5,16 @@ use ot_core::crypto::{PairingCode, PairingSecret};
 use ot_core::directory::{DirectoryRead, ReadStep};
 use ot_core::files::new_file_meta;
 use ot_core::{
-    BlobId, ClientError, Content, ContentKind, DeviceId, Effect, Event, FileInfo, GroupInfo,
-    NextEntry, Origin, Otp, OwnEntry, PendingUpload, Person, Publish, SecretStore, Secure,
-    StoreKeyring, UserId,
+    BlobId, ClientError, Content, ContentKind, DeviceId, Effect, ErrorKind, Event, FileInfo,
+    GroupInfo, NextEntry, Origin, Otp, OwnEntry, PendingUpload, Person, Publish, SecretStore,
+    Secure, StoreKeyring, UserId,
 };
 use ot_proto::{Envelope, Frame, SignedBlob, b64};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use zeroize::Zeroizing;
+
+use crate::failure::Failure;
 
 use crate::vault::{PENDING_JOIN, PENDING_OFFER, VaultStore};
 
@@ -235,7 +237,7 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    pub fn new(size: u64, chunk_size: u32) -> Result<Self, String> {
+    pub fn new(size: u64, chunk_size: u32) -> Result<Self, Failure> {
         let too_big = || "fichier trop gros".to_owned();
         Ok(Self {
             size,
@@ -260,7 +262,7 @@ pub struct UploadOut {
 }
 
 impl UploadOut {
-    fn new(p: &PendingUpload) -> Result<Self, String> {
+    fn new(p: &PendingUpload) -> Result<Self, Failure> {
         Ok(Self {
             blob_id: p.meta.blob_id.to_string(),
             expires_at: p.expires_at,
@@ -501,12 +503,12 @@ pub struct CoreState {
     admin_root: Option<SignedBlob>,
 }
 
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+fn err(e: impl Into<Failure>) -> Failure {
+    e.into()
 }
 
 impl CoreState {
-    pub fn open(vault: Arc<VaultStore>, device_id: &str) -> Result<(Self, Output), String> {
+    pub fn open(vault: Arc<VaultStore>, device_id: &str) -> Result<(Self, Output), Failure> {
         let me: DeviceId = device_id.parse().map_err(err)?;
         let identity = vault.identity()?.ok_or("identité de l'appareil absente")?;
         let keyring = StoreKeyring::new(vault.clone());
@@ -526,18 +528,20 @@ impl CoreState {
         Ok((core, out))
     }
 
-    fn read<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Result<Option<T>, String> {
+    fn read<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Result<Option<T>, Failure> {
         let Some(bytes) = self.vault.get(name).map_err(err)? else { return Ok(None) };
-        serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{name} est corrompu : {e}"))
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| Failure::new(ErrorKind::Storage, format!("{name} est corrompu : {e}")))
     }
 
-    fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), String> {
+    fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), Failure> {
         let bytes = Zeroizing::new(serde_json::to_vec(value).map_err(err)?);
         self.vault.put(name, &bytes).map_err(err)
     }
 
-    fn report(out: &mut Output, message: String) {
-        out.events.push(EventOut::KeyringError { message });
+    fn report(out: &mut Output, message: impl std::fmt::Display) {
+        out.events.push(EventOut::KeyringError { message: message.to_string() });
     }
 
     fn restore(&mut self, now: OffsetDateTime, out: &mut Output) {
@@ -594,7 +598,7 @@ impl CoreState {
         self.pending.as_ref()
     }
 
-    pub fn seal_text(&self, text: &str, to: &[String]) -> Result<Envelope, String> {
+    pub fn seal_text(&self, text: &str, to: &[String]) -> Result<Envelope, Failure> {
         if text.trim().is_empty() {
             return Err("texte vide".into());
         }
@@ -613,7 +617,7 @@ impl CoreState {
         out
     }
 
-    pub fn offer(&mut self, name: &str) -> Result<OfferOut, String> {
+    pub fn offer(&mut self, name: &str) -> Result<OfferOut, Failure> {
         if self.secure.info().is_some() {
             return Err("cet appareil est déjà dans un groupe".into());
         }
@@ -636,8 +640,8 @@ impl CoreState {
         code: &str,
         sponsor: &str,
         name: &str,
-    ) -> Result<Envelope, String> {
-        let parsed = PairingCode::parse(code).map_err(err)?;
+    ) -> Result<Envelope, Failure> {
+        let parsed = PairingCode::parse(code).map_err(|e| Failure::new(ErrorKind::BadCode, e))?;
         let sponsor: DeviceId = sponsor.parse().map_err(err)?;
         let env = self.secure.start_join(&parsed, sponsor.clone(), name).map_err(err)?;
         self.write(PENDING_JOIN, &PendingJoin { code: code.trim().to_owned(), sponsor })?;
@@ -646,7 +650,7 @@ impl CoreState {
         Ok(env)
     }
 
-    pub fn upload(&self, source_id: &str, size: u64) -> Result<Option<UploadOut>, String> {
+    pub fn upload(&self, source_id: &str, size: u64) -> Result<Option<UploadOut>, Failure> {
         let now = OffsetDateTime::now_utc();
         self.secure
             .upload(source_id, size, now)
@@ -669,7 +673,7 @@ impl CoreState {
         to_user: Option<&str>,
         blob_id: &str,
         expires_at: &str,
-    ) -> Result<UploadOut, String> {
+    ) -> Result<UploadOut, Failure> {
         let sha256: [u8; 32] = sha256.try_into().map_err(|_| "SHA-256 de 32 octets attendu")?;
         let blob: BlobId = blob_id.parse().map_err(err)?;
         let to: Vec<DeviceId> =
@@ -681,8 +685,8 @@ impl CoreState {
         let expires_at =
             OffsetDateTime::parse(expires_at, &time::format_description::well_known::Rfc3339)
                 .map_err(err)?;
-        let meta =
-            new_file_meta(blob, name, mime, size, chunk_size, sha256).ok_or("fichier trop gros")?;
+        let meta = new_file_meta(blob, name, mime, size, chunk_size, sha256)
+            .ok_or_else(|| Failure::new(ErrorKind::TooLarge, "fichier trop gros"))?;
         let pending =
             PendingUpload { source_id: source_id.to_owned(), to, to_user, expires_at, meta };
         let out = UploadOut::new(&pending)?;
@@ -690,26 +694,31 @@ impl CoreState {
         Ok(out)
     }
 
-    fn pending_upload(&self, source_id: &str) -> Result<PendingUpload, String> {
+    fn pending_upload(&self, source_id: &str) -> Result<PendingUpload, Failure> {
         self.secure
             .uploads_of(source_id)
             .map_err(err)?
             .into_iter()
             .next()
-            .ok_or_else(|| "aucun envoi en cours pour ce fichier".to_owned())
+            .ok_or_else(|| Failure::internal("aucun envoi en cours pour ce fichier"))
     }
 
-    pub fn seal_chunk(&self, source_id: &str, index: u32, plain: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn seal_chunk(
+        &self,
+        source_id: &str,
+        index: u32,
+        plain: &[u8],
+    ) -> Result<Vec<u8>, Failure> {
         let p = self.pending_upload(source_id)?;
         let m = &p.meta;
         if chunk_len(m.size, m.chunk_size, index) != Some(plain.len() as u32) {
-            return Err(format!("morceau {index} de taille inattendue"));
+            return Err(Failure::internal(format!("morceau {index} de taille inattendue")));
         }
         let cipher = ot_core::crypto::FileCipher::new(&m.key, &m.nonce);
         cipher.seal_chunk(index, index + 1 == m.chunks, plain).map_err(err)
     }
 
-    pub fn seal_file(&self, source_id: &str) -> Result<Envelope, String> {
+    pub fn seal_file(&self, source_id: &str) -> Result<Envelope, Failure> {
         let p = self.pending_upload(source_id)?;
         match p.to_user {
             Some(_) => self.secure.seal_file_to(&p.meta, p.to),
@@ -718,7 +727,7 @@ impl CoreState {
         .map_err(err)
     }
 
-    pub fn post_thumbs_that_fit(&self, draft: PostDraftIn) -> Result<usize, String> {
+    pub fn post_thumbs_that_fit(&self, draft: PostDraftIn) -> Result<usize, Failure> {
         let files = draft
             .files
             .iter()
@@ -734,14 +743,14 @@ impl CoreState {
                 .ok_or("fichier trop gros")?;
                 Ok(ot_core::Attachment { meta, thumb: f.thumb.clone(), duration_ms: f.duration_ms })
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, Failure>>()?;
         let text = draft.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
         self.secure
             .post_thumbs_that_fit(text, &files, &draft.to, draft.to_user.is_some())
             .map_err(err)
     }
 
-    pub fn seal_post(&self, post: PostIn) -> Result<Vec<Envelope>, String> {
+    pub fn seal_post(&self, post: PostIn) -> Result<Vec<Envelope>, Failure> {
         let mut target = None;
         let mut files = Vec::with_capacity(post.files.len());
         for f in post.files {
@@ -761,41 +770,44 @@ impl CoreState {
         self.secure.seal_post(text, &files, to, to_user.is_some()).map_err(err)
     }
 
-    pub fn forget_upload(&self, source_id: &str) -> Result<(), String> {
+    pub fn forget_upload(&self, source_id: &str) -> Result<(), Failure> {
         self.secure.forget_upload(source_id).map_err(err)
     }
 
-    pub fn files(&self) -> Result<Vec<FileOut>, String> {
+    pub fn files(&self) -> Result<Vec<FileOut>, Failure> {
         Ok(self.secure.files().map_err(err)?.into_iter().map(FileOut::from).collect())
     }
 
-    fn stored(&self, blob_id: &str) -> Result<ot_core::StoredFile, String> {
+    fn stored(&self, blob_id: &str) -> Result<ot_core::StoredFile, Failure> {
         let blob: BlobId = blob_id.parse().map_err(err)?;
-        self.secure.file(&blob).map_err(err)?.ok_or_else(|| "fichier inconnu".to_owned())
+        self.secure.file(&blob).map_err(err)?.ok_or_else(|| Failure::internal("fichier inconnu"))
     }
 
-    pub fn file_geometry(&self, blob_id: &str) -> Result<Geometry, String> {
+    pub fn file_geometry(&self, blob_id: &str) -> Result<Geometry, Failure> {
         let f = self.stored(blob_id)?;
         Geometry::new(f.size, f.chunk_size)
     }
 
-    pub fn open_chunk(&self, blob_id: &str, index: u32, sealed: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn open_chunk(&self, blob_id: &str, index: u32, sealed: &[u8]) -> Result<Vec<u8>, Failure> {
         let f = self.stored(blob_id)?;
         let plain = f
             .cipher()
             .open_chunk(index, index + 1 == f.chunks, sealed)
-            .map_err(|_| format!("morceau {index} altéré"))?;
+            .map_err(|_| Failure::new(ErrorKind::FileCorrupt, format!("morceau {index} altéré")))?;
         if chunk_len(f.size, f.chunk_size, index) != Some(plain.len() as u32) {
-            return Err(format!("morceau {index} incohérent"));
+            return Err(Failure::new(
+                ErrorKind::FileCorrupt,
+                format!("morceau {index} incohérent"),
+            ));
         }
         Ok(plain.to_vec())
     }
 
-    pub fn check_file(&self, blob_id: &str, sha256: &[u8]) -> Result<bool, String> {
+    pub fn check_file(&self, blob_id: &str, sha256: &[u8]) -> Result<bool, Failure> {
         Ok(self.stored(blob_id)?.sha256 == sha256)
     }
 
-    pub fn forget_file(&self, blob_id: &str) -> Result<(), String> {
+    pub fn forget_file(&self, blob_id: &str) -> Result<(), Failure> {
         let blob: BlobId = blob_id.parse().map_err(err)?;
         self.secure.forget_file(&blob).map_err(err)
     }
@@ -809,7 +821,7 @@ impl CoreState {
         Some(frame)
     }
 
-    pub fn directory_page(&mut self, frame: Frame) -> Result<DirectoryStep, String> {
+    pub fn directory_page(&mut self, frame: Frame) -> Result<DirectoryStep, Failure> {
         let Frame::Directory { me, admin, users, next } = frame else {
             return Err("trame directory attendue".into());
         };
@@ -843,7 +855,7 @@ impl CoreState {
         &self,
         kind: Option<String>,
         features: &[String],
-    ) -> Result<Option<Frame>, String> {
+    ) -> Result<Option<Frame>, Failure> {
         let kind = kind
             .map(|k| serde_json::from_value::<ot_proto::DeviceKind>(serde_json::Value::String(k)))
             .transpose()
@@ -853,18 +865,18 @@ impl CoreState {
         Ok(self.secure.declaration(kind, &features))
     }
 
-    pub fn seal_read(&self, user: &str, until: u64) -> Result<Option<Envelope>, String> {
+    pub fn seal_read(&self, user: &str, until: u64) -> Result<Option<Envelope>, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.seal_read(&user, until).map_err(err)
     }
 
-    pub fn recipients(&self, user: &str) -> Result<Vec<String>, String> {
+    pub fn recipients(&self, user: &str) -> Result<Vec<String>, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         let to = self.secure.recipients(&user).map_err(err)?;
         Ok(to.iter().map(ToString::to_string).collect())
     }
 
-    pub fn seal_text_to(&self, text: &str, user: &str) -> Result<Envelope, String> {
+    pub fn seal_text_to(&self, text: &str, user: &str) -> Result<Envelope, Failure> {
         if text.trim().is_empty() {
             return Err("texte vide".into());
         }
@@ -873,7 +885,7 @@ impl CoreState {
         self.secure.seal_content_to(&content, &user).map_err(err)
     }
 
-    pub fn next_entry(&mut self, what: PublishIn) -> Result<PublishOut, String> {
+    pub fn next_entry(&mut self, what: PublishIn) -> Result<PublishOut, Failure> {
         let what = match what {
             PublishIn::IfBehind => Publish::IfBehind,
             PublishIn::Certify { user, cert } => Publish::Certify(user, cert),
@@ -894,7 +906,7 @@ impl CoreState {
         }
     }
 
-    pub fn entry_published(&mut self) -> Result<Output, String> {
+    pub fn entry_published(&mut self) -> Result<Output, Failure> {
         let own = self.publishing.take().ok_or("aucune publication en cours")?;
         let mut out = Output::default();
         out.push(self.secure.entry_published(&own));
@@ -907,7 +919,7 @@ impl CoreState {
         name: &str,
         token: &str,
         expires_at: &str,
-    ) -> Result<String, String> {
+    ) -> Result<String, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         let token =
             b64::decode_array::<{ ot_core::crypto::TOKEN_LEN }>(token).ok_or("jeton invalide")?;
@@ -923,12 +935,12 @@ impl CoreState {
         self.secure.invites_to_certify().iter().map(ToString::to_string).collect()
     }
 
-    pub fn invite_cert(&mut self, user: &str) -> Result<(SignedBlob, bool), String> {
+    pub fn invite_cert(&mut self, user: &str) -> Result<(SignedBlob, bool), Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.invite_cert(&user, OffsetDateTime::now_utc()).map_err(err)
     }
 
-    pub fn invite_certified(&mut self, user: &str) -> Result<(), String> {
+    pub fn invite_certified(&mut self, user: &str) -> Result<(), Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.invite_certified(&user).map_err(err)
     }
@@ -937,19 +949,19 @@ impl CoreState {
         &self,
         user: &str,
         head: ot_core::crypto::directory::LogHead,
-    ) -> Result<Envelope, String> {
+    ) -> Result<Envelope, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.invite_welcome(&user, head).map_err(err)
     }
 
-    pub fn invite_done(&mut self, user: &str) -> Result<Output, String> {
+    pub fn invite_done(&mut self, user: &str) -> Result<Output, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         let mut out = Output::default();
         out.push(self.secure.invite_done(&user).map_err(err)?);
         Ok(out)
     }
 
-    pub fn invite_request(&self) -> Option<Result<Envelope, String>> {
+    pub fn invite_request(&self) -> Option<Result<Envelope, Failure>> {
         self.secure.invite_request().map(|r| r.map_err(err))
     }
 
@@ -957,9 +969,9 @@ impl CoreState {
         self.secure.awaits_directory()
     }
 
-    pub fn admin_init_start(&self) -> Result<Frame, String> {
+    pub fn admin_init_start(&self) -> Result<Frame, Failure> {
         if self.secure.info().is_none() {
-            return Err(ClientError::NoGroup.to_string());
+            return Err(ClientError::NoGroup.into());
         }
         if self.secure.has_anchor() {
             return Err("certificat de l'admin déjà publié".into());
@@ -967,7 +979,7 @@ impl CoreState {
         Ok(Frame::DirectoryGet { known: Default::default(), after: None })
     }
 
-    pub fn admin_root(&mut self, frame: Frame) -> Result<AdminRootOut, String> {
+    pub fn admin_root(&mut self, frame: Frame) -> Result<AdminRootOut, Failure> {
         let Frame::Directory { me, admin, users, .. } = frame else {
             return Err("trame directory attendue".into());
         };
@@ -990,7 +1002,7 @@ impl CoreState {
         Ok(res)
     }
 
-    pub fn adopt_admin_root(&mut self, user: &str) -> Result<Output, String> {
+    pub fn adopt_admin_root(&mut self, user: &str) -> Result<Output, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         let cert = self.admin_root.as_ref().ok_or("aucun admin_init en cours")?;
         let ours = ot_core::crypto::directory::UserCert::read_unverified(cert)
@@ -1004,12 +1016,12 @@ impl CoreState {
         Ok(out)
     }
 
-    pub fn certified_by(&self, device: &str) -> Result<Vec<String>, String> {
+    pub fn certified_by(&self, device: &str) -> Result<Vec<String>, Failure> {
         let device: DeviceId = device.parse().map_err(err)?;
         Ok(self.secure.certified_by(&device).iter().map(ToString::to_string).collect())
     }
 
-    pub fn recertify(&self, user: &str, name: Option<&str>) -> Result<SignedBlob, String> {
+    pub fn recertify(&self, user: &str, name: Option<&str>) -> Result<SignedBlob, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.recertify(&user, name, OffsetDateTime::now_utc()).map_err(err)
     }
@@ -1018,7 +1030,7 @@ impl CoreState {
         self.secure.services_to_republish().iter().map(ToString::to_string).collect()
     }
 
-    pub fn next_service_entry(&mut self, user: &str) -> Result<PublishOut, String> {
+    pub fn next_service_entry(&mut self, user: &str) -> Result<PublishOut, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         match self.secure.next_service_entry(&user, None).map_err(err)? {
             NextEntry::Done(head) => Ok(PublishOut { frame: None, head }),
@@ -1036,7 +1048,7 @@ impl CoreState {
         }
     }
 
-    pub fn rename_member(&mut self, device: &str, name: &str) -> Result<Output, String> {
+    pub fn rename_member(&mut self, device: &str, name: &str) -> Result<Output, Failure> {
         let device: DeviceId = device.parse().map_err(err)?;
         let mut out = Output::default();
         out.push(self.secure.rename_member(&device, name).map_err(err)?);
@@ -1047,7 +1059,7 @@ impl CoreState {
         &mut self,
         device: &str,
         name: &str,
-    ) -> Result<Option<ServiceRename>, String> {
+    ) -> Result<Option<ServiceRename>, Failure> {
         let device: DeviceId = device.parse().map_err(err)?;
         let Some((user, mut member)) = self.secure.service_member_of(&device) else {
             return Ok(None);
@@ -1070,7 +1082,7 @@ impl CoreState {
         Ok(Some(ServiceRename { user: user.to_string(), out }))
     }
 
-    pub fn service_entry_published(&mut self, user: &str, seq: u64) -> Result<Output, String> {
+    pub fn service_entry_published(&mut self, user: &str, seq: u64) -> Result<Output, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         let i = self
             .publishing_services
@@ -1083,13 +1095,11 @@ impl CoreState {
         Ok(out)
     }
 
-    pub fn rotate(&mut self, exclude: &[String]) -> Result<(u32, Output), String> {
+    pub fn rotate(&mut self, exclude: &[String]) -> Result<(u32, Output), Failure> {
         let exclude: Vec<DeviceId> =
             exclude.iter().map(|id| id.parse().map_err(err)).collect::<Result<_, _>>()?;
-        let (epoch, envs, effects) = self
-            .secure
-            .rotate(&exclude, OffsetDateTime::now_utc())
-            .map_err(|e: ClientError| e.to_string())?;
+        let (epoch, envs, effects) =
+            self.secure.rotate(&exclude, OffsetDateTime::now_utc()).map_err(Failure::from)?;
         let mut out = Output { sends: envs, ..Output::default() };
         out.push(effects);
         Ok((epoch, out))
@@ -1532,15 +1542,15 @@ mod tests {
         let offer = other.offer("chrome-2").unwrap();
         other.process(1, welcome(&mut stranger, &offer.qr));
         let why = other.admin_root(relay.page(&get)).unwrap_err();
-        assert!(why.contains("hors de mon groupe"), "{why}");
+        assert!(why.detail.contains("hors de mon groupe"), "{why}");
         assert!(other.directory_start().is_none());
 
         let Frame::Directory { admin: a, users, .. } = relay.page(&get) else { unreachable!() };
         let page = Frame::Directory { me: UserId::generate(), admin: a, users, next: None };
         let why = other.admin_root(page).unwrap_err();
-        assert!(why.contains("pas à l'admin"), "{why}");
+        assert!(why.detail.contains("pas à l'admin"), "{why}");
         let page = Frame::Directory { me: admin.clone(), admin, users: Vec::new(), next: None };
-        assert!(other.admin_root(page).unwrap_err().contains("manque"));
+        assert!(other.admin_root(page).unwrap_err().detail.contains("manque"));
     }
 
     #[test]
@@ -1681,7 +1691,7 @@ mod tests {
         let stranger = DeviceId::generate().to_string();
         start(std::slice::from_ref(&stranger), Some(&user)).unwrap();
         let why = core.seal_file("f").unwrap_err();
-        assert!(why.contains("annuaire vérifié"), "{why}");
+        assert!(why.detail.contains("annuaire vérifié"), "{why}");
 
         start(&[], None).unwrap();
         let json = serde_json::to_value(core.upload("f", 40).unwrap().unwrap()).unwrap();

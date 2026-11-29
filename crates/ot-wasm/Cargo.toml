@@ -17,6 +17,7 @@ crate-type = ["cdylib", "rlib"]
 ot-core = { path = "../ot-core", default-features = false }
 ot-proto.workspace = true
 getrandom = { workspace = true, features = ["wasm_js"] }
+js-sys.workspace = true
 qrcode.workspace = true
 serde.workspace = true
 serde_json.workspace = true

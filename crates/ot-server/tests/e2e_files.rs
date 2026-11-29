@@ -196,7 +196,7 @@ async fn upload_resumes_after_app_and_relay_restart() {
     let failing =
         Arc::new(Failing { inner: MemSource::new(data.clone()), fail_after: chunks + chunks / 2 });
     let err = transfer(ca.send_file(outgoing(&b), failing, no_progress())).await.unwrap_err();
-    assert!(matches!(err, ClientError::Transfer(_)), "{err}");
+    assert_eq!(err.kind(), ot_core::ErrorKind::FileUnreadable, "{err}");
 
     server.stop().await;
     let server = TestServer::start_on(addr, open_store(&db).await, config()).await;

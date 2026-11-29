@@ -25,7 +25,10 @@ partout, note 0079 : `sealRead`, événement `read`, capacités passées à
 - Aucune clé ne sort d'ici, sauf par `Vault::take_changes` pour être
   chiffrée et rangée aussitôt par le service worker.
 - Entrées et sorties complexes en JSON (enveloppes, événements, groupe) ;
-  erreurs en `Error` JavaScript au message lisible, sans secret.
+  erreurs en `Error` JavaScript au message lisible, sans secret, avec une
+  propriété `kind` (sorte d'`ot_core::ErrorKind`, `failure.rs`).
+  `relayErrorKind(code)` donne la sorte d'un code du relais, `errorKinds()`
+  la liste des sortes.
 - Appairages en attente rangés dans le coffre (`pending_offer.json`,
   `pending_join.json`) et repris à l'ouverture : le service worker peut être
   arrêté à tout moment. Effacés dès que le groupe est adopté.
