@@ -46,6 +46,19 @@ const people = [
       ),
     ],
   },
+  ...['Camille', 'David', 'Emma'].map((name) => ({
+    user: `usr_${name.toLowerCase()}`,
+    name,
+    role: 'member',
+    muted: false,
+    devices: [
+      device({
+        device_id: `dev_${name.toLowerCase()}`,
+        name: `Téléphone de ${name}`,
+        kind: 'phone',
+      }),
+    ],
+  })),
   {
     user: 'usr_gmail',
     name: 'Codes Gmail',
@@ -85,7 +98,7 @@ const ready = {
   admin: false,
   alerts: [],
   lostItems: 0,
-  opened: { usr_bob: at(30) },
+  opened: { usr_bob: at(30), usr_emma: at(60 * 20) },
 };
 
 const text = (msgId, minutesAgo, fields) => ({
@@ -96,7 +109,48 @@ const text = (msgId, minutesAgo, fields) => ({
   ...fields,
 });
 
+const from = (user, minutesAgo, fields) =>
+  text(`${user}-${minutesAgo}`, minutesAgo, {
+    from: `dev_${user}`,
+    fromName: user,
+    fromUser: `usr_${user}`,
+    ...fields,
+  });
+
 const items = [
+  from('camille', 60 * 3, { body: 'Tu peux me prêter ta perceuse samedi ?' }),
+  text('c2', 60 * 2.5, {
+    from: 'dev_mac',
+    fromName: 'MacBook',
+    outgoing: true,
+    toUser: 'usr_camille',
+    to: ['dev_camille'],
+    body: 'Oui, passe la prendre quand tu veux.',
+  }),
+  from('david', 60 * 26, {
+    kind: 'file',
+    body: 'Devis cuisine.pdf',
+    file: {
+      blobId: 'blob_devis',
+      name: 'Devis cuisine.pdf',
+      mime: 'application/pdf',
+      size: 81_920,
+    },
+  }),
+  from('emma', 60 * 30, { body: 'Bonne soirée, à demain !' }),
+  ...[12, 40, 75].map((m) =>
+    from('gmail', m, {
+      kind: 'otp',
+      body: '123456',
+      otp: {
+        display: '123 456',
+        senderName: 'Banque',
+        senderDomain: 'banque.example',
+        verified: true,
+        expiresAt: Date.parse(at(m)) + 600_000,
+      },
+    }),
+  ),
   text('m1', 0, {
     from: 'dev_alice',
     fromName: 'Alice',
@@ -169,7 +223,7 @@ export const scenarios = [
       connection: 'offline',
     },
   },
-  { name: 'accueil', state: ready, items },
+  { name: 'accueil', state: ready, items, replies: { devices: relay } },
   {
     name: 'conversation',
     state: { ...ready, recipient: 'user:usr_alice' },

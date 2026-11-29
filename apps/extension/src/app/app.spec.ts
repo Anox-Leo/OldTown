@@ -21,16 +21,19 @@ class FakeBackground {
 }
 
 function openChat(fixture: { detectChanges(): void; nativeElement: HTMLElement }, name: string) {
-  const row = [...fixture.nativeElement.querySelectorAll<HTMLButtonElement>('.chats button')].find(
-    (b) => b.querySelector('.name')?.textContent?.trim() === name,
-  );
+  const row = [
+    ...fixture.nativeElement.querySelectorAll<HTMLButtonElement>('.band-item, .person'),
+  ].find((b) => b.querySelector('.band-name, .who')?.textContent?.trim() === name);
   if (!row) throw new Error(`pas de conversation ${name}`);
   row.click();
   fixture.detectChanges();
 }
 
 const rows = (el: HTMLElement) =>
-  [...el.querySelectorAll('.chats .name')].map((n) => n.textContent?.trim());
+  [...el.querySelectorAll('.band .band-name')].map((n) => n.textContent?.trim());
+
+const persons = (el: HTMLElement) =>
+  [...el.querySelectorAll('.people .who')].map((n) => n.textContent?.trim());
 
 function render(state?: Partial<StateView>) {
   const bg = new FakeBackground();
@@ -112,13 +115,15 @@ describe('App (popup)', () => {
     });
     expect(el.querySelector('h1 app-logo [aria-label="OldTown"]')).toBeTruthy();
     expect(el.querySelector('[aria-label="Réglages"]')).toBeTruthy();
+    expect(el.querySelector('[aria-label="Mes appareils"]')).toBeTruthy();
     expect(el.textContent).not.toContain('Connecté');
     expect(rows(el)).toEqual(['Téléphone']);
-    const avatars = el.querySelectorAll('.chats app-avatar');
+    const avatars = el.querySelectorAll('.band app-avatar');
     expect(avatars.length).toBe(1);
     expect(avatars[0]?.querySelector('app-mark')).toBeNull();
     expect(avatars[0]?.querySelector('app-icon')).toBeTruthy();
-    expect(el.textContent).toContain('Aucun message');
+    expect(el.querySelector('.section-title')?.textContent?.trim()).toBe('Messages');
+    expect(persons(el)).toEqual([]);
     expect(el.querySelector('textarea')).toBeNull();
   });
 
@@ -201,9 +206,6 @@ describe('App (popup)', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(rows(el)).toEqual(['Téléphone']);
-    expect(el.querySelector('.chats li:nth-child(1) .last')?.textContent).toContain(
-      'rien que pour toi',
-    );
     openChat(fixture, 'Téléphone');
     const bubbles = () =>
       [...el.querySelectorAll('.messages li.msg')].map((li) => [
@@ -400,7 +402,7 @@ describe('App (popup)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('.chats .dot').length).toBe(1);
+    expect(el.querySelectorAll('.band .dot').length).toBe(1);
     openChat(fixture, 'Téléphone');
     expect(el.querySelector('header .presence')?.textContent?.trim()).toBe('en ligne');
     el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
@@ -448,17 +450,17 @@ describe('App (popup)', () => {
     expect(bg.openChat()).toBeUndefined();
     el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
     fixture.detectChanges();
-    expect(el.querySelector('.chats')).toBeTruthy();
+    expect(el.querySelector('.band')).toBeTruthy();
     bg.openChat.set('dev_parti');
     fixture.detectChanges();
-    expect(el.querySelector('.chats')).toBeTruthy();
+    expect(el.querySelector('.band')).toBeTruthy();
     expect(bg.openChat()).toBeUndefined();
     bg.openChat.set('');
     fixture.detectChanges();
-    expect(el.querySelector('.chats')).toBeTruthy();
+    expect(el.querySelector('.band')).toBeTruthy();
   });
 
-  it('barre latérale : mes appareils à l’ouverture (I1), puis une personne et ses appareils (I2)', () => {
+  it('accueil : la bande de mes appareils, puis une ligne par personne avec ses non-lus (H1)', () => {
     const bg = new FakeBackground();
     const members = ['dev_me', 'dev_tel'].map((id) => ({
       device_id: id,
@@ -525,31 +527,41 @@ describe('App (popup)', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(rows(el)).toEqual(['Téléphone']);
-    const rail = [...el.querySelectorAll<HTMLButtonElement>('app-rail button')];
-    expect(rail.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Mes appareils',
-      'Bob, 1 non lu',
-      'Inviter une personne',
-    ]);
-    rail[1]?.click();
-    fixture.detectChanges();
-    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Bob');
-    expect(rows(el)).toEqual(['Bob', 'bob-phone']);
-    expect(el.querySelector('.chats li:nth-child(1) .last')?.textContent).toContain('coucou');
+    expect(persons(el)).toEqual(['Bob']);
+    expect(el.querySelector('.person .count')?.textContent?.trim()).toBe('1');
+    expect(el.querySelector('.person .last')?.textContent).toContain('coucou');
+    expect(el.querySelector('app-rail')).toBeNull();
     openChat(fixture, 'Bob');
     expect(el.querySelector('.messages .msg.in .time')?.textContent).toContain('bob-phone');
     expect(el.querySelector('textarea')?.getAttribute('placeholder')).toBe('Message à Bob');
   });
 
-  it('sans autre personne et sans être admin : pas de barre latérale', () => {
+  it('sans autre personne : aucune ligne de message', () => {
     const el = render({
       phase: 'ready',
       connection: 'online',
       device: { id: 'dev_me', name: 'Chrome Mac', serverUrl: 'wss://relais' },
       group: { epoch: 1, key_fingerprint: '', roster_version: 1, members: [] },
-      people: [{ user: 'usr_me', name: 'Léa', role: 'member', muted: false, devices: [] }],
+      people: [
+        {
+          user: 'usr_me',
+          name: 'Léa',
+          role: 'member',
+          muted: false,
+          devices: [
+            {
+              device_id: 'dev_me',
+              name: 'Chrome Mac',
+              reachable: true,
+              default: true,
+              up_to_date: true,
+              online: true,
+            },
+          ],
+        },
+      ],
       me: 'usr_me',
     });
-    expect(el.querySelector('app-rail')).toBeNull();
+    expect(persons(el)).toEqual([]);
   });
 });

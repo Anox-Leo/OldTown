@@ -12,7 +12,6 @@ import {
   HISTORY_LEN,
   alertsOnArrival,
   filesOf,
-  lastSeen,
   parseChannel,
   primaryOf,
   userChannel,
@@ -35,6 +34,7 @@ import type {
   StateView,
   TransferView,
 } from '../shared/api';
+import { openedKey, readUntil } from '../app/devices';
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import {
   type ClientEvent,
@@ -367,11 +367,14 @@ export class Engine {
   }
 
   async markRead(channel: string): Promise<void> {
+    const until = readUntil(await this.history(), channel, this.device?.id);
+    if (until === 0) return;
+    const key = openedKey(channel);
+    if (until > (Date.parse(this.opened[key] ?? '') || 0)) {
+      await this.setOpened(key, new Date(until).toISOString());
+    }
     const user = parseChannel(channel).user;
-    if (!user) return;
-    await this.setOpened(user, new Date().toISOString());
-    const until = lastSeen(await this.history(), userChannel(user), this.device?.id);
-    if (until > (this.readSent.get(user) ?? 0)) await this.sendRead(user, until);
+    if (user && until > (this.readSent.get(user) ?? 0)) await this.sendRead(user, until);
   }
 
   private async sendRead(user: string, until: number): Promise<void> {

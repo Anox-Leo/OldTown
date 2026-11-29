@@ -52,10 +52,19 @@ l'interface.
   `recipient`, `outbox` (enveloppes chiffrées) et `seen` (`msg_id`).
   Dans le `localStorage` des pages : seulement `theme` (choix d'affichage,
   `src/shared/theme.ts`, lu avant le premier rendu).
-- **Popup = conversations** (notes 0030 et 0031) : accueil (`home.ts`) en
-  liste, un appareil par ligne (plus récent d'abord ; plus de « Tous mes
-  appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
-  conversation, et `send` refuse un destinataire vide), avatar (type déclaré au relais, note 0068 : l'extension
+- **Popup = conversations** (notes 0030, 0031 et 0079, H1) : accueil
+  (`home.ts`) avec les règles d'E1 d'Android, mêmes cas (`devices.ts`) :
+  logotype, « Mes appareils » et « Réglages » ; une bande de mes appareils
+  hors CLI et des services, par activité (`band`, largeur d'une entrée =
+  (380 − 12) / 3,6), avec compteur de non-lus (`countLabel`, « 99+ ») ou
+  présence ; puis « Messages », une ligne par personne (`personRows` :
+  dernier message en une ligne par `lastLine`, date par `listDate`,
+  non-lus). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
+  l'appareil ou la personne). Plus de « Tous mes appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
+  conversation, et `send` refuse un destinataire vide. Badge de l'icône
+  (`badge`, `totalUnread`) : « ! » pour un refus du relais ou après
+  2 minutes sans connexion, sinon le ✓ d'un envoi 2 s, sinon le nombre de
+  non-lus des personnes et de mes appareils (pas des services). Avatar (type déclaré au relais, note 0068 : l'extension
   déclare `laptop` ou `desktop`, choisi à l'appairage, note 0084 ; sans type, pictogramme neutre ; couleur tirée de l'id :
   `devices.ts`) et dernier message ; un clic ouvre la conversation
   (`chat.ts`, canal ouvert = `recipient`) : flèche de retour, présence
@@ -79,9 +88,7 @@ l'interface.
   refus rangés par référence ou, sans référence, à la plus ancienne
   demande qui n'en a pas (comme `client.rs`). Racine de l'annuaire
   adoptée d'office si un autre appareil du groupe l'a publiée, publiée
-  seulement sur un clic (« Publier l'annuaire », réglages). Barre latérale
-  (`rail.ts`) : moi, puis les personnes par activité ; une personne montre
-  elle (ses appareils par défaut) puis ses appareils joignables. Canaux
+  seulement sur un clic (« Publier l'annuaire », réglages). Canaux
   `user:<id>` et `user:<id>/<appareil>` (`channelOf`, `inChannel` dans
   `shared/api.ts`), destinataires des envois, menus et raccourcis compris.
   Appareils `cli` hors des conversations (« Ligne de commande » dans les

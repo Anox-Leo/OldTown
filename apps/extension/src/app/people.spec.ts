@@ -8,7 +8,6 @@ import {
   filesOf,
   inChannel,
   isPrimary,
-  lastSeen,
   notificationsToClear,
   parseChannel,
   shortcutChannel,
@@ -17,19 +16,24 @@ import {
 import type { AdminUser } from '../background/frames';
 import { gridPairs, linkBetween } from './admin';
 import {
-  conversations,
+  avatarColor,
+  badge,
+  band,
+  countLabel,
   deviceKind,
   initials,
+  lastLine,
+  listDate,
   myDevices,
-  personConversations,
-  preview,
+  openedKey,
+  personRows,
   pronoun,
-  railPeople,
-  unread,
+  readUntil,
+  totalUnread,
   validDeviceName,
 } from './devices';
 import { isExpired } from '../shared/files';
-import { mosaic, postSummary } from '../shared/post';
+import { duration, mosaic, postSummary } from '../shared/post';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
@@ -125,7 +129,7 @@ describe('inChannel', () => {
   });
 });
 
-describe('listes de l’accueil', () => {
+describe('accueil (E1, mêmes cas qu’Android)', () => {
   const member = (id: string, name: string): MemberView => ({
     device_id: id,
     name,
@@ -133,86 +137,246 @@ describe('listes de l’accueil', () => {
     exchange_fingerprint: '',
     added_epoch: 1,
   });
+  const atE = (n: number) => new Date(Date.UTC(2026, 9, 15, 10, n)).toISOString();
+  const msg = (
+    msgId: string,
+    from: string,
+    to: string[],
+    n: number,
+    over: Partial<Item> = {},
+  ): Item => item({ msgId, from, to, createdAt: atE(n), ...over });
+  const sent = (msgId: string, to: string[], n: number) =>
+    msg(msgId, ME, to, n, { outgoing: true });
+  const myDevices_ = [
+    member(ME, 'Moi'),
+    member('dev_tel', 'Téléphone'),
+    member('dev_pc', 'PC du bureau'),
+    member('dev_cli', 'serveur'),
+  ];
+  const mine = person('usr_me', 'Alice', [
+    device(ME, 'Moi', { kind: 'tablet' }),
+    device('dev_tel', 'Téléphone', { kind: 'phone' }),
+    device('dev_pc', 'PC du bureau', { kind: 'desktop' }),
+    device('dev_cli', 'serveur', { kind: 'cli' }),
+  ]);
+  const everyone = [
+    mine,
+    person(BOB, 'Bob', []),
+    person(CAROL, 'Carol', []),
+    person('usr_dan', 'Dan', []),
+    person('usr_codes', 'Codes Gmail', [], { role: 'service' }),
+    person('usr_bilan', 'Bilan', [], { role: 'service' }),
+  ];
+
+  it('la bande : mes appareils sans la ligne de commande, et les services, par activité', () => {
+    const items = [
+      msg('1', 'dev_pc', [ME], 5),
+      msg('2', 'dev_codes', [ME], 7, { fromUser: 'usr_codes' }),
+      msg('3', 'dev_cli', [ME], 9),
+    ];
+    const list = band(myDevices_, items, ME, everyone, {});
+    expect(list.map((e) => e.name)).toEqual(['Codes Gmail', 'PC du bureau', 'Téléphone', 'Bilan']);
+    expect(list.map((e) => e.channel)).toEqual([
+      'user:usr_codes',
+      'dev_pc',
+      'dev_tel',
+      'user:usr_bilan',
+    ]);
+    expect(list.map((e) => e.kind)).toEqual(['service', 'desktop', 'phone', 'service']);
+    expect(list[0]?.color).toBe(avatarColor('usr_codes'));
+    expect(list[1]?.color).toBe(avatarColor('dev_pc'));
+  });
+
+  it('sans activité, mes appareils avant les services, puis par nom', () => {
+    const list = band(myDevices_, [], ME, everyone, {});
+    expect(list.map((e) => e.name)).toEqual(['PC du bureau', 'Téléphone', 'Bilan', 'Codes Gmail']);
+  });
+
+  it('chaque entrée de la bande compte ses non-lus depuis sa dernière ouverture', () => {
+    const items = [
+      msg('1', 'dev_pc', [ME], 2),
+      msg('2', 'dev_pc', [ME], 4),
+      msg('3', 'dev_pc', [ME], 5),
+      sent('4', ['dev_pc'], 6),
+      msg('5', 'dev_codes', [ME], 7, { fromUser: 'usr_codes' }),
+      msg('6', 'dev_codes', [ME], 8, { fromUser: 'usr_codes' }),
+    ];
+    const list = band(myDevices_, items, ME, everyone, { dev_pc: atE(3) });
+    expect(Object.fromEntries(list.map((e) => [e.name, e.unread]))).toEqual({
+      'Codes Gmail': 2,
+      'PC du bureau': 2,
+      Téléphone: 0,
+      Bilan: 0,
+    });
+  });
+
+  it('un ancien envoi à tous ne compte nulle part', () => {
+    const list = band(myDevices_, [msg('tous', 'dev_tel', [], 9)], ME, everyone, {});
+    expect(list.filter((e) => e.kind !== 'service').map((e) => e.lastAt)).toEqual([0, 0]);
+    expect(list.reduce((n, e) => n + e.unread, 0)).toBe(0);
+  });
+
+  it('une ligne par personne, la plus récente d’abord, sans moi ni les services', () => {
+    const items = [
+      msg('1', 'dev_bob_tel', [ME], 1, { fromUser: BOB }),
+      msg('2', ME, ['dev_dan'], 2, { outgoing: true, toUser: 'usr_dan' }),
+      msg('3', ME, ['dev_bob_pc'], 3, { outgoing: true, toUser: BOB, toDevice: 'dev_bob_pc' }),
+      msg('4', 'dev_codes', [ME], 4, { fromUser: 'usr_codes' }),
+    ];
+    const rows = personRows(everyone, items, ME, {});
+    expect(rows.map((r) => r.name)).toEqual(['Bob', 'Dan', 'Carol']);
+    expect(rows.map((r) => r.channel)).toEqual(['user:usr_bob', 'user:usr_dan', 'user:usr_carol']);
+    expect(rows.map((r) => r.last?.msgId)).toEqual(['3', '2', undefined]);
+    expect(rows[0]?.color).toBe(avatarColor(BOB));
+  });
+
+  it('une personne ne compte que ce qu’elle a envoyé depuis la dernière ouverture', () => {
+    const items = [
+      msg('1', 'dev_bob_tel', [ME], 1, { fromUser: BOB }),
+      msg('2', 'dev_bob_pc', [ME], 3, { fromUser: BOB }),
+      msg('3', 'dev_bob_tel', [ME], 4, { fromUser: BOB }),
+      msg('4', ME, ['dev_bob_tel'], 5, { outgoing: true, toUser: BOB }),
+      msg('5', 'dev_tel', ['dev_bob_tel', ME], 6, { toUser: BOB }),
+    ];
+    const bob = (opened: Record<string, string>) =>
+      personRows(everyone, items, ME, opened).find((r) => r.name === 'Bob')?.unread;
+    expect(bob({})).toBe(3);
+    expect(bob({ [BOB]: atE(2) })).toBe(2);
+    expect(bob({ [BOB]: atE(4) })).toBe(0);
+  });
+
+  it('un appareil est ouvert sous son id, une personne sous le sien', () => {
+    expect(openedKey('dev_pc')).toBe('dev_pc');
+    expect(openedKey(userChannel(BOB))).toBe(BOB);
+    expect(openedKey(userChannel(BOB, 'dev_bob_pc'))).toBe(BOB);
+  });
+
+  it('le compteur s’arrête à 99', () => {
+    expect(countLabel(1)).toBe('1');
+    expect(countLabel(99)).toBe('99');
+    expect(countLabel(100)).toBe('99+');
+    expect(countLabel(4_000)).toBe('99+');
+  });
+
+  const file = (name: string, mime: string, durationMs?: number) => ({
+    blobId: `blob_${name}`,
+    name,
+    mime,
+    size: 1_000,
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  });
+
+  it('le dernier message sur une ligne, les miens après « Vous : »', () => {
+    const received = msg('a', 'dev_bob_tel', [ME], 1, {
+      body: 'On se retrouve\nà 19 h ?',
+      fromUser: BOB,
+    });
+    expect(lastLine(received)).toEqual({ attachment: 'none', text: 'On se retrouve à 19 h ?' });
+    const mineOut = msg('b', ME, ['dev_bob_tel'], 1, {
+      outgoing: true,
+      body: 'Merci',
+      toUser: BOB,
+    });
+    expect(lastLine(mineOut).text).toBe('Vous : Merci');
+    const copy = msg('c', 'dev_tel', ['dev_bob_tel', ME], 1, { body: 'Merci', toUser: BOB });
+    expect(lastLine(copy).text).toBe('Vous : Merci');
+  });
+
+  it('une pièce jointe dit son type en quelques mots', () => {
+    const post = (files: ReturnType<typeof file>[], body = '') =>
+      msg('p', 'dev_bob_tel', [ME], 1, { kind: 'post', body, fromUser: BOB, files });
+    const photo = file('IMG_1.jpg', 'image/jpeg');
+    const video = file('VID_1.mp4', 'video/mp4', 42_000);
+    const pdf = file('Devis cuisine.pdf', 'application/pdf');
+    expect(lastLine(post([photo]))).toEqual({ attachment: 'photo', text: 'Photo' });
+    expect(lastLine(post([photo, photo, photo, photo, photo]))).toEqual({
+      attachment: 'photo',
+      text: '5 photos',
+    });
+    expect(lastLine(post([video]))).toEqual({ attachment: 'video', text: 'Vidéo · 0:42' });
+    expect(lastLine(post([file('v.mp4', 'video/mp4')]))).toEqual({
+      attachment: 'video',
+      text: 'Vidéo',
+    });
+    expect(lastLine(post([video, video]))).toEqual({ attachment: 'video', text: '2 vidéos' });
+    expect(lastLine(post([photo, video]))).toEqual({
+      attachment: 'photo',
+      text: '2 photos et vidéos',
+    });
+    expect(lastLine(post([pdf]))).toEqual({ attachment: 'document', text: 'Devis cuisine.pdf' });
+    expect(lastLine(post([photo, pdf]))).toEqual({ attachment: 'document', text: '2 fichiers' });
+    expect(lastLine(post([photo, photo], 'Les photos de dimanche'))).toEqual({
+      attachment: 'photo',
+      text: 'Les photos de dimanche',
+    });
+  });
+
+  it('un message d’un seul fichier se décrit de la même façon', () => {
+    const single = msg('f', 'dev_bob_tel', [ME], 1, {
+      kind: 'file',
+      body: 'Devis cuisine.pdf',
+      fromUser: BOB,
+      file: file('Devis cuisine.pdf', 'application/pdf'),
+    });
+    expect(lastLine(single)).toEqual({ attachment: 'document', text: 'Devis cuisine.pdf' });
+    const photo: Item = {
+      ...single,
+      body: 'IMG_1.jpg',
+      file: file('IMG_1.jpg', 'image/jpeg'),
+      outgoing: true,
+      fromUser: undefined,
+      toUser: BOB,
+    };
+    expect(lastLine(photo)).toEqual({ attachment: 'photo', text: 'Vous : Photo' });
+  });
+
+  it('durées', () => {
+    expect(duration(42_000)).toBe('0:42');
+    expect(duration(725_000)).toBe('12:05');
+    expect(duration(3_725_000)).toBe('1:02:05');
+  });
+
+  it('la date : l’heure le jour même, « Hier », le jour de la semaine, puis jour et mois', () => {
+    const now = Date.parse(atE(30));
+    const daysBefore = (n: number) => new Date(Date.UTC(2026, 9, 15 - n, 9, 0)).toISOString();
+    expect(listDate(atE(5), now, 'UTC')).toBe('10:05');
+    expect(listDate(daysBefore(1), now, 'UTC')).toBe('Hier');
+    expect(listDate(daysBefore(3), now, 'UTC')).toBe('lun.');
+    expect(listDate(daysBefore(6), now, 'UTC')).toBe('ven.');
+    expect(listDate(daysBefore(7), now, 'UTC')).toBe('08/10');
+    expect(listDate(new Date(Date.UTC(2025, 10, 3, 9, 0)).toISOString(), now, 'UTC')).toBe('03/11');
+  });
+
+  it('le total du badge : mes appareils et les personnes, sans les services', () => {
+    const items = [
+      msg('1', 'dev_pc', [ME], 2),
+      msg('2', 'dev_codes', [ME], 3, { fromUser: 'usr_codes' }),
+      msg('3', 'dev_bob_tel', [ME], 4, { fromUser: BOB }),
+      msg('4', 'dev_bob_tel', [ME], 5, { fromUser: BOB }),
+    ];
+    expect(totalUnread(myDevices_, items, ME, everyone, {})).toBe(3);
+    expect(totalUnread(myDevices_, items, ME, everyone, { [BOB]: atE(9) })).toBe(1);
+  });
+
+  it('un seul badge : la panne, puis le ✓ bref, puis le nombre', () => {
+    const calm = { refused: false, offlineFor: 0, flashing: false, unread: 0 };
+    expect(badge(calm)).toEqual({ text: '', tone: 'ok' });
+    expect(badge({ ...calm, unread: 10 })).toEqual({ text: '10', tone: 'ok' });
+    expect(badge({ ...calm, unread: 120 })).toEqual({ text: '99+', tone: 'ok' });
+    expect(badge({ ...calm, unread: 10, flashing: true })).toEqual({ text: '✓', tone: 'ok' });
+    expect(badge({ ...calm, unread: 10, offlineFor: 60_000 }).text).toBe('10');
+    expect(badge({ ...calm, flashing: true, offlineFor: 120_000 })).toEqual({
+      text: '!',
+      tone: 'problem',
+    });
+    expect(badge({ ...calm, refused: true })).toEqual({ text: '!', tone: 'problem' });
+  });
 
   it('une nature déclarée est gardée ; absente ou inconnue, l’appareil reste neutre', () => {
     expect(deviceKind('phone')).toBe('phone');
     expect(deviceKind('cli')).toBe('cli');
     expect(deviceKind('unknown')).toBe('unknown');
     expect(deviceKind()).toBe('unknown');
-  });
-
-  it('les appareils en ligne de commande ne sont pas des conversations (A4)', () => {
-    const list = conversations(
-      [member(ME, 'moi'), member('dev_tel', 'tel'), member('dev_cli', 'serveur')],
-      [],
-      ME,
-      [device('dev_cli', 'serveur', { kind: 'cli' })],
-    );
-    expect(list.map((c) => c.id)).toEqual(['dev_tel']);
-  });
-
-  it('plus de « Tous mes appareils » : un ancien envoi à tous n’entre dans aucune conversation (note 0078)', () => {
-    const toAll = item({ msgId: 'tous', from: 'dev_tel', to: [], createdAt: at(9) });
-    const list = conversations([member(ME, 'moi'), member('dev_tel', 'tel')], [toAll], ME);
-    expect(list.map((c) => c.id)).toEqual(['dev_tel']);
-    expect(list[0]?.last).toBeUndefined();
-  });
-
-  it('une personne : elle d’abord, puis ses appareils joignables par nom', () => {
-    const bob = person(BOB, 'Bob', [
-      device('dev_b2', 'bob-pc'),
-      device('dev_b1', 'bob-phone', { default: true, online: true }),
-      device('dev_b3', 'bob-vieux', { up_to_date: false }),
-      device('dev_b4', 'bob-cache', { reachable: false }),
-    ]);
-    const last = item({ msgId: 'x', from: 'dev_b2', fromUser: BOB, createdAt: at(5) });
-    const list = personConversations(bob, [last], ME);
-    expect(list.map((c) => c.id)).toEqual([
-      'user:usr_bob',
-      'user:usr_bob/dev_b2',
-      'user:usr_bob/dev_b1',
-      'user:usr_bob/dev_b3',
-    ]);
-    expect(list[0]).toMatchObject({ name: 'Bob', kind: 'person', online: true });
-    expect(list[0]?.last?.msgId).toBe('x');
-    expect(list[1]?.last?.msgId).toBe('x');
-    expect(list[2]?.last).toBeUndefined();
-    expect(list[2]?.note).toBe('par défaut');
-    expect(list[3]).toMatchObject({ outdated: true, note: 'pas à jour, ne recevra rien' });
-  });
-
-  it('un service n’a que sa conversation (on ne lui répond pas)', () => {
-    const svc = person('usr_svc', 'Notifier', [device('dev_n', 'notifier-1')], { role: 'service' });
-    expect(personConversations(svc, [], ME).map((c) => c.id)).toEqual(['user:usr_svc']);
-  });
-});
-
-describe('barre latérale', () => {
-  const people = [
-    person('usr_me', 'Alice', []),
-    person(BOB, 'Bob', []),
-    person(CAROL, 'Carol', []),
-    person('usr_dan', 'Dan', []),
-  ];
-
-  it('les autres personnes, de la plus récemment active à la moins, puis par nom', () => {
-    const items = [
-      item({ msgId: '1', fromUser: BOB, createdAt: at(1) }),
-      item({ msgId: '2', outgoing: true, toUser: 'usr_dan', createdAt: at(2) }),
-    ];
-    expect(railPeople(people, items, 'usr_me').map((p) => p.name)).toEqual(['Dan', 'Bob', 'Carol']);
-  });
-
-  it('non-lus : reçus de la personne depuis la dernière ouverture de sa conversation', () => {
-    const items = [
-      item({ msgId: '1', fromUser: BOB, createdAt: at(1) }),
-      item({ msgId: '2', fromUser: BOB, createdAt: at(3) }),
-      item({ msgId: '3', outgoing: true, toUser: BOB, createdAt: at(4) }),
-      item({ msgId: '4', fromUser: CAROL, createdAt: at(4) }),
-    ];
-    expect(unread(items, BOB, {})).toBe(2);
-    expect(unread(items, BOB, { [BOB]: at(2) })).toBe(1);
-    expect(unread(items, BOB, { [BOB]: at(9) })).toBe(0);
   });
 
   it('initiales', () => {
@@ -351,8 +515,9 @@ describe('notifications effacées à la lecture (A3)', () => {
 
   it('le « lu » envoyé porte la date du dernier élément reçu de la conversation (C3)', () => {
     const reply = item({ outgoing: true, toUser: BOB, from: ME, createdAt: at(9) });
-    expect(lastSeen([...items, reply], userChannel(BOB), ME)).toBe(Date.parse(at(5)));
-    expect(lastSeen(items, userChannel('usr_dan'), ME)).toBe(0);
+    expect(readUntil([...items, reply], userChannel(BOB), ME)).toBe(Date.parse(at(5)));
+    expect(readUntil(items, userChannel('usr_dan'), ME)).toBe(0);
+    expect(readUntil(items, 'dev_tel', ME)).toBe(Date.parse(at(2)));
   });
 });
 
@@ -475,8 +640,8 @@ describe('envoi groupé : aperçu (H3)', () => {
 
   it('l’aperçu d’un envoi groupé est son texte, sinon son résumé', () => {
     const post = item({ kind: 'post', body: '', files: [f('a.jpg', 'image/jpeg')] });
-    expect(preview(post)).toBe('Photo');
-    expect(preview({ ...post, body: 'Dimanche' })).toBe('Dimanche');
+    expect(lastLine(post).text).toBe('Photo');
+    expect(lastLine({ ...post, body: 'Dimanche' }).text).toBe('Dimanche');
     expect(filesOf(post).map((x) => x.name)).toEqual(['a.jpg']);
     expect(filesOf(item({ file: f('b.txt', 'text/plain') })).map((x) => x.name)).toEqual(['b.txt']);
   });
