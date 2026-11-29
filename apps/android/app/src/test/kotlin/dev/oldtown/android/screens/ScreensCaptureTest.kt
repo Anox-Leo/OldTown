@@ -57,12 +57,17 @@ class ScreensCaptureTest(private val theme: String) {
 
     @Test
     fun home() = capture("accueil") {
-        HomeScreen(Sample.hub, null, onPerson = {}, open = {})
+        HomeScreen(Sample.hub, open = {})
     }
 
     @Test
-    fun homeOfAPerson() = capture("accueil-bob") {
-        HomeScreen(Sample.hub, Sample.BOB, onPerson = {}, open = {})
+    fun homeAllRead() = capture("accueil-tout-lu") {
+        HomeScreen(Sample.allRead, open = {})
+    }
+
+    @Test
+    fun homeWithATransfer() = capture("accueil-envoi") {
+        HomeScreen(Sample.sending, open = {})
     }
 
     @Test

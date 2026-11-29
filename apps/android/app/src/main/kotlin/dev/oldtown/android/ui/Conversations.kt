@@ -3,7 +3,6 @@ package dev.oldtown.android.ui
 import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.FileItem
 import dev.oldtown.core.Member
-import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
 import dev.oldtown.core.Received
 import java.text.Collator
@@ -129,103 +128,13 @@ fun initials(name: String): String {
 private fun String.firstCodePoints(n: Int): String =
     substring(0, offsetByCodePoints(0, minOf(n, codePointCount(0, length))))
 
-data class Conversation(
-    val id: String,
-    val name: String,
-    val kind: DeviceKind,
-    val color: Long,
-    val last: Received?,
-    val note: String? = null,
-    val outdated: Boolean = false,
-    val online: Boolean? = null,
-)
-
 private val collator: Collator = Collator.getInstance(Locale.FRENCH)
 private val byName: Comparator<String> = Comparator { a, b -> collator.compare(a, b) }
 
 private fun latest(items: Iterable<Received>): Received? = items.maxByOrNull { it.createdAtMs }
 
-private fun lastByChannel(items: List<Received>, me: String?): Map<String, Received> {
-    val last = HashMap<String, Received>()
-    for (item in items) {
-        val c = channelOf(item, me)
-        val prev = last[c]
-        if (prev == null || item.createdAtMs > prev.createdAtMs) last[c] = item
-    }
-    return last
-}
-
-fun conversations(
-    members: List<Member>,
-    items: List<Received>,
-    me: String?,
-    profiles: List<PersonDevice> = emptyList(),
-): List<Conversation> {
-    val profile = profiles.associateBy { it.deviceId }
-    val last = lastByChannel(items, me)
-    return members
-        .filter { it.deviceId != me }
-        .map { Conversation(it.deviceId, it.name, deviceKind(profile[it.deviceId]?.kind), avatarColor(it.deviceId), last[it.deviceId]) }
-        .filter { it.kind != DeviceKind.CLI }
-        .sortedWith(compareByDescending<Conversation> { it.last?.createdAtMs ?: 0L }.thenBy(byName) { it.name })
-}
-
-fun personConversations(person: PersonItem, items: List<Received>, me: String?): List<Conversation> {
-    val channel = userChannel(person.userId)
-    val mine = items.filter { inChannel(it, channel, me) }
-    val head = Conversation(
-        id = channel,
-        name = person.name,
-        kind = DeviceKind.PERSON,
-        color = avatarColor(person.userId),
-        last = latest(mine),
-        note = if (person.isService) "service" else "ses appareils par défaut",
-        online = person.devices.any { it.online },
-    )
-    if (person.isService) return listOf(head)
-    val devices = person.devices
-        .filter { it.reachable }
-        .map { d ->
-            val id = userChannel(person.userId, d.deviceId)
-            val notes = listOfNotNull(
-                "par défaut".takeIf { d.default },
-                "pas à jour, ne recevra rien".takeIf { !d.upToDate },
-            )
-            Conversation(
-                id = id,
-                name = d.name,
-                kind = deviceKind(d.kind),
-                color = avatarColor(d.deviceId),
-                last = latest(mine.filter { inChannel(it, id, me) }),
-                note = notes.joinToString(" · ").ifEmpty { null },
-                outdated = !d.upToDate,
-                online = d.online,
-            )
-        }
-        .sortedWith(compareBy<Conversation, String>(byName) { it.name })
-    return listOf(head) + devices
-}
-
 fun mePerson(people: List<PersonItem>, myDevice: String?): PersonItem? =
     people.firstOrNull { p -> p.devices.any { it.deviceId == myDevice } }
-
-private fun personOf(item: Received): String? = item.toUser ?: item.fromUser
-
-fun railPeople(people: List<PersonItem>, items: List<Received>, meUser: String?): List<PersonItem> {
-    val last = HashMap<String, Long>()
-    for (i in items) {
-        val p = personOf(i) ?: continue
-        if (i.createdAtMs > (last[p] ?: 0L)) last[p] = i.createdAtMs
-    }
-    return people
-        .filter { it.userId != meUser }
-        .sortedWith(compareByDescending<PersonItem> { last[it.userId] ?: 0L }.thenBy(byName) { it.name })
-}
-
-fun unread(items: List<Received>, user: String, opened: Map<String, Long>): Int {
-    val since = opened[user] ?: 0L
-    return items.count { !it.outgoing && it.fromUser == user && it.createdAtMs > since }
-}
 
 data class ShareTarget(
     val channel: String,
@@ -380,11 +289,6 @@ fun listDate(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = Zo
 }
 
 private val SPACES = Regex("""\s+""")
-
-fun preview(item: Received): String {
-    val body = item.body.replace(SPACES, " ").trim().take(200)
-    return if (item.outgoing) "Vous : $body" else body
-}
 
 private val HOUR = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
 private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
