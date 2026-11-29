@@ -99,7 +99,13 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
 private val SWIPE_BACK = 96.dp
 
 @Composable
-fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpened: suspend (channel: String) -> Unit) {
+fun ConversationScreen(
+    hub: HubState,
+    channel: String,
+    onBack: () -> Unit,
+    onOpened: suspend (channel: String) -> Unit,
+    initialAttachments: List<PendingFile> = emptyList(),
+) {
     val me = hub.device?.deviceId
     val header = headerOf(hub, channel)
     val visible = remember(hub.history, me, channel) {
@@ -187,7 +193,7 @@ fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpe
                 textAlign = TextAlign.Center,
             )
         } else {
-            Composer(hub, channel)
+            Composer(hub, channel, initialAttachments)
         }
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }) }
@@ -315,6 +321,9 @@ private fun UploadBubble(t: Transfer) {
                 Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            t.text?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
             }
             if (t.error != null) {
                 Text(t.error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)

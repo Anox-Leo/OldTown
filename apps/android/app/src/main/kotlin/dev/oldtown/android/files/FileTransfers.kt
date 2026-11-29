@@ -12,13 +12,18 @@ import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.ui.ChannelTarget
+import dev.oldtown.android.ui.PendingFile
+import dev.oldtown.android.ui.PostProgress
+import dev.oldtown.android.ui.postLabel
 import dev.oldtown.android.ui.parseChannel
 import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
+import dev.oldtown.core.PostAttachment
 import dev.oldtown.core.Received
 import dev.oldtown.core.TransferListener
 import java.io.IOException
+import java.util.UUID
 
 object FileTransfers {
     private const val TAG = "OldTown"
@@ -81,6 +86,51 @@ object FileTransfers {
             failed(context, Transfer(id, name, upload = true, 0, 0, channel = channel), e.message)
         } catch (e: SecurityException) {
             failed(context, Transfer(id, name, upload = true, 0, 0, channel = channel), "fichier plus accessible : le partager de nouveau")
+        }
+    }
+
+    private class PostListener(
+        private val context: Context,
+        private val transfer: Transfer,
+        sizes: List<Long>,
+    ) : TransferListener {
+        private val progress = PostProgress(sizes)
+
+        override fun onProgress(done: ULong, total: ULong) {
+            val t = transfer.copy(done = progress.update(done.toLong(), total.toLong()), total = progress.total)
+            RelayHub.setTransfer(t)
+            Notifications.transferProgress(context, t)
+        }
+    }
+
+    suspend fun sendPost(context: Context, client: OtClient, text: String?, uris: List<Uri>, channel: String) {
+        val id = "post:" + UUID.randomUUID()
+        var start = Transfer(id, "", upload = true, done = 0, total = 0, channel = channel, text = text)
+        val opened = mutableListOf<UriSource>()
+        try {
+            val files = uris.map { describe(context, it) }
+            val pending = files.map { PendingFile(it.uri.toString(), it.name, it.mime, it.size) }
+            start = start.copy(name = postLabel(pending), total = files.sumOf { it.size.coerceAtLeast(0) })
+            RelayHub.setTransfer(start)
+            for (f in files) opened += UriSource.open(context, f)
+            val attachments = files.map { PostAttachment(it.uri.toString(), it.name, it.mime, null, null) }
+            val listener = PostListener(context, start, opened.map { it.size().toLong() })
+            val body = text?.takeIf { it.isNotBlank() }
+            when (val t = parseChannel(channel)) {
+                is ChannelTarget.Mine -> client.sendPost(body, opened, attachments, recipientsOf(t.device), null, listener)
+                is ChannelTarget.Person -> client.sendPost(body, opened, attachments, emptyList(), t.user, listener)
+            }
+            RelayHub.removeTransfer(id)
+            Notifications.transferEnd(context, id)
+            for (uri in uris) release(context, uri)
+        } catch (e: OtException) {
+            failed(context, start, e.message)
+        } catch (e: IOException) {
+            failed(context, start, e.message)
+        } catch (e: SecurityException) {
+            failed(context, start, "fichier plus accessible : le partager de nouveau")
+        } finally {
+            for (source in opened) source.close()
         }
     }
 

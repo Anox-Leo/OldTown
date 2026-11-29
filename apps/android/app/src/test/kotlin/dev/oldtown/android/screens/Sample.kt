@@ -3,6 +3,7 @@ package dev.oldtown.android.screens
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.ui.PendingFile
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.DeviceState
@@ -206,4 +207,11 @@ object Sample {
     )
 
     val bobChannel = userChannel(BOB)
+
+    val attachments = listOf(
+        PendingFile("content://media/external/images/1", "IMG_2041.jpg", "image/jpeg", 2_400_000),
+        PendingFile("content://media/external/images/2", "IMG_2042.jpg", "image/jpeg", 2_100_000),
+        PendingFile("content://media/external/video/3", "VID_2043.mp4", "video/mp4", 18_000_000, durationMs = 42_000),
+        PendingFile("content://documents/4", "Devis cuisine.pdf", "application/pdf", 184_000),
+    )
 }

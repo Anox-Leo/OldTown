@@ -2,6 +2,18 @@ package dev.oldtown.android.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.net.toUri
+import dev.oldtown.android.files.describe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,22 +62,26 @@ private val FIELD_MIN = 56.dp
 private val SEND = 44.dp
 
 @Composable
-fun Composer(hub: HubState, channel: String) {
+fun Composer(hub: HubState, channel: String, initialAttachments: List<PendingFile> = emptyList()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var text by rememberSaveable(channel) { mutableStateOf("") }
+    var attached by rememberSaveable(channel, stateSaver = PendingSaver) { mutableStateOf(initialAttachments) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val ready = hub.group != null
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         FileTransfers.keepAccess(context, uris)
-        RelayHub.sendFiles(context, uris, channel)
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                uris.map { describe(context, it) }.map { PendingFile(it.uri.toString(), it.name, it.mime, it.size) }
+            }
+            attached = addPending(attached, added)
+        }
     }
-    val send: () -> Unit = {
-        val body = text
-        text = ""
+    val sendText: (String) -> Unit = { body ->
         notice = if (hub.connection is Connection.Connected) null else "Hors ligne : envoi au retour de la connexion."
         scope.launch {
             val failure = try {
@@ -83,10 +99,21 @@ fun Composer(hub: HubState, channel: String) {
             }
         }
     }
+    val send: () -> Unit = {
+        val body = text
+        val files = attached
+        text = ""
+        attached = emptyList()
+        if (files.isEmpty()) {
+            sendText(body)
+        } else {
+            RelayHub.sendPost(context, body, files.map { it.uri.toUri() }, channel)
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(start = OtTokens.Space.md, end = OtTokens.Space.md, top = OtTokens.Space.xs, bottom = OtTokens.Space.sm),
-        verticalArrangement = Arrangement.spacedBy(OtTokens.Space.sm),
+        verticalArrangement = Arrangement.spacedBy(OtTokens.Space.md),
     ) {
         val line = error ?: notice
         if (line != null) {
@@ -97,13 +124,16 @@ fun Composer(hub: HubState, channel: String) {
                 modifier = Modifier.padding(start = OtTokens.Space.sm),
             )
         }
+        if (attached.isNotEmpty()) {
+            PendingStrip(attached, onRemove = { attached = removePending(attached, it.uri) })
+        }
         ComposerField(
             text = text,
             onText = {
                 text = it
                 error = null
             },
-            canSend = ready && text.isNotBlank(),
+            canSend = ready && (text.isNotBlank() || attached.isNotEmpty()),
             clipEnabled = ready,
             clipOn = false,
             onClip = {
@@ -113,6 +143,83 @@ fun Composer(hub: HubState, channel: String) {
             onSend = send,
         )
     }
+}
+
+private val PendingSaver = Saver<List<PendingFile>, ArrayList<String>>(
+    save = { ArrayList(pendingToStrings(it)) },
+    restore = { pendingFromStrings(it) },
+)
+
+private val TILE = 76.dp
+private val CROSS = 26.dp
+private val CROSS_OUT = 8.dp
+
+@Composable
+fun PendingStrip(files: List<PendingFile>, onRemove: (PendingFile) -> Unit) {
+    LazyRow(
+        Modifier.fillMaxWidth().testTag("pending"),
+        horizontalArrangement = Arrangement.spacedBy(OtTokens.Space.md),
+        contentPadding = PaddingValues(start = OtTokens.Space.xs, top = CROSS_OUT, end = CROSS_OUT),
+    ) {
+        items(files, key = { it.uri }) { PendingTile(it, onRemove) }
+    }
+}
+
+@Composable
+private fun PendingTile(file: PendingFile, onRemove: (PendingFile) -> Unit) {
+    val c = Ot.colors
+    Box(Modifier.size(TILE + CROSS_OUT, TILE + CROSS_OUT)) {
+        val shape = RoundedCornerShape(OtTokens.Radius.card)
+        Box(
+            Modifier.align(Alignment.BottomStart).size(TILE).clip(shape).background(c.groupedCard),
+            contentAlignment = Alignment.Center,
+        ) {
+            val thumb = rememberThumbnail(file)
+            if (thumb != null) {
+                Image(thumb, contentDescription = file.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else if (file.isVisual) {
+                Icon(if (file.isVideo) OtIcons.Video else OtIcons.Image, file.name, tint = c.muted, modifier = Modifier.size(28.dp))
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(OtTokens.Space.xs)) {
+                    Icon(OtIcons.FileText, file.name, tint = c.primaryText, modifier = Modifier.size(28.dp))
+                    Text(
+                        formatLabel(file.name, file.mime),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.muted,
+                    )
+                }
+            }
+            file.durationMs?.let { DurationPill(it, Modifier.align(Alignment.BottomStart).padding(5.dp)) }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(CROSS)
+                .clip(CircleShape)
+                .background(c.screen)
+                .padding(2.dp)
+                .clip(CircleShape)
+                .background(c.foreground)
+                .clickable(role = Role.Button) { onRemove(file) }
+                .testTag("remove"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(OtIcons.X, contentDescription = "Retirer", tint = c.screen, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+@Composable
+fun DurationPill(ms: Long, modifier: Modifier = Modifier) {
+    Text(
+        duration(ms),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = Ot.colors.onAvatar,
+        modifier = modifier
+            .clip(RoundedCornerShape(OtTokens.Radius.pill))
+            .background(Ot.colors.backdrop)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
 }
 
 @Composable
