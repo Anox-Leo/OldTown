@@ -1,6 +1,6 @@
 package dev.oldtown.android.ui
 
-import android.Manifest
+import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -90,8 +90,7 @@ class MainActivity : ComponentActivity() {
 
 sealed interface Screen {
     data object Settings : Screen
-    data object Sponsor : Screen
-    data object ShowCode : Screen
+    data object AddDevice : Screen
     data class Conversation(val channel: String) : Screen
     data object MyDevices : Screen
     data object Admin : Screen
@@ -134,10 +133,12 @@ private fun App() {
         }
     }
 
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (!SystemState.batteryExempt(context)) SystemState.requestBatteryExemption(context)
+    }
     LaunchedEffect(hub.device != null) {
-        if (hub.device != null && !SystemState.notificationsAllowed(context)) {
-            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (hub.device != null && SystemState.firstLaunch(context)) {
+            permissions.launch(permissionsToAsk(Build.VERSION.SDK_INT).toTypedArray())
         }
     }
 
@@ -156,8 +157,7 @@ private fun App() {
                 "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
                 "home" -> HomeScreen(hub, open = { stack.add(it) })
                 Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
-                Screen.Sponsor -> SponsorScreen(onBack = pop)
-                Screen.ShowCode -> ShowCodeScreen(onBack = pop)
+                Screen.AddDevice -> AddDeviceScreen(hub.isAdmin, onBack = pop)
                 is Screen.Conversation -> ConversationScreen(hub, screen.channel, onBack = pop, onOpened = { channel ->
                     Notifications.clearRead(context, channel)
                     val now = RelayHub.state.value
