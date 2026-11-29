@@ -110,7 +110,7 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
         ) {
             Logo(26.dp)
             Spacer(Modifier.weight(1f))
-            GhostIcon(OtIcons.Devices, "Mes appareils", { open(Screen.Group) })
+            GhostIcon(OtIcons.Devices, "Mes appareils", { open(Screen.MyDevices) })
             GhostIcon(OtIcons.Settings, "Réglages", { open(Screen.Settings) })
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,0 +1,51 @@
+package dev.oldtown.android.ui
+
+import dev.oldtown.core.PersonDevice
+import java.text.Collator
+import java.util.Locale
+
+data class MyDeviceRow(
+    val device: PersonDevice,
+    val kind: DeviceKind,
+    val self: Boolean,
+    val status: String,
+)
+
+private val names: Collator = Collator.getInstance(Locale.FRENCH)
+
+fun selfLabel(kind: DeviceKind): String = if (kind == DeviceKind.TABLET) "cette tablette" else "ce téléphone"
+
+fun myDevices(devices: List<PersonDevice>, self: String?): List<MyDeviceRow> = devices
+    .filter { deviceKind(it.kind) != DeviceKind.CLI }
+    .map { d ->
+        val kind = deviceKind(d.kind)
+        val mine = d.deviceId == self
+        val where = when {
+            mine -> selfLabel(kind)
+            d.online -> "en ligne"
+            else -> "hors ligne"
+        }
+        val state = if (d.upToDate || mine) where else "pas à jour"
+        val status = if (d.default) "Principal · $state" else state
+        MyDeviceRow(d, kind, mine, status.replaceFirstChar { it.titlecase(Locale.FRENCH) })
+    }
+    .sortedWith(
+        compareByDescending<MyDeviceRow> { it.device.default }
+            .thenByDescending { it.self }
+            .thenBy(names) { it.device.name },
+    )
+
+fun commandLineDevices(devices: List<PersonDevice>): List<PersonDevice> =
+    devices.filter { deviceKind(it.kind) == DeviceKind.CLI }.sortedWith(compareBy(names) { it.name })
+
+fun pronoun(kind: DeviceKind): String = if (kind == DeviceKind.TABLET) "Elle" else "Il"
+
+private const val MAX_NAME = 64
+
+fun validDeviceName(name: String, current: String): Boolean {
+    val n = name.trim()
+    return n.isNotEmpty() && n.codePointCount(0, n.length) <= MAX_NAME && n != current && n.none { it.isISOControl() }
+}
+
+fun nameTaken(name: String, devices: List<PersonDevice>, device: String): Boolean =
+    devices.any { it.deviceId != device && it.name == name.trim() }

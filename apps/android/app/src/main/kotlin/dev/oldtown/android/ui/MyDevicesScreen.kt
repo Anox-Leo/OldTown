@@ -1,5 +1,7 @@
 package dev.oldtown.android.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,17 +11,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,57 +33,88 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.Avatar
-import dev.oldtown.android.ui.components.Banner
-import dev.oldtown.android.ui.components.BannerKind
-import dev.oldtown.android.ui.components.OtCard
-import dev.oldtown.android.ui.components.OtSwitch
+import dev.oldtown.android.ui.components.GhostIcon
+import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.SectionLabel
 import dev.oldtown.android.ui.components.TopBar
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtShapes
+import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonDevice
+import dev.oldtown.core.RelayDevice
+import dev.oldtown.core.forgetDevice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private val KINDS = listOf(
-    "phone" to "Téléphone",
-    "laptop" to "Portable",
-    "desktop" to "Ordinateur fixe",
-    "browser" to "Navigateur",
-    "cli" to "Ligne de commande",
-)
+private sealed interface Pending {
+    data class Main(val row: MyDeviceRow) : Pending
+    data class Rename(val device: PersonDevice) : Pending
+    data class Remove(val device: PersonDevice, val kind: DeviceKind) : Pending
+    data object Forget : Pending
+}
 
-private fun kindLabel(kind: String?): String = KINDS.firstOrNull { it.first == kind }?.second ?: "Non précisée"
+private const val FAILED = "Ça n'a pas marché. Réessayez."
 
 @Composable
-fun MyDevicesScreen(hub: HubState, onBack: () -> Unit) {
+fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit, onForgotten: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var removing by remember { mutableStateOf<PersonDevice?>(null) }
-    var showCli by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Pending?>(null) }
+    var strangers by remember { mutableStateOf<List<RelayDevice>>(emptyList()) }
     val me = hub.device?.deviceId
-    val devices = hub.me?.devices.orEmpty()
-    val (cli, usual) = devices.partition { deviceKind(it.kind) == DeviceKind.CLI }
+    val devices = hub.me?.devices ?: hub.group?.members.orEmpty().map {
+        PersonDevice(it.deviceId, it.name, null, reachable = true, default = false, upToDate = true, online = false)
+    }
+    val rows = myDevices(devices, me)
+    val selfKind = rows.firstOrNull { it.self }?.kind ?: DeviceKind.PHONE
+
+    LaunchedEffect(hub.isAdmin, hub.group?.rosterVersion) {
+        if (!hub.isAdmin) return@LaunchedEffect
+        strangers = try {
+            RelayHub.client(context).devices().filterNot { it.member }
+        } catch (_: OtException) {
+            emptyList()
+        } catch (_: TimeoutCancellationException) {
+            emptyList()
+        }
+    }
 
     fun act(block: suspend () -> Unit) {
         busy = true
         error = null
         scope.launch {
-            error = attempt(block)
+            error = try {
+                block()
+                RelayHub.refreshPeople(context)
+                null
+            } catch (e: OtException) {
+                if (hub.isAdmin) e.message ?: FAILED else FAILED
+            } catch (_: TimeoutCancellationException) {
+                FAILED
+            }
             busy = false
         }
     }
-
-    fun update(d: PersonDevice, kind: String? = null, reachable: Boolean? = null, default: Boolean? = null) =
-        act { RelayHub.client(context).updateDevice(d.deviceId, kind, reachable, default) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Mes appareils", onBack)
@@ -85,144 +122,298 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (hub.me == null) {
-                Banner("Pas d'annuaire : ce téléphone ne partage OldTown avec personne d'autre.", BannerKind.Info)
-                return@Column
-            }
-            Text(
-                "Une autre personne qui vous écrit vise vos appareils par défaut ; elle peut choisir un de vos appareils joignables.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.muted,
-            )
-            error?.let { Banner(it, BannerKind.Danger) }
-            for (d in usual) {
-                DeviceCard(d, self = d.deviceId == me, busy = busy, onKind = { k ->
-                    if (k == "cli") update(d, kind = k, reachable = false, default = false) else update(d, kind = k)
-                }, onDefault = { update(d, default = it) }, onReachable = { update(d, reachable = it) }, onRemove = { removing = d })
-            }
-            if (cli.isNotEmpty()) {
-                Text(
-                    (if (showCli) "▾ " else "▸ ") + "Ligne de commande (${cli.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Ot.colors.foreground,
-                    modifier = Modifier.fillMaxWidth().clickable { showCli = !showCli }.padding(vertical = 8.dp).testTag("cli-devices"),
-                )
-                if (showCli) {
-                    Text(
-                        "Membres du groupe, jamais joignables ni par défaut.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ot.colors.muted,
+            Column(Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard).testTag("my-devices")) {
+                for (row in rows) {
+                    DeviceRow(
+                        row,
+                        busy = busy,
+                        canChoose = hub.me != null,
+                        onMain = { pending = Pending.Main(row) },
+                        onRename = { pending = Pending.Rename(row.device) },
+                        onRemove = { pending = Pending.Remove(row.device, row.kind) },
                     )
-                    for (d in cli) {
-                        DeviceCard(d, self = d.deviceId == me, busy = busy, onKind = { k -> update(d, kind = k) },
-                            onDefault = null, onReachable = null, onRemove = { removing = d })
+                }
+            }
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            WideButton("Ajouter un appareil", OtIcons.Plus, onClick = { open(Screen.Sponsor) })
+
+            if (hub.isAdmin) {
+                val cli = commandLineDevices(devices)
+                if (cli.isNotEmpty()) {
+                    SectionLabel("Ligne de commande")
+                    Column(Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard)) {
+                        for (d in cli) {
+                            PlainRow(d.name, if (d.online) "En ligne" else "Hors ligne", DeviceKind.CLI, d.deviceId) {
+                                GhostIcon(OtIcons.Trash, "Retirer ${d.name}", { pending = Pending.Remove(d, DeviceKind.CLI) }, tint = Ot.colors.muted)
+                            }
+                        }
+                    }
+                }
+                if (strangers.isNotEmpty()) {
+                    SectionLabel("Inconnus du groupe")
+                    Column(Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard)) {
+                        for (d in strangers) {
+                            PlainRow(d.name, "Sur le relais, hors du groupe", DeviceKind.UNKNOWN, d.deviceId) {}
+                        }
                     }
                 }
             }
+
+            Spacer(Modifier.height(12.dp))
+            WideButton("Oublier cet appareil", OtIcons.Logout, danger = true, onClick = { pending = Pending.Forget })
             Spacer(Modifier.height(24.dp))
         }
     }
 
-    removing?.let { d ->
-        AlertDialog(
-            onDismissRequest = { if (!busy) removing = null },
-            containerColor = Ot.colors.card,
-            shape = OtShapes.card,
-            title = { Text("Retirer « ${d.name} » ?") },
-            text = {
-                Text(
-                    "Nouvelle clé de groupe sans lui, puis révocation par le relais : il ne lira plus rien.",
-                    color = Ot.colors.muted,
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = {
-                    removing = null
-                    act { RelayHub.client(context).removeDevice(d.deviceId) }
-                }) { Text("Retirer", color = Ot.colors.dangerForeground) }
-            },
-            dismissButton = {
-                TextButton(enabled = !busy, onClick = { removing = null }) { Text("Annuler", color = Ot.colors.foreground) }
-            },
-        )
-    }
-}
-
-@Composable
-private fun DeviceCard(
-    d: PersonDevice,
-    self: Boolean,
-    busy: Boolean,
-    onKind: (String) -> Unit,
-    onDefault: ((Boolean) -> Unit)?,
-    onReachable: ((Boolean) -> Unit)?,
-    onRemove: () -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    OtCard(Modifier.testTag("my-device")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(deviceKind(d.kind), avatarColor(d.deviceId), size = 36.dp, online = d.online)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    d.name,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Ot.colors.foreground,
-                )
-                Text(
-                    when {
-                        self -> "ce téléphone"
-                        d.online -> "en ligne"
-                        else -> "hors ligne"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (d.online && !self) Ot.colors.success else Ot.colors.muted,
-                )
-            }
-            if (!self) {
-                TextButton(onClick = onRemove, enabled = !busy) { Text("Retirer…", color = Ot.colors.dangerForeground) }
-            }
+    when (val p = pending) {
+        null -> Unit
+        is Pending.Main -> Confirm(
+            title = "Faire de « ${p.row.device.name} » votre appareil principal ?",
+            text = "Vous serez notifié des messages reçus sur cet appareil.",
+            confirm = "Confirmer",
+            danger = false,
+            onDismiss = { pending = null },
+        ) {
+            pending = null
+            act { RelayHub.client(context).updateDevice(p.row.device.deviceId, null, null, true) }
         }
-        Spacer(Modifier.height(10.dp))
-        Box {
-            Text(
-                "Catégorie : ${kindLabel(d.kind)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.primaryText,
-                modifier = Modifier.clickable(enabled = !busy) { menu = true }.padding(vertical = 6.dp),
-            )
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((value, label) in KINDS) {
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            menu = false
-                            if (value != d.kind) onKind(value)
-                        },
-                    )
+        is Pending.Remove -> Confirm(
+            title = "Retirer « ${p.device.name} » ?",
+            text = "${pronoun(p.kind)} ne recevra plus vos messages.",
+            confirm = "Retirer",
+            danger = true,
+            onDismiss = { pending = null },
+        ) {
+            pending = null
+            act { RelayHub.client(context).removeDevice(p.device.deviceId) }
+        }
+        is Pending.Rename -> RenameDialog(p.device, devices, onDismiss = { pending = null }) { name, taken ->
+            scope.launch {
+                try {
+                    RelayHub.client(context).renameDevice(p.device.deviceId, name)
+                    RelayHub.refreshPeople(context)
+                    pending = null
+                } catch (_: OtException.Pairing) {
+                    taken()
+                } catch (e: OtException) {
+                    pending = null
+                    error = if (hub.isAdmin) e.message ?: FAILED else FAILED
+                } catch (_: TimeoutCancellationException) {
+                    pending = null
+                    error = FAILED
                 }
             }
         }
-        if (onDefault != null) {
-            Toggle("Par défaut", d.default, busy, onDefault)
-        }
-        if (onReachable != null) {
-            Toggle("Joignable", d.reachable, busy, onReachable)
-        }
-        if (!d.upToDate) {
-            Text(
-                "Pas à jour : il ne recevra rien des autres personnes.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.warningForeground,
-            )
+        Pending.Forget -> Confirm(
+            title = "Oublier ${selfLabel(selfKind)} ?",
+            text = "${pronoun(selfKind)} ne recevra plus vos messages et ses conversations seront effacées. " +
+                "Pour ${if (selfKind == DeviceKind.TABLET) "la" else "le"} réutiliser, il faudra l'ajouter de nouveau.",
+            confirm = "Oublier",
+            danger = true,
+            onDismiss = { pending = null },
+        ) {
+            pending = null
+            scope.launch {
+                RelayHub.stop(context)
+                withContext(Dispatchers.IO) { forgetDevice(RelayHub.store(context)) }
+                RelayHub.reload(context)
+                onForgotten()
+            }
         }
     }
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Ot.colors.foreground, modifier = Modifier.weight(1f))
-        OtSwitch(checked, onChange, enabled = !busy)
+private fun DeviceRow(
+    row: MyDeviceRow,
+    busy: Boolean,
+    canChoose: Boolean,
+    onMain: () -> Unit,
+    onRename: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = Ot.colors
+    val d = row.device
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(enabled = canChoose && !busy && !d.default, role = Role.RadioButton, onClick = onMain)
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
+            .testTag("my-device"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canChoose) {
+            Radio(d.default)
+            Spacer(Modifier.width(12.dp))
+        }
+        Avatar(row.kind, avatarColor(d.deviceId), size = 36.dp, online = d.online && !row.self)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                d.name,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = c.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                row.status,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (d.default) FontWeight.Medium else FontWeight.Normal),
+                color = when {
+                    d.default -> c.primaryText
+                    !d.upToDate && !row.self -> c.warningForeground
+                    else -> c.muted
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        GhostIcon(OtIcons.Pencil, "Renommer ${d.name}", onRename, tint = c.muted, enabled = !busy)
+        if (row.self) {
+            Spacer(Modifier.width(40.dp))
+        } else {
+            GhostIcon(OtIcons.Trash, "Retirer ${d.name}", onRemove, tint = c.muted, enabled = !busy)
+        }
     }
+}
+
+@Composable
+private fun Radio(on: Boolean) {
+    val c = Ot.colors
+    Box(
+        Modifier.size(22.dp).border(2.dp, if (on) c.primary else c.inputBorder, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(c.primary))
+    }
+}
+
+@Composable
+private fun PlainRow(name: String, status: String, kind: DeviceKind, id: String, actions: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(kind, avatarColor(id), size = 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = Ot.colors.foreground)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = Ot.colors.muted)
+        }
+        actions()
+    }
+}
+
+@Composable
+internal fun WideButton(text: String, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) {
+    val c = Ot.colors
+    val (bg, fg) = if (danger) c.danger to c.dangerForeground else c.groupedCard to c.foreground
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(OtShapes.control)
+            .background(bg)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = fg)
+    }
+}
+
+@Composable
+internal fun Confirm(
+    title: String,
+    text: String?,
+    confirm: String,
+    danger: Boolean,
+    onDismiss: () -> Unit,
+    enabled: Boolean = true,
+    body: (@Composable () -> Unit)? = null,
+    onConfirm: () -> Unit,
+) {
+    val c = Ot.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        shape = OtShapes.sheet.copy(bottomStart = OtShapes.sheet.topStart, bottomEnd = OtShapes.sheet.topEnd),
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = c.foreground) },
+        text = when {
+            body != null -> body
+            text != null -> ({ Text(text, style = MaterialTheme.typography.bodyMedium, color = c.muted) })
+            else -> null
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = enabled) {
+                Text(
+                    confirm,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = (if (danger) c.dangerForeground else c.primaryText).copy(alpha = if (enabled) 1f else 0.4f),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
+            }
+        },
+    )
+}
+
+@Composable
+private fun RenameDialog(
+    device: PersonDevice,
+    devices: List<PersonDevice>,
+    onDismiss: () -> Unit,
+    onRename: (name: String, taken: () -> Unit) -> Unit,
+) {
+    val c = Ot.colors
+    var field by remember { mutableStateOf(TextFieldValue(device.name, TextRange(0, device.name.length))) }
+    var takenByRelay by remember { mutableStateOf<String?>(null) }
+    val name = field.text
+    val taken = nameTaken(name, devices, device.deviceId) || takenByRelay == name.trim()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Confirm(
+        title = "Renommer l'appareil",
+        text = null,
+        confirm = "Renommer",
+        danger = false,
+        onDismiss = onDismiss,
+        enabled = validDeviceName(name, device.name) && !taken,
+        body = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.foreground),
+                    cursorBrush = SolidColor(c.primary),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("rename-field"),
+                    decorationBox = { inner ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(OtShapes.control)
+                                .background(c.screen)
+                                .border(2.dp, c.primary, OtShapes.control)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { inner() }
+                    },
+                )
+                if (taken) {
+                    Text("Un autre de vos appareils porte déjà ce nom.", style = MaterialTheme.typography.bodySmall, color = c.dangerForeground)
+                }
+            }
+        },
+    ) { onRename(name.trim()) { takenByRelay = name.trim() } }
 }

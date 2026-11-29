@@ -73,7 +73,15 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `user:<id>` (les anciens `user:<id>/<appareil>` s'y rangent) ; un service n'a
   que sa conversation, sans zone d'envoi. Notifications des autres
   personnes sur leur canal (« Autres personnes »), titre « Bob · bob-phone ».
-  Réglages : `PeopleSettings`, `MyDevicesScreen` ; administration dans
+  « Mes appareils » (`ui/MyDevicesScreen`, ouvert depuis l'en-tête de
+  l'accueil) : mes appareils hors CLI (règle `myDevices` de
+  `ui/MyDevices.kt`, mêmes cas que l'extension), un seul principal au
+  bouton radio, renommer (`renameDevice`), retirer (`removeDevice` :
+  nouvelle clé et révocation), ajouter, « Oublier cet appareil » ; pour
+  l'admin, « Ligne de commande » et « Inconnus du groupe ». Confirmations
+  en une phrase, pronom selon la catégorie (`pronoun`). Plus de
+  « Joignable » ni de choix de catégorie dans les écrans (notes 0079,
+  0084). Réglages : `PeopleSettings` ; administration dans
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
   appareil de service). Le lien `oldtown://invite` ouvre « J'ai reçu une
   invitation » sans rien envoyer avant un appui.
