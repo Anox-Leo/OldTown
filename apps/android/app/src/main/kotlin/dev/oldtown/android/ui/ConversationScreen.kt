@@ -187,7 +187,7 @@ fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpe
                 textAlign = TextAlign.Center,
             )
         } else {
-            Composer(hub, channel, header.name)
+            Composer(hub, channel)
         }
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }) }
@@ -329,84 +329,6 @@ private fun UploadBubble(t: Transfer) {
                     modifier = Modifier.fillMaxWidth().height(3.dp),
                     color = c.primary,
                     trackColor = c.border,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Composer(hub: HubState, channel: String, name: String) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var text by rememberSaveable(channel) { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    val ready = hub.group != null
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        FileTransfers.keepAccess(context, uris)
-        RelayHub.sendFiles(context, uris, channel)
-    }
-
-    Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)) {
-        val line = error ?: notice
-        if (line != null) {
-            Text(
-                line,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error != null) Ot.colors.dangerForeground else Ot.colors.muted,
-                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
-            )
-        }
-        Row(verticalAlignment = Alignment.Bottom) {
-            GhostIcon(OtIcons.Paperclip, "Envoyer un fichier", { pickFiles.launch(arrayOf("*/*")) }, tint = Ot.colors.muted, enabled = ready)
-            OtTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    error = null
-                },
-                placeholder = "Message à $name",
-                singleLine = false,
-                maxLines = 5,
-                modifier = Modifier.weight(1f).testTag("message-field"),
-            )
-            Spacer(Modifier.width(8.dp))
-            val canSend = text.isNotBlank() && ready
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (canSend) Ot.colors.primary else Ot.colors.groupedCard)
-                    .clickable(enabled = canSend) {
-                        val body = text
-                        text = ""
-                        notice = if (hub.connection is Connection.Connected) null else "Hors ligne : envoi au retour de la connexion."
-                        scope.launch {
-                            val failure = try {
-                                RelayHub.send(context, body, channel)
-                                null
-                            } catch (e: OtException) {
-                                e.message ?: "envoi impossible"
-                            } catch (_: TimeoutCancellationException) {
-                                "le service ne répond pas"
-                            }
-                            notice = null
-                            if (failure != null) {
-                                error = failure
-                                if (text.isEmpty()) text = body
-                            }
-                        }
-                    }
-                    .testTag("send"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    OtIcons.Send,
-                    contentDescription = "Envoyer",
-                    tint = if (canSend) Ot.colors.onPrimary else Ot.colors.muted,
-                    modifier = Modifier.size(18.dp),
                 )
             }
         }

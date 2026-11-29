@@ -61,7 +61,10 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   heure dans la bulle, un libellé par jour, `dayBreaks`) et envoie dans ce
   canal ; l'en-tête d'une personne n'a que son avatar et son nom, jamais
   d'appareil. Une notification ouvre la conversation de son canal
-  (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`). Règles pures dans `ui/Conversations.kt`
+  (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`).
+  Zone d'envoi (`ui/Composer`, note 0080) : un grand champ arrondi, le
+  trombone dedans à gauche (retour haptique), le bouton d'envoi seulement
+  quand il y a quelque chose à envoyer. Règles pures dans `ui/Conversations.kt`
   (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
   `shareTargets`, et pour l'accueil `band`, `personRows`, `unread` par
   canal avec `openedKey`, `countLabel`, `lastLine`, `listDate`), testées
