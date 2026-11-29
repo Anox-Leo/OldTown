@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +60,7 @@ import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.OtTextField
 import dev.oldtown.android.ui.theme.Ot
+import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.OtException
 import dev.oldtown.core.Received
@@ -71,9 +72,7 @@ private data class Header(
     val kind: DeviceKind,
     val color: Long,
     val initials: String = "",
-    val online: Boolean? = null,
     val readOnly: Boolean = false,
-    val outdated: Boolean = false,
 )
 
 private fun headerOf(hub: HubState, channel: String): Header = when (val t = parseChannel(channel)) {
@@ -88,50 +87,25 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
     }
     is ChannelTarget.Person -> {
         val person = hub.people.firstOrNull { it.userId == t.user }
-        val device = person?.devices?.firstOrNull { it.deviceId == t.device }
         val name = person?.name ?: "Personne inconnue"
-        when {
-            device != null -> Header(
-                "${device.name} · $name",
-                deviceKind(device.kind),
-                avatarColor(device.deviceId),
-                online = device.online,
-                outdated = !device.upToDate,
-            )
-            else -> Header(
-                name,
-                DeviceKind.PERSON,
-                avatarColor(t.user),
-                initials = initials(name),
-                online = person?.devices?.any { it.online } ?: false,
-                readOnly = person?.isService == true,
-            )
+        if (person?.isService == true) {
+            Header(name, DeviceKind.SERVICE, avatarColor(t.user), readOnly = true)
+        } else {
+            Header(name, DeviceKind.PERSON, avatarColor(t.user), initials = initials(name))
         }
     }
-}
-
-private fun senderName(hub: HubState, item: Received): String {
-    if (item.fromUser == null) return item.fromName
-    return hub.people.firstOrNull { it.userId == item.fromUser }?.devices?.firstOrNull { it.deviceId == item.fromId }?.name
-        ?: item.fromName
 }
 
 private val SWIPE_BACK = 96.dp
 
 @Composable
 fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpened: suspend (channel: String) -> Unit) {
-    val context = LocalContext.current
-    val presence = rememberPresence(hub.connection)
     val me = hub.device?.deviceId
-    val others = hub.group?.members?.filterNot { it.isSelf }.orEmpty()
     val header = headerOf(hub, channel)
-    val target = parseChannel(channel)
-    val device = (target as? ChannelTarget.Mine)?.device
-    val person = (target as? ChannelTarget.Person)?.takeIf { it.device == null }
     val visible = remember(hub.history, me, channel) {
         hub.history.filter { inChannel(it, channel, me) }.sortedByDescending { it.createdAtMs }
     }
-    val uploads = hub.transfers.filter { it.upload && it.channel == channel }
+    val uploads = hub.transfers.filter { it.upload && conversationOf(it.channel) == conversationOf(channel) }
     var selected by remember { mutableStateOf<Received?>(null) }
     val list = rememberLazyListState()
     LaunchedEffect(visible.firstOrNull()?.msgId, uploads.size) { list.scrollToItem(0) }
@@ -155,48 +129,41 @@ fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpe
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OtTokens.Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GhostIcon(OtIcons.Back, "Retour", onBack)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(OtTokens.Space.xs))
             Avatar(header.kind, header.color, size = 36.dp, initials = header.initials)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    header.name,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Ot.colors.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val status = header.online?.let { it to if (it) "en ligne" else "hors ligne" }
-                    ?: subtitle(presence, device, others.map { it.deviceId })
-                status?.let { (online, text) ->
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (online) Ot.colors.success else Ot.colors.muted,
-                    )
-                }
-            }
+            Spacer(Modifier.width(OtTokens.Space.sm))
+            Text(
+                header.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Ot.colors.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).testTag("conversation-title"),
+            )
         }
 
+        val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().testTag("messages"),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+            contentPadding = PaddingValues(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.sm),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
         ) {
             items(uploads, key = { "up:" + it.id }) { UploadBubble(it) }
-            items(visible, key = { it.msgId }) { item ->
-                MessageBubble(
-                    item,
-                    sender = if (person != null) senderName(hub, item) else null,
-                    progress = hub.transfers.firstOrNull { !it.upload && it.id == item.msgId && it.error == null },
-                    onOpen = { selected = item },
-                )
+            visible.forEachIndexed { i, item ->
+                item(key = item.msgId) {
+                    MessageBubble(
+                        item,
+                        progress = hub.transfers.firstOrNull { !it.upload && it.id == item.msgId && it.error == null },
+                        onOpen = { selected = item },
+                    )
+                }
+                days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
             }
             if (visible.isEmpty() && uploads.isEmpty()) {
                 item {
@@ -205,132 +172,129 @@ fun ConversationScreen(hub: HubState, channel: String, onBack: () -> Unit, onOpe
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
         }
 
-        when {
-            header.readOnly -> Text(
+        if (header.readOnly) {
+            Text(
                 "Un service écrit sans lire les réponses.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ot.colors.muted,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
-            else -> {
-                if (header.outdated) {
-                    Text(
-                        "Cet appareil n'est pas à jour : il ne recevra rien.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ot.colors.warningForeground,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                    )
-                }
-                Composer(hub, channel, header.name)
-            }
+        } else {
+            Composer(hub, channel, header.name)
         }
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }) }
 }
 
-private fun subtitle(presence: Map<String, Boolean>?, member: String?, others: List<String>): Pair<Boolean, String>? {
-    if (presence == null) return null
-    if (member != null) {
-        val online = presence[member] == true
-        return online to if (online) "en ligne" else "hors ligne"
-    }
-    val n = others.count { presence[it] == true }
-    return (n > 0) to if (n > 0) "$n en ligne" else "aucun appareil en ligne"
+@Composable
+private fun DayLabel(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = Ot.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = OtTokens.Space.sm),
+    )
 }
 
 private val BUBBLE = 16.dp
 private val TAIL = 4.dp
 
+private fun bubbleShape(out: Boolean) =
+    if (out) RoundedCornerShape(BUBBLE, BUBBLE, TAIL, BUBBLE) else RoundedCornerShape(BUBBLE, BUBBLE, BUBBLE, TAIL)
+
 @Composable
-private fun MessageBubble(item: Received, sender: String?, progress: Transfer?, onOpen: () -> Unit) {
+private fun BubbleRow(out: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth(0.78f), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BubbleTime(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = Ot.colors.muted,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun MessageBubble(item: Received, progress: Transfer?, onOpen: () -> Unit) {
     val out = item.outgoing
     val c = Ot.colors
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
+    val shape = bubbleShape(out)
+    val clickable = !(out && (item.file != null || item.files.isNotEmpty()))
+    BubbleRow(out) {
         Column(
-            Modifier.fillMaxWidth(0.86f),
-            horizontalAlignment = if (out) Alignment.End else Alignment.Start,
+            Modifier
+                .clip(shape)
+                .background(if (out) c.bubbleOut else c.groupedCard)
+                .then(if (clickable) Modifier.clickable(onClick = onOpen) else Modifier)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                .testTag("bubble"),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (sender != null && !out) {
-                Text(
-                    sender,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.muted,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                )
-            }
-            val shape = if (out) {
-                RoundedCornerShape(BUBBLE, BUBBLE, TAIL, BUBBLE)
-            } else {
-                RoundedCornerShape(BUBBLE, BUBBLE, BUBBLE, TAIL)
-            }
-            val clickable = !(out && item.file != null)
-            Column(
-                Modifier
-                    .clip(shape)
-                    .background(if (out) c.bubbleOut else c.groupedCard)
-                    .border(1.dp, if (out) c.bubbleOut else c.border, shape)
-                    .then(if (clickable) Modifier.clickable(onClick = onOpen) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                val fg = c.foreground
-                val file = item.file
-                if (file != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(OtIcons.Paperclip, null, tint = fg, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            file.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val state = when {
-                        out -> ""
-                        file.savedUri != null -> " · enregistré"
-                        isExpired(item.createdAtMs, System.currentTimeMillis()) -> " · expiré"
-                        else -> ""
-                    }
+            val fg = c.foreground
+            val files = item.files.ifEmpty { listOfNotNull(item.file) }
+            for (file in files) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(OtIcons.Paperclip, null, tint = fg, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        humanSize(file.size.toLong()) + state,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = fg.copy(alpha = 0.75f),
-                    )
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { if (progress.total > 0) progress.done.toFloat() / progress.total else 0f },
-                            modifier = Modifier.fillMaxWidth().height(3.dp),
-                            color = c.primary,
-                            trackColor = c.border,
-                        )
-                    }
-                } else {
-                    val link = item.kind == ContentKind.LINK
-                    Text(
-                        item.body,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            textDecoration = if (link) TextDecoration.Underline else null,
-                        ),
-                        color = if (link) c.primaryText else fg,
-                        maxLines = 12,
+                        file.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = fg,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val state = when {
+                    out -> ""
+                    file.savedUri != null -> " · enregistré"
+                    isExpired(item.createdAtMs, System.currentTimeMillis()) -> " · expiré"
+                    else -> ""
+                }
+                Text(
+                    humanSize(file.size.toLong()) + state,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fg.copy(alpha = 0.75f),
+                )
             }
-            Text(
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { if (progress.total > 0) progress.done.toFloat() / progress.total else 0f },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = c.primary,
+                    trackColor = c.border,
+                )
+            }
+            val text = if (item.file != null) "" else item.body
+            if (text.isNotEmpty()) {
+                val link = item.kind == ContentKind.LINK
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        textDecoration = if (link) TextDecoration.Underline else null,
+                    ),
+                    color = if (link) c.primaryText else fg,
+                    maxLines = 12,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BubbleTime(
                 shortTime(item.createdAtMs) + if (item.pending) " · envoi…" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.muted,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                Modifier.align(Alignment.End),
             )
         }
     }
@@ -339,40 +303,33 @@ private fun MessageBubble(item: Received, sender: String?, progress: Transfer?, 
 @Composable
 private fun UploadBubble(t: Transfer) {
     val c = Ot.colors
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    BubbleRow(out = true) {
         Column(
             Modifier
-                .fillMaxWidth(0.86f)
-                .padding(start = 0.dp),
-            horizontalAlignment = Alignment.End,
+                .clip(bubbleShape(true))
+                .background(c.bubbleOut)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(BUBBLE, BUBBLE, TAIL, BUBBLE))
-                    .background(c.bubbleOut)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (t.error != null) {
-                    Text(t.error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
-                } else {
-                    Text(
-                        if (t.total > 0) "${t.done * 100 / t.total} %" else "…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.foreground.copy(alpha = 0.75f),
-                    )
-                    LinearProgressIndicator(
-                        progress = { if (t.total > 0) t.done.toFloat() / t.total else 0f },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
-                        color = c.primary,
-                        trackColor = c.border,
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (t.error != null) {
+                Text(t.error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
+            } else {
+                Text(
+                    if (t.total > 0) "${t.done * 100 / t.total} %" else "…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.foreground.copy(alpha = 0.75f),
+                )
+                LinearProgressIndicator(
+                    progress = { if (t.total > 0) t.done.toFloat() / t.total else 0f },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = c.primary,
+                    trackColor = c.border,
+                )
             }
         }
     }

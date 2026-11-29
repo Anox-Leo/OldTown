@@ -5,6 +5,9 @@ import dev.oldtown.android.ui.LastLine
 import dev.oldtown.android.ui.personRows
 import dev.oldtown.android.ui.openedKey
 import dev.oldtown.android.ui.listDate
+import dev.oldtown.android.ui.dayLabel
+import dev.oldtown.android.ui.dayBreaks
+import dev.oldtown.android.ui.conversationOf
 import dev.oldtown.android.ui.lastLine
 import dev.oldtown.android.ui.duration
 import dev.oldtown.android.ui.countLabel
@@ -113,10 +116,10 @@ class ConversationsTest {
     }
 
     @Test
-    fun sentToAPersonOrToOneOfHerDevices() {
+    fun sentToAPersonOrToOneOfHerDevicesGoesToHerConversation() {
         val toBob = item("1", ME, listOf("dev_bob", "dev_tel"), 1, outgoing = true, toUser = BOB)
         assertEquals("user:usr_bob", channelOf(toBob, ME))
-        assertEquals("user:usr_bob/dev_bob", channelOf(toBob.copy(toDevice = "dev_bob"), ME))
+        assertEquals("user:usr_bob", channelOf(toBob.copy(toDevice = "dev_bob"), ME))
     }
 
     @Test
@@ -137,7 +140,14 @@ class ConversationsTest {
         assertEquals(ChannelTarget.Mine(""), parseChannel(""))
         assertEquals(ChannelTarget.Mine("dev_tel"), parseChannel("dev_tel"))
         assertEquals(ChannelTarget.Person(BOB), parseChannel(userChannel(BOB)))
-        assertEquals(ChannelTarget.Person(BOB, "dev_bob"), parseChannel(userChannel(BOB, "dev_bob")))
+        assertEquals(ChannelTarget.Person(BOB), parseChannel("user:usr_bob/dev_bob"))
+    }
+
+    @Test
+    fun anOldDeviceChannelOpensThePersonConversation() {
+        assertEquals("user:usr_bob", conversationOf("user:usr_bob/dev_bob_pc"))
+        assertEquals("user:usr_bob", conversationOf(userChannel(BOB)))
+        assertEquals("dev_tel", conversationOf("dev_tel"))
     }
 
     private val fromPhone = item("1", "dev_bob_tel", emptyList(), 1, fromUser = BOB)
@@ -152,9 +162,8 @@ class ConversationsTest {
     }
 
     @Test
-    fun oneOfHerDevicesIsTheSameThreadFiltered() {
-        val c = userChannel(BOB, "dev_bob_pc")
-        assertEquals(listOf("2", "4"), listOf(fromPhone, fromPc, toAll, toPc).filter { inChannel(it, c, ME) }.map { it.msgId })
+    fun anOldDeviceChannelShowsTheWholePersonThread() {
+        assertEquals(4, listOf(fromPhone, fromPc, toAll, toPc).count { inChannel(it, "user:usr_bob/dev_bob_pc", ME) })
     }
 
     @Test
@@ -371,7 +380,7 @@ class ConversationsTest {
     fun aDeviceIsOpenedUnderItsIdAPersonUnderHers() {
         assertEquals("dev_pc", openedKey("dev_pc"))
         assertEquals(BOB, openedKey(userChannel(BOB)))
-        assertEquals(BOB, openedKey(userChannel(BOB, "dev_bob_pc")))
+        assertEquals(BOB, openedKey("user:usr_bob/dev_bob_pc"))
     }
 
     @Test
@@ -437,6 +446,20 @@ class ConversationsTest {
         assertEquals("ven.", listDate(daysBefore(6), now, utc))
         assertEquals("08/10", listDate(daysBefore(7), now, utc))
         assertEquals("03/11", listDate(ZonedDateTime.of(2025, 11, 3, 9, 0, 0, 0, utc).toInstant().toEpochMilli(), now, utc))
+    }
+
+    @Test
+    fun theThreadShowsOneLabelAboveEachDay() {
+        val utc = ZoneId.of("UTC")
+        val now = at(30)
+        fun day(y: Int, m: Int, d: Int) = ZonedDateTime.of(y, m, d, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
+        assertEquals("Aujourd'hui", dayLabel(at(5), now, utc))
+        assertEquals("Hier", dayLabel(day(2026, 10, 14), now, utc))
+        assertEquals("Lundi 12 octobre", dayLabel(day(2026, 10, 12), now, utc))
+        assertEquals("Lundi 3 novembre 2025", dayLabel(day(2025, 11, 3), now, utc))
+        val newestFirst = listOf(at(20), at(10), day(2026, 10, 14), day(2026, 10, 12) + 60_000, day(2026, 10, 12))
+        assertEquals(mapOf(1 to "Aujourd'hui", 2 to "Hier", 4 to "Lundi 12 octobre"), dayBreaks(newestFirst, now, utc))
+        assertEquals(emptyMap<Int, String>(), dayBreaks(emptyList(), now, utc))
     }
 
     private companion object {

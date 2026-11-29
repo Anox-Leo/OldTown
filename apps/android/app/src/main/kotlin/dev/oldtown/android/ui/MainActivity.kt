@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFrom(intent: Intent) {
-        intent.getStringExtra(EXTRA_CHANNEL)?.let { openChannel.value = it }
+        intent.getStringExtra(EXTRA_CHANNEL)?.let { openChannel.value = conversationOf(it) }
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && data?.scheme == "oldtown" && data.host == "invite") {
             openInvite.value = intent.dataString
