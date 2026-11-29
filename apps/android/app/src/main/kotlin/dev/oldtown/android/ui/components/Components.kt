@@ -251,6 +251,7 @@ fun OtSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
 
 fun DeviceKind.icon(): ImageVector = when (this) {
     DeviceKind.PHONE -> OtIcons.Phone
+    DeviceKind.TABLET -> OtIcons.Tablet
     DeviceKind.LAPTOP -> OtIcons.Laptop
     DeviceKind.DESKTOP -> OtIcons.Desktop
     DeviceKind.BROWSER -> OtIcons.Globe

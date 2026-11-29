@@ -1,6 +1,8 @@
 package dev.oldtown.android.notify
 
 import dev.oldtown.core.ContentKind
+import dev.oldtown.core.PersonItem
+import dev.oldtown.core.Received
 
 enum class MessageAction { COPY, OPEN, SHARE }
 
@@ -27,3 +29,16 @@ fun preview(body: String, max: Int = 140): String {
 }
 
 fun senderTitle(person: String, device: String): String = if (device.isBlank() || device == person) person else "$person · $device"
+
+fun isPrimary(me: PersonItem?, device: String?): Boolean {
+    val mine = me?.devices.orEmpty()
+    val self = mine.firstOrNull { it.deviceId == device } ?: return true
+    return self.default || mine.none { it.default }
+}
+
+fun alertsOnArrival(item: Received, primary: Boolean): Boolean = when {
+    item.outgoing -> false
+    item.fromUser != null -> primary
+    item.toUser != null -> false
+    else -> true
+}

@@ -163,7 +163,10 @@ private fun App() {
                 Screen.ShowCode -> ShowCodeScreen(onBack = pop)
                 is Screen.Conversation -> ConversationScreen(hub, screen.channel, onBack = pop, onOpened = { channel ->
                     Notifications.clearRead(context, channel)
-                    (parseChannel(channel) as? ChannelTarget.Person)?.let { RelayHub.markOpened(context, it.user) }
+                    val now = RelayHub.state.value
+                    val until = readUntil(now.history, channel, now.device?.deviceId)
+                    val target = parseChannel(channel) as? ChannelTarget.Person
+                    if (target != null && until != null) RelayHub.markRead(context, target.user, until)
                 })
                 Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop)
                 Screen.Admin -> AdminScreen(hub, onBack = pop, open = { stack.add(it) })

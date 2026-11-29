@@ -13,9 +13,12 @@ import dev.oldtown.android.files.FileTransfers
 import dev.oldtown.android.files.shouldAutoDownload
 import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
+import dev.oldtown.android.notify.alertsOnArrival
+import dev.oldtown.android.notify.isPrimary
 import dev.oldtown.android.notify.processInForeground
 import dev.oldtown.android.notify.shouldNotify
 import dev.oldtown.android.share.Shortcuts
+import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.Event
 import dev.oldtown.core.OtClient
@@ -38,6 +41,7 @@ class RelayService : LifecycleService() {
     private var client: OtClient? = null
     private var loop: Job? = null
     private var network: NetworkWatcher? = null
+    private var peopleLoaded = false
 
     override fun onCreate() {
         super.onCreate()
@@ -99,19 +103,36 @@ class RelayService : LifecycleService() {
         }
     }
 
-    private fun onFile(item: Received) {
-        val file = item.file ?: return
-        if (shouldAutoDownload(file.size, FileTransfers.isUnmetered(this))) {
+    private fun alerts(item: Received): Boolean {
+        val s = RelayHub.state.value
+        return alertsOnArrival(item, isPrimary(s.me, s.device?.deviceId))
+    }
+
+    private fun onMessage(item: Received) {
+        RelayHub.prepend(item)
+        val alerted = alerts(item)
+        val file = item.file
+        if (file != null && shouldAutoDownload(file.size, FileTransfers.isUnmetered(this), alerted)) {
             lifecycleScope.launch(Dispatchers.IO) { download(item.msgId, userAsked = false) }
-        } else if (shouldNotify(Foreground.mainVisible, processInForeground())) {
+        } else if (alerted && shouldNotify(Foreground.mainVisible, processInForeground())) {
             Notifications.showMessage(this, item)
+        }
+    }
+
+    private suspend fun loadPeopleOnce(client: OtClient) {
+        if (peopleLoaded || RelayHub.state.value.people.isNotEmpty()) return
+        peopleLoaded = true
+        try {
+            RelayHub.setPeople(client.people())
+        } catch (e: OtException) {
+            Log.w(TAG, "annuaire illisible : ${e.message}")
         }
     }
 
     private suspend fun run() {
         val store = RelayHub.store(this)
         val started = try {
-            if (deviceState(store) == null) null else OtClient.start(store, emptyList())
+            if (deviceState(store) == null) null else OtClient.start(store, FEATURES)
         } catch (e: OtException) {
             Log.w(TAG, "client non démarré : ${e.message}")
             RelayHub.notify(Notice.Problem(e.message ?: "client non démarré"))
@@ -144,12 +165,8 @@ class RelayService : LifecycleService() {
                 }
                 is Event.AuthFailed -> RelayHub.setConnection(Connection.AuthFailed(event.message))
                 is Event.Message -> {
-                    RelayHub.prepend(event.received)
-                    if (event.received.file != null) {
-                        onFile(event.received)
-                    } else if (shouldNotify(Foreground.mainVisible, processInForeground())) {
-                        Notifications.showMessage(this, event.received)
-                    }
+                    loadPeopleOnce(started)
+                    onMessage(event.received)
                 }
                 is Event.Sent -> RelayHub.upsert(event.item)
                 is Event.Unsent -> RelayHub.remove(event.msgId)
@@ -190,7 +207,10 @@ class RelayService : LifecycleService() {
                     refreshPeople(started)
                 }
                 is Event.InviteFailed -> RelayHub.notify(Notice.Problem(event.reason))
-                is Event.Read -> Unit
+                is Event.Read -> {
+                    RelayHub.applyRead(event.userId, event.untilMs)
+                    Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
+                }
             }
             render()
         }
@@ -235,6 +255,7 @@ class RelayService : LifecycleService() {
     private fun stopClient() {
         loop?.cancel()
         loop = null
+        peopleLoaded = false
         val c = client ?: return
         client = null
         RelayHub.detach()
@@ -261,6 +282,7 @@ class RelayService : LifecycleService() {
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"
+        private val FEATURES = listOf("read-v1")
         private const val SHUTDOWN_TIMEOUT_MS = 3_000L
     }
 }

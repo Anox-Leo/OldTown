@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.oldtown.android.files.FileTransfers
 import dev.oldtown.android.files.humanSize
+import dev.oldtown.android.files.isExpired
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
@@ -296,6 +297,7 @@ private fun MessageBubble(item: Received, sender: String?, progress: Transfer?, 
                     val state = when {
                         out -> ""
                         file.savedUri != null -> " · enregistré"
+                        isExpired(item.createdAtMs, System.currentTimeMillis()) -> " · expiré"
                         else -> ""
                     }
                     Text(

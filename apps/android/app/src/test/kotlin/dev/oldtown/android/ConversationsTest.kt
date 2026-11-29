@@ -13,6 +13,7 @@ import dev.oldtown.android.ui.parseChannel
 import dev.oldtown.android.ui.personConversations
 import dev.oldtown.android.ui.preview
 import dev.oldtown.android.ui.railPeople
+import dev.oldtown.android.ui.readUntil
 import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.shortTime
@@ -159,6 +160,7 @@ class ConversationsTest {
     @Test
     fun aDeclaredKindIsKeptOtherwiseNeutral() {
         assertEquals(DeviceKind.PHONE, deviceKind("phone"))
+        assertEquals(DeviceKind.TABLET, deviceKind("tablet"))
         assertEquals(DeviceKind.CLI, deviceKind("cli"))
         assertEquals(DeviceKind.UNKNOWN, deviceKind("unknown"))
         assertEquals(DeviceKind.UNKNOWN, deviceKind(null))
@@ -347,6 +349,23 @@ class ConversationsTest {
     fun aClosedNotificationOrOneWithoutItemIsLeftAlone() {
         assertEquals(listOf("t2"), notificationsToClear(listOf("t2", "joined:usr_dan"), readItems, "dev_tel", ME))
         assertEquals(emptyList<String>(), notificationsToClear(emptyList(), readItems, "dev_tel", ME))
+    }
+
+    @Test
+    fun aReadFromAnotherDeviceClearsUpToItsInstantOnly() {
+        assertEquals(listOf("b1"), notificationsToClear(shown, readItems, userChannel(BOB), ME, until = at(4)))
+        assertEquals(emptyList<String>(), notificationsToClear(shown, readItems, userChannel(BOB), ME, until = at(3)))
+    }
+
+    @Test
+    fun readUpToTheLastReceivedItemOfTheConversation() {
+        val items = readItems +
+            item("b3", ME, listOf("dev_bob_tel"), 8, outgoing = true, toUser = BOB) +
+            item("b4", "dev_tel", listOf("dev_bob_tel", ME), 9, toUser = BOB)
+        assertEquals(at(5), readUntil(items, userChannel(BOB), ME))
+        assertEquals(at(6), readUntil(items, userChannel(CAROL), ME))
+        assertNull(readUntil(items, userChannel("usr_dan"), ME))
+        assertNull(readUntil(items, "dev_tel", ME))
     }
 
     private companion object {
