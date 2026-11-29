@@ -63,6 +63,7 @@ import dev.oldtown.core.DeviceState
 import dev.oldtown.core.OtException
 import dev.oldtown.core.clearHistory
 import dev.oldtown.core.coreVersion
+import dev.oldtown.core.forgetDevice
 import dev.oldtown.core.setServerUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -70,13 +71,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {}) {
+fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {}, onForgotten: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val device = hub.device ?: return
     var notifications by remember { mutableStateOf(true) }
     var battery by remember { mutableStateOf(true) }
     var clearing by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(Unit) {
         notifications = SystemState.notificationsAllowed(context)
@@ -99,6 +101,13 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
                         SettingsCard {
                             SettingRow("Nom", device.name)
                             SettingRow("Identifiant", device.deviceId, mono = true)
+                            SettingRow(
+                                "Oublier cet appareil",
+                                "Efface ses clés, son groupe et son historique",
+                                icon = OtIcons.Logout,
+                                onClick = { forgetting = true },
+                                modifier = Modifier.testTag("forget"),
+                            )
                         }
                     }
                     SettingsSection.DIRECTORY -> DirectorySettings(hub)
@@ -197,6 +206,24 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (forgetting) {
+        Confirm(
+            title = "Oublier cet appareil ?",
+            text = "Ses clés, son groupe et son historique sont effacés ; il reste listé sur vos autres appareils jusqu'à son retrait.",
+            confirm = "Oublier",
+            danger = true,
+            onDismiss = { forgetting = false },
+        ) {
+            forgetting = false
+            scope.launch {
+                RelayHub.stop(context)
+                withContext(Dispatchers.IO) { forgetDevice(RelayHub.store(context)) }
+                RelayHub.reload(context)
+                onForgotten()
+            }
         }
     }
 

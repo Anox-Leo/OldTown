@@ -86,7 +86,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `settingsSections`) : pour tous, téléphone (notifications, batterie),
   services, apparence (« Système », « Nuit », « Parchemin »,
   `AppearanceStore`, préférence locale), historique ; l'admin a en plus
-  connexion (URL du relais), cet appareil, annuaire (`DirectorySettings`),
+  connexion (URL du relais), cet appareil (avec « Oublier cet
+  appareil », effacement sur place), annuaire (`DirectorySettings`),
   administration et version. Administration dans
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
   appareil de service). Le lien `oldtown://invite` ouvre « J'ai reçu une

@@ -155,7 +155,7 @@ private fun App() {
                 null -> Box(Modifier.fillMaxSize())
                 "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
                 "home" -> HomeScreen(hub, open = { stack.add(it) })
-                Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) })
+                Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                 Screen.Sponsor -> SponsorScreen(onBack = pop)
                 Screen.ShowCode -> ShowCodeScreen(onBack = pop)
                 is Screen.Conversation -> ConversationScreen(hub, screen.channel, onBack = pop, onOpened = { channel ->
