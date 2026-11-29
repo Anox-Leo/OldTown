@@ -1,0 +1,1344 @@
+{
+  "cases": [
+    {
+      "ref": "V1",
+      "kind": "interrupted",
+      "context": {
+        "place": "send_file",
+        "admin": false,
+        "name": "photo.jpg"
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Envoi interrompu",
+        "actions": [
+          "retry",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "ref": "V1",
+      "kind": "interrupted",
+      "context": {
+        "place": "download",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Réception interrompue",
+        "actions": [
+          "retry",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "ref": "V1",
+      "kind": "interrupted",
+      "context": {
+        "place": "send_file",
+        "admin": true
+      },
+      "detail": "transfert : relais injoignable",
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Envoi interrompu",
+        "actions": [
+          "retry",
+          "cancel"
+        ],
+        "detail": "transfert : relais injoignable"
+      }
+    },
+    {
+      "ref": "V4",
+      "kind": "not_linked",
+      "context": {
+        "place": "send",
+        "admin": false,
+        "name": "Bob"
+      },
+      "detail": "refusé par le serveur (NotAllowed) : destinataire hors réseau : dev_x",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Bob ne peut pas recevoir vos messages.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "V4",
+      "kind": "not_linked",
+      "context": {
+        "place": "send",
+        "admin": true,
+        "name": "Bob"
+      },
+      "detail": "refusé par le serveur (NotAllowed) : destinataire hors réseau : dev_x",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Bob ne peut pas recevoir vos messages.",
+        "actions": [],
+        "detail": "refusé par le serveur (NotAllowed) : destinataire hors réseau : dev_x"
+      }
+    },
+    {
+      "ref": "V5",
+      "kind": "internal",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "detail": "chiffrement : x",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Message non envoyé.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "V6",
+      "kind": "unavailable",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "on_object",
+        "text": "En attente",
+        "actions": []
+      }
+    },
+    {
+      "ref": "V7",
+      "kind": "offline",
+      "context": {
+        "place": "connection",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "V7",
+      "kind": "offline",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "longOutage": true
+      },
+      "expect": {
+        "class": "passing",
+        "display": "banner",
+        "text": "Pas de connexion. Vos messages partiront dès son retour.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-H4",
+      "kind": "device_revoked",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "device": "phone"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Ce téléphone n'a plus accès à OldTown.",
+        "actions": [
+          "reinstall"
+        ]
+      }
+    },
+    {
+      "ref": "E-H2",
+      "kind": "device_revoked",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "device": "computer"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Cet ordinateur n'a plus accès à OldTown.",
+        "actions": [
+          "reinstall"
+        ]
+      }
+    },
+    {
+      "ref": "A-H5",
+      "kind": "user_revoked",
+      "context": {
+        "place": "connection",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "banner",
+        "text": "Votre accès à OldTown a été retiré.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-H6",
+      "kind": "offline",
+      "context": {
+        "place": "connection",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-H8",
+      "kind": "notifications_off",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "primary": true
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Les notifications sont coupées : vous ne verrez pas les nouveaux messages.",
+        "actions": [
+          "notification_settings"
+        ]
+      }
+    },
+    {
+      "ref": "Q5",
+      "kind": "notifications_off",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "primary": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-H9",
+      "kind": "battery_restricted",
+      "context": {
+        "place": "connection",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Les messages peuvent arriver en retard.",
+        "actions": [
+          "battery_settings"
+        ]
+      }
+    },
+    {
+      "ref": "Q5",
+      "kind": "battery_restricted",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "primary": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-N1",
+      "kind": "pairing_failed",
+      "context": {
+        "place": "join",
+        "admin": false,
+        "device": "phone"
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "L'ajout de ce téléphone n'a pas abouti.",
+        "actions": [
+          "restart"
+        ]
+      }
+    },
+    {
+      "ref": "A-N2",
+      "kind": "offline",
+      "context": {
+        "place": "send_file",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "on_object",
+        "text": "En attente",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-N3",
+      "kind": "internal",
+      "context": {
+        "place": "start",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "banner",
+        "text": "OldTown n'a pas pu démarrer.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-N4",
+      "kind": "storage",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-N4",
+      "kind": "storage",
+      "context": {
+        "place": "receive",
+        "admin": true
+      },
+      "detail": "history.json est corrompu",
+      "expect": {
+        "class": "silent",
+        "display": "none",
+        "actions": [],
+        "detail": "history.json est corrompu"
+      }
+    },
+    {
+      "ref": "A-N5",
+      "kind": "directory_alert",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-N6",
+      "kind": "invite_failed",
+      "context": {
+        "place": "invite",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "L'invitation n'a pas abouti. Demandez-en une nouvelle.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-N8",
+      "kind": "already_using",
+      "context": {
+        "place": "invite",
+        "admin": false,
+        "device": "phone"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Ce téléphone utilise déjà OldTown : ouvrez l'invitation sur le nouvel appareil.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-C1",
+      "kind": "recipient_outdated",
+      "context": {
+        "place": "send",
+        "admin": false,
+        "name": "Bob"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Bob doit mettre OldTown à jour pour recevoir vos messages.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-C3",
+      "kind": "unknown_person",
+      "context": {
+        "place": "send",
+        "admin": false,
+        "name": "Bob"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Bob ne fait plus partie de vos contacts.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-C5",
+      "kind": "quota",
+      "context": {
+        "place": "send",
+        "admin": false,
+        "name": "Bob"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Trop de messages en attente pour Bob : réessayez plus tard.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-C6",
+      "kind": "too_large",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Message trop long.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-C9",
+      "kind": "offline",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "on_object",
+        "text": "En attente",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-T3",
+      "kind": "interrupted",
+      "context": {
+        "place": "auto_download",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "on_object",
+        "actions": [
+          "download"
+        ]
+      }
+    },
+    {
+      "ref": "A-T4",
+      "kind": "file_expired",
+      "context": {
+        "place": "download",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Fichier expiré",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-T5",
+      "kind": "file_unreadable",
+      "context": {
+        "place": "send_file",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Ce fichier n'est plus accessible : partagez-le de nouveau.",
+        "actions": [
+          "cancel"
+        ]
+      }
+    },
+    {
+      "ref": "A-T6",
+      "kind": "save_failed",
+      "context": {
+        "place": "download",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Fichier non enregistré : vérifiez l'espace libre.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-T7",
+      "kind": "file_corrupt",
+      "context": {
+        "place": "download",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Réception interrompue",
+        "actions": [
+          "retry",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "ref": "A-S1",
+      "kind": "nothing_to_send",
+      "context": {
+        "place": "share_sheet",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Rien à envoyer.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-S2",
+      "kind": "not_paired",
+      "context": {
+        "place": "share_sheet",
+        "admin": false,
+        "device": "phone"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "OldTown n'est pas encore prêt sur ce téléphone.",
+        "actions": [
+          "open_app"
+        ]
+      }
+    },
+    {
+      "ref": "A-S4",
+      "kind": "internal",
+      "context": {
+        "place": "share_sheet",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Message non envoyé.",
+        "actions": [
+          "retry",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "ref": "A-S4",
+      "kind": "not_linked",
+      "context": {
+        "place": "share_sheet",
+        "admin": false,
+        "name": "Bob"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Bob ne peut pas recevoir vos messages.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-S5",
+      "kind": "shared_unreadable",
+      "context": {
+        "place": "share_sheet",
+        "admin": false,
+        "count": 1
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "1 fichier n'a pas pu être lu.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-S5",
+      "kind": "shared_unreadable",
+      "context": {
+        "place": "share_sheet",
+        "admin": false,
+        "count": 3
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "3 fichiers n'ont pas pu être lus.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-I1",
+      "kind": "no_app",
+      "context": {
+        "place": "open_file",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Aucune application pour ouvrir ce fichier.",
+        "actions": [
+          "share"
+        ]
+      }
+    },
+    {
+      "ref": "A-R2",
+      "kind": "bad_url",
+      "context": {
+        "place": "setting",
+        "admin": true
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Adresse invalide : elle commence par wss://",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-A3",
+      "kind": "bad_url",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Adresse invalide.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-R5",
+      "kind": "offline",
+      "context": {
+        "place": "setting",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "brief",
+        "text": "Réglage non enregistré : réessayez.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-M2",
+      "kind": "internal",
+      "context": {
+        "place": "device",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Modification non enregistrée.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-M3",
+      "kind": "recipient_outdated",
+      "context": {
+        "place": "device",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Mettez OldTown à jour sur cet appareil.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-G3",
+      "kind": "internal",
+      "context": {
+        "place": "remove_device",
+        "admin": false,
+        "name": "Tablette"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Le retrait de Tablette n'a pas abouti.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-P1",
+      "kind": "code_expired",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce code a expiré. Affichez-en un nouveau sur l'autre appareil.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P2",
+      "kind": "name_taken",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce nom est déjà pris : choisissez-en un autre sur le nouvel appareil.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P3",
+      "kind": "already_member",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Cet appareil fait déjà partie de vos appareils.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P4",
+      "kind": "unavailable",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "OldTown ne répond pas : réessayez.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-P4",
+      "kind": "internal",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "L'ajout n'a pas abouti.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-P5",
+      "kind": "wrong_qr",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce QR ne sert pas à ajouter un appareil.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P5",
+      "kind": "not_oldtown_qr",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce n'est pas un QR OldTown.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P6",
+      "kind": "bad_code",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce QR est incomplet : réessayez.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-P7",
+      "kind": "offline",
+      "context": {
+        "place": "pairing_code",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Le code n'a pas pu être créé.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-O1",
+      "kind": "offline",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "OldTown est injoignable : vérifiez votre connexion internet, puis réessayez.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "A-O2",
+      "kind": "code_expired",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce code a expiré ou a déjà servi : demandez-en un nouveau.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-O3",
+      "kind": "name_taken",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce nom est déjà pris : choisissez-en un autre.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-O4",
+      "kind": "bad_code",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Ce code est incomplet : vérifiez-le.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-O5",
+      "kind": "bad_code",
+      "context": {
+        "place": "invite",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce lien n'est pas une invitation OldTown.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "A-O6",
+      "kind": "wrong_qr",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce QR se scanne depuis un appareil qui a déjà OldTown.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-O7",
+      "kind": "camera_denied",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "La caméra est bloquée pour OldTown.",
+        "actions": [
+          "camera_settings",
+          "type_code"
+        ]
+      }
+    },
+    {
+      "ref": "A-D1",
+      "kind": "internal",
+      "context": {
+        "place": "admin",
+        "admin": true
+      },
+      "detail": "réservé à l'admin",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "L'action n'a pas abouti.",
+        "actions": [
+          "retry"
+        ],
+        "detail": "réservé à l'admin"
+      }
+    },
+    {
+      "ref": "A-D3",
+      "kind": "wrong_qr",
+      "context": {
+        "place": "admin",
+        "admin": true
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce n'est pas le QR d'un appareil à ajouter.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "E-N2",
+      "kind": "nothing_to_send",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Rien à envoyer.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-N3",
+      "kind": "no_code",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Aucun code reçu encore valable.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-N4",
+      "kind": "no_field",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "brief",
+        "text": "Aucun champ de code trouvé : cliquez dans le champ, puis refaites le raccourci.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-N5",
+      "kind": "page_forbidden",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Cette page ne peut pas être remplie.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-H4",
+      "kind": "lost_items",
+      "context": {
+        "place": "receive",
+        "admin": false,
+        "count": 1
+      },
+      "expect": {
+        "class": "silent",
+        "display": "banner",
+        "text": "Un message reçu n'a pas pu être affiché : demandez-le de nouveau.",
+        "actions": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ref": "E-H4",
+      "kind": "lost_items",
+      "context": {
+        "place": "receive",
+        "admin": false,
+        "count": 2
+      },
+      "expect": {
+        "class": "silent",
+        "display": "banner",
+        "text": "2 messages reçus n'ont pas pu être affichés : demandez-les de nouveau.",
+        "actions": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "ref": "Q2",
+      "kind": "lost_items",
+      "context": {
+        "place": "receive",
+        "admin": true,
+        "count": 2
+      },
+      "expect": {
+        "class": "silent",
+        "display": "none",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-C3",
+      "kind": "relay_access",
+      "context": {
+        "place": "connection",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Autorisez OldTown une fois pour échanger des fichiers.",
+        "actions": [
+          "grant_relay"
+        ]
+      }
+    },
+    {
+      "ref": "E-C4",
+      "kind": "relay_access",
+      "context": {
+        "place": "download",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "actions": [
+          "grant_relay"
+        ]
+      }
+    },
+    {
+      "ref": "E-C9",
+      "kind": "save_failed",
+      "context": {
+        "place": "attach",
+        "admin": false,
+        "name": "photo.jpg"
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "photo.jpg n'a pas pu être préparé.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "E-C11",
+      "kind": "copy_failed",
+      "context": {
+        "place": "copy",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Copie impossible.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "E-A1",
+      "kind": "keys_lost",
+      "context": {
+        "place": "start",
+        "admin": false,
+        "device": "computer"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "OldTown doit être réinstallé sur cet ordinateur.",
+        "actions": [
+          "reinstall"
+        ]
+      }
+    },
+    {
+      "ref": "C-23",
+      "kind": "storage",
+      "context": {
+        "place": "start",
+        "admin": false,
+        "device": "phone"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "OldTown doit être réinstallé sur ce téléphone.",
+        "actions": [
+          "reinstall"
+        ]
+      }
+    },
+    {
+      "ref": "E-A6",
+      "kind": "code_expired",
+      "context": {
+        "place": "pair_offer",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Le code a expiré.",
+        "actions": [
+          "restart"
+        ]
+      }
+    },
+    {
+      "ref": "E-S1",
+      "kind": "unavailable",
+      "context": {
+        "place": "grant",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "OldTown ne répond pas : réessayez.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "E-S2",
+      "kind": "not_paired",
+      "context": {
+        "place": "grant",
+        "admin": false,
+        "device": "computer"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "OldTown n'est pas encore prêt sur cet ordinateur.",
+        "actions": [
+          "open_app"
+        ]
+      }
+    },
+    {
+      "ref": "E-S3",
+      "kind": "relay_access",
+      "context": {
+        "place": "grant",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Sans cette autorisation, OldTown ne peut pas échanger de fichiers.",
+        "actions": [
+          "grant_relay"
+        ]
+      }
+    },
+    {
+      "ref": "E-S4",
+      "kind": "image_refused",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Cette image ne peut pas être envoyée.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "C-16",
+      "kind": "busy",
+      "context": {
+        "place": "send",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "on_object",
+        "text": "En attente",
+        "actions": []
+      }
+    },
+    {
+      "ref": "C-28",
+      "kind": "update_required",
+      "context": {
+        "place": "connection",
+        "admin": false,
+        "device": "computer"
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "banner",
+        "text": "Mettez OldTown à jour sur cet ordinateur.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "C-27",
+      "kind": "internal",
+      "context": {
+        "place": "receive",
+        "admin": false
+      },
+      "expect": {
+        "class": "passing",
+        "display": "none",
+        "actions": []
+      }
+    }
+  ]
+}
