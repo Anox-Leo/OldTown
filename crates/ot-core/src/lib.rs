@@ -2,6 +2,7 @@
 mod client;
 mod dedup;
 pub mod directory;
+mod error_kind;
 pub mod files;
 #[cfg(feature = "net")]
 mod http;
@@ -27,6 +28,7 @@ mod uri;
 pub use client::{Backoff, Client, ClientConfig, Events, IDLE_TIMEOUT};
 pub use dedup::Dedup;
 pub use directory::{DeviceProfile, Person};
+pub use error_kind::ErrorKind;
 pub use files::{
     Attachment, FileInfo, FileMeta, PendingUpload, PostInfo, PostItem, ReceivedFile, ReceivedPost,
     StoredFile,

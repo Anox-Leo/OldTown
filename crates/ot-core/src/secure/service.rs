@@ -44,7 +44,7 @@ impl Secure {
             })
         });
         if mine {
-            return Err(ClientError::Pairing("appareil déjà membre de mon groupe".into()));
+            return Err(ClientError::AlreadyMember("appareil déjà membre de mon groupe".into()));
         }
         Ok(())
     }

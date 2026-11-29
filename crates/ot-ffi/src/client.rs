@@ -29,9 +29,9 @@ impl OtClient {
     #[uniffi::constructor]
     pub fn start(store: Arc<dyn SecretStore>, features: Vec<String>) -> Result<Arc<Self>, OtError> {
         let local = Local::new(store);
-        let device = local.device()?.ok_or_else(|| OtError::NotInGroup {
-            message: "appareil pas encore appairé".into(),
-        })?;
+        let device = local
+            .device()?
+            .ok_or_else(|| OtError::NotPaired { message: "appareil pas encore appairé".into() })?;
         let device_id: DeviceId =
             device.device_id.parse().map_err(|e| OtError::Internal { message: format!("{e}") })?;
         let keyring = local.keyring();
@@ -51,7 +51,7 @@ impl OtClient {
         );
         config.features = features
             .iter()
-            .map(|f| f.parse().map_err(|e| OtError::Invalid { message: format!("{e}") }))
+            .map(|f| f.parse().map_err(|e| OtError::Internal { message: format!("{e}") }))
             .collect::<Result<_, _>>()?;
         let seen = Dedup::with_seen(Dedup::DEFAULT_CAPACITY, config.seen.clone());
 
@@ -167,7 +167,7 @@ impl OtClient {
             let device = parse_device(&device)?;
             let kind = kind
                 .map(|k| {
-                    k.parse::<ot_core::proto::DeviceKind>().map_err(|()| OtError::Invalid {
+                    k.parse::<ot_core::proto::DeviceKind>().map_err(|()| OtError::Internal {
                         message: format!("nature inconnue : {k}"),
                     })
                 })
@@ -324,7 +324,7 @@ impl OtClient {
                 .into_iter()
                 .find(|i| i.msg_id == msg_id)
                 .and_then(|i| i.file.into_iter().chain(i.files).find(|f| f.blob_id == blob_id))
-                .ok_or_else(|| OtError::Invalid { message: "fichier inconnu".into() })?;
+                .ok_or_else(|| OtError::Internal { message: "fichier inconnu".into() })?;
             let blob: BlobId =
                 item.blob_id.parse().map_err(|e| OtError::Internal { message: format!("{e}") })?;
             let sink = Arc::new(Sink { inner: sink, uri: std::sync::Mutex::new(None) });
@@ -355,7 +355,7 @@ impl OtClient {
                 .into_iter()
                 .find(|i| i.msg_id == msg_id)
                 .and_then(|i| i.file)
-                .ok_or_else(|| OtError::Invalid { message: "fichier inconnu".into() })?;
+                .ok_or_else(|| OtError::Internal { message: "fichier inconnu".into() })?;
             let blob: BlobId =
                 item.blob_id.parse().map_err(|e| OtError::Internal { message: format!("{e}") })?;
             let sink = Arc::new(Sink { inner: sink, uri: std::sync::Mutex::new(None) });
@@ -447,7 +447,7 @@ impl OtClient {
         on_runtime(async move {
             let target = target?;
             if text.trim().is_empty() {
-                return Err(OtError::Invalid { message: "texte vide".into() });
+                return Err(OtError::Internal { message: "texte vide".into() });
             }
             let to_user = match &target {
                 Target::Person { user } => Some(user.to_string()),
@@ -583,7 +583,7 @@ impl Outbox {
 
 fn parse_ids(ids: &[String]) -> Result<Vec<DeviceId>, OtError> {
     ids.iter()
-        .map(|id| id.parse::<DeviceId>().map_err(|e| OtError::Invalid { message: e.to_string() }))
+        .map(|id| id.parse::<DeviceId>().map_err(|e| OtError::Internal { message: e.to_string() }))
         .collect()
 }
 
@@ -597,11 +597,11 @@ fn person_invite(i: ot_core::PersonInvitation) -> PersonInvite {
 }
 
 fn parse_device(device: &str) -> Result<DeviceId, OtError> {
-    device.parse::<DeviceId>().map_err(|e| OtError::Invalid { message: e.to_string() })
+    device.parse::<DeviceId>().map_err(|e| OtError::Internal { message: e.to_string() })
 }
 
 fn parse_user(user: &str) -> Result<UserId, OtError> {
-    user.parse::<UserId>().map_err(|e| OtError::Invalid { message: e.to_string() })
+    user.parse::<UserId>().map_err(|e| OtError::Internal { message: e.to_string() })
 }
 
 fn parse_users(users: &[String]) -> Result<Vec<UserId>, OtError> {
@@ -618,7 +618,7 @@ fn names(keyring: &StoreKeyring) -> HashMap<DeviceId, String> {
 
 async fn send_join(client: Client, pending: PendingJoin, tx: mpsc::Sender<Event>) {
     if let Err(e) = client.pair_join(&pending.code, pending.sponsor, &pending.name).await {
-        let _ = tx.send(Event::JoinFailed { message: e.to_string() }).await;
+        let _ = tx.send(Event::JoinFailed { kind: e.kind().into(), message: e.to_string() }).await;
     }
 }
 
@@ -654,7 +654,7 @@ impl Forwarder {
         let ev = match event {
             E::Connected { pending } => Event::Connected { pending },
             E::Disconnected { reason } => Event::Disconnected { reason },
-            E::AuthFailed { message } => Event::AuthFailed { message },
+            E::AuthFailed { kind, message } => Event::AuthFailed { kind: kind.into(), message },
             E::Rejected { from, reason, .. } => {
                 Event::Rejected { from_name: self.name_of(&from), reason }
             }

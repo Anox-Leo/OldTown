@@ -231,7 +231,7 @@ async fn text_and_file_between_two_people_both_ways() {
     assert!(seen_by_bob.iter().all(|p| p.id != net.carol), "Carol hors du réseau de Bob");
     let target = Target::Person { user: net.carol.clone() };
     let err = within(cb1.send_to(target, &Content::text("x"))).await.unwrap_err();
-    assert!(matches!(err, ClientError::NoRecipient(_)), "{err}");
+    assert_eq!(err.kind(), ot_core::ErrorKind::UnknownPerson, "{err}");
     within(cc1.shutdown()).await;
 
     for (from, to_user, events) in [(&ca1, &bob, &mut eb1), (&cb1, &alice, &mut ea1)] {

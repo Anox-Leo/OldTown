@@ -154,6 +154,6 @@ impl Client {
                 Err(e) => return Err(e),
             }
         }
-        Err(ClientError::Invalid("journal du service en conflit : réessayer plus tard".into()))
+        Err(ClientError::Busy("journal du service en conflit : réessayer plus tard".into()))
     }
 }

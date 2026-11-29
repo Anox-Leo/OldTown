@@ -6,7 +6,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use hyper::Method;
 use ot_crypto::{CHUNK_TAG_LEN, FILE_CHUNK_SIZE, FileCipher, chunk_count, chunk_len, sealed_size};
-use ot_proto::http::{BLOBS_PATH, BlobCreated, BlobStatus, CreateBlob, HttpError};
+use ot_proto::http::{BLOBS_PATH, BlobCreated, BlobStatus, CreateBlob, HttpError, HttpErrorCode};
 use ot_proto::{BlobId, DeviceId, UserId};
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
@@ -184,13 +184,13 @@ impl Transfers {
                 }
                 Ok((404, _)) => return Err(ClientError::Expired),
                 Ok((status, bytes)) => {
-                    let message = serde_json::from_slice::<HttpError>(&bytes)
-                        .map(|e| e.message)
-                        .unwrap_or_else(|_| format!("erreur HTTP {status}"));
+                    let (code, message) = serde_json::from_slice::<HttpError>(&bytes)
+                        .map(|e| (e.error, e.message))
+                        .unwrap_or_else(|_| {
+                            (HttpErrorCode::Unknown, format!("erreur HTTP {status}"))
+                        });
                     if status < 500 {
-                        return Err(ClientError::Transfer(format!(
-                            "refusé par le relais : {message}"
-                        )));
+                        return Err(ClientError::HttpRefused { code, message });
                     }
                     message
                 }
@@ -215,7 +215,7 @@ impl Transfers {
     ) -> Result<T, ClientError> {
         let bytes = self.call(conn, method, path, body, stall).await?;
         serde_json::from_slice(&bytes)
-            .map_err(|e| ClientError::Transfer(format!("réponse du relais illisible : {e}")))
+            .map_err(|e| ClientError::Corrupt(format!("réponse du relais illisible : {e}")))
     }
 
     pub(crate) async fn create(
@@ -224,7 +224,7 @@ impl Transfers {
         to: &[DeviceId],
     ) -> Result<(BlobCreated, u32), ClientError> {
         let chunk_size = self.config.chunk_size;
-        let invalid = || ClientError::Invalid("fichier trop gros".into());
+        let invalid = || ClientError::TooLarge("fichier trop gros".into());
         let chunks = chunk_count(size, chunk_size).ok_or_else(invalid)?;
         let req = CreateBlob {
             size: sealed_size(size, chunk_size).ok_or_else(invalid)?,
@@ -305,10 +305,10 @@ impl Transfers {
                     let src = source.clone();
                     let plain =
                         Zeroizing::new(blocking(move || src.read_at(offset, len)).await?.map_err(
-                            |e| ClientError::Transfer(format!("lecture du fichier : {e}")),
+                            |e| ClientError::Unreadable(format!("lecture du fichier : {e}")),
                         )?);
                     if plain.len() != len as usize {
-                        return Err(ClientError::Transfer(
+                        return Err(ClientError::Unreadable(
                             "le fichier a changé pendant l'envoi".into(),
                         ));
                     }
@@ -369,9 +369,9 @@ impl Transfers {
                             this.call(&mut conn, Method::GET, &path, Bytes::new(), &stall).await?;
                         let plain = cipher
                             .open_chunk(idx, idx + 1 == chunks, &sealed)
-                            .map_err(|_| ClientError::Transfer(format!("morceau {idx} altéré")))?;
+                            .map_err(|_| ClientError::Corrupt(format!("morceau {idx} altéré")))?;
                         if Some(plain.len() as u32) != chunk_len(size, chunk_size, idx) {
-                            return Err(ClientError::Transfer(format!("morceau {idx} incohérent")));
+                            return Err(ClientError::Corrupt(format!("morceau {idx} incohérent")));
                         }
                         if tx.send(Ok((idx, plain, permit))).await.is_err() {
                             return Ok(());
@@ -401,7 +401,7 @@ impl Transfers {
                 let (dst, len) = (sink.clone(), plain.len() as u64);
                 blocking(move || dst.write_at(offset, &plain))
                     .await?
-                    .map_err(|e| ClientError::Transfer(format!("écriture du fichier : {e}")))?;
+                    .map_err(|e| ClientError::NotSaved(format!("écriture du fichier : {e}")))?;
                 drop(permit);
                 reporter.add(len);
                 expected += 1;
@@ -410,7 +410,7 @@ impl Transfers {
         tasks.abort_all();
         let digest: [u8; 32] = hasher.finalize().into();
         if digest != file.sha256 {
-            return Err(ClientError::Transfer(
+            return Err(ClientError::Corrupt(
                 "fichier altéré : son empreinte SHA-256 ne correspond pas".into(),
             ));
         }
@@ -444,7 +444,7 @@ pub(crate) async fn hash_source(
         Ok(hasher.finalize().into())
     })
     .await?
-    .map_err(|e| ClientError::Transfer(format!("lecture du fichier : {e}")))
+    .map_err(|e| ClientError::Unreadable(format!("lecture du fichier : {e}")))
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(

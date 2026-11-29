@@ -67,7 +67,7 @@ impl ReceivedOtp {
 pub enum Event {
     Connected { pending: u64 },
     Disconnected { reason: String },
-    AuthFailed { message: String },
+    AuthFailed { kind: crate::ErrorKind, message: String },
     Message(Received),
     File(ReceivedFile),
     Otp(ReceivedOtp),
@@ -112,10 +112,18 @@ pub enum ClientError {
     NotMember(DeviceId),
     #[error("aucun destinataire : {0}")]
     NoRecipient(String),
+    #[error("aucun destinataire : {0}")]
+    Outdated(String),
+    #[error("{0}")]
+    TooLarge(String),
     #[error("chiffrement : {0}")]
     Crypto(String),
     #[error("appairage : {0}")]
     Pairing(String),
+    #[error("appairage : {0}")]
+    AlreadyMember(String),
+    #[error("{0}")]
+    Busy(String),
     #[error("connexion : {0}")]
     Connection(String),
     #[error("{0}")]
@@ -124,4 +132,12 @@ pub enum ClientError {
     Expired,
     #[error("transfert : {0}")]
     Transfer(String),
+    #[error("transfert : {0}")]
+    Corrupt(String),
+    #[error("transfert : {0}")]
+    Unreadable(String),
+    #[error("transfert : {0}")]
+    NotSaved(String),
+    #[error("transfert : refusé par le relais : {message}")]
+    HttpRefused { code: ot_proto::http::HttpErrorCode, message: String },
 }

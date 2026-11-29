@@ -56,7 +56,7 @@ impl Client {
                 Err(e) => return Err(e),
             }
         }
-        Err(ClientError::Invalid("journal publié en conflit : réessayer plus tard".into()))
+        Err(ClientError::Busy("journal publié en conflit : réessayer plus tard".into()))
     }
 
     pub(crate) async fn certify_invite(&self, user: UserId) -> Result<(), ClientError> {

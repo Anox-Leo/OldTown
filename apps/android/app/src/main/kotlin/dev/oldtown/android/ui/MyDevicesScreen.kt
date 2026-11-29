@@ -188,7 +188,7 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                     RelayHub.client(context).renameDevice(p.device.deviceId, name)
                     RelayHub.refreshPeople(context)
                     pending = null
-                } catch (_: OtException.Pairing) {
+                } catch (_: OtException.NameTaken) {
                     taken()
                 } catch (e: OtException) {
                     pending = null

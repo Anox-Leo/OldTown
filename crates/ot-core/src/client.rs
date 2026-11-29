@@ -430,7 +430,7 @@ impl Client {
                 chunk_size,
                 [0; 32],
             )
-            .ok_or_else(|| ClientError::Invalid(format!("{} : fichier trop gros", a.name)))?;
+            .ok_or_else(|| ClientError::TooLarge(format!("{} : fichier trop gros", a.name)))?;
             drafts.push(Attachment { meta, thumb: a.thumb.clone(), duration_ms: a.duration_ms });
         }
         let (t, d, dest) = (text.clone(), drafts, to.clone());
@@ -465,8 +465,7 @@ impl Client {
             let accepted = self.send_envelope(env).await?;
             first.get_or_insert(accepted);
         }
-        let accepted =
-            first.ok_or_else(|| ClientError::NoRecipient("aucun destinataire".into()))?;
+        let accepted = first.ok_or_else(|| ClientError::Invalid("aucun destinataire".into()))?;
         for (sid, _) in attachments {
             self.with_secure(move |s| s.forget_upload(&sid)).await?;
         }
@@ -531,7 +530,7 @@ impl Client {
                     t.config.chunk_size,
                     sha256,
                 )
-                .ok_or_else(|| ClientError::Invalid("fichier trop gros".into()))?;
+                .ok_or_else(|| ClientError::TooLarge("fichier trop gros".into()))?;
                 let p = PendingUpload {
                     source_id: file.source_id.clone(),
                     to,
@@ -580,7 +579,7 @@ impl Client {
                 let dst = sink.clone();
                 blocking(move || dst.finish())
                     .await?
-                    .map_err(|e| ClientError::Transfer(format!("fichier non enregistré : {e}")))
+                    .map_err(|e| ClientError::NotSaved(format!("fichier non enregistré : {e}")))
             }
             Err(e) => Err(e),
         };
@@ -697,7 +696,7 @@ impl Client {
 enum End {
     Lost(String),
     Reconnect,
-    AuthFailed(String),
+    AuthFailed(crate::ErrorKind, String),
     Shutdown(Option<oneshot::Sender<()>>),
 }
 
@@ -860,7 +859,7 @@ impl Worker {
                 let pending =
                     self.registrations.iter().any(|r| r.offer.device_id == offer.device_id);
                 let res = if pending {
-                    Err(ClientError::Pairing("appairage déjà en cours".into()))
+                    Err(ClientError::Busy("appairage déjà en cours".into()))
                 } else {
                     self.secure.check_offer(&offer)
                 };
@@ -1068,9 +1067,9 @@ impl Worker {
                     attempt = 0;
                     continue;
                 }
-                End::AuthFailed(message) => {
+                End::AuthFailed(kind, message) => {
                     tracing::warn!(message, "authentification refusée");
-                    self.emit(Event::AuthFailed { message }).await;
+                    self.emit(Event::AuthFailed { kind, message }).await;
                     self.config.backoff.max
                 }
             };
@@ -1164,7 +1163,7 @@ impl Worker {
                 }
                 Frame::Welcome { pending, .. } => return Ok(pending),
                 Frame::Error { code, message, .. } if ends_session(code) => {
-                    return Err(End::AuthFailed(message));
+                    return Err(End::AuthFailed(crate::ErrorKind::from_code(code), message));
                 }
                 other => tracing::debug!(t = other.type_name(), "trame ignorée avant welcome"),
             }
@@ -1340,7 +1339,7 @@ impl Worker {
             }
             Frame::Pong => {}
             Frame::Error { code, message, .. } if ends_session(code) => {
-                return Err(End::AuthFailed(message));
+                return Err(End::AuthFailed(crate::ErrorKind::from_code(code), message));
             }
             reply @ (Frame::UserInvited { .. }
             | Frame::UserCertified { .. }

@@ -1,5 +1,68 @@
-use ot_core::{ClientError, ErrorCode, GroupInfo, KeyringError};
+use ot_core::{ClientError, ErrorKind as CoreKind, GroupInfo, KeyringError};
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ErrorKind {
+    Offline,
+    DeviceRevoked,
+    UserRevoked,
+    NotPaired,
+    UnknownPerson,
+    RecipientOutdated,
+    NotLinked,
+    Quota,
+    TooLarge,
+    CodeExpired,
+    NameTaken,
+    BadCode,
+    AlreadyMember,
+    Busy,
+    FileExpired,
+    Interrupted,
+    FileCorrupt,
+    FileUnreadable,
+    SaveFailed,
+    Storage,
+    InviteFailed,
+    PairingFailed,
+    DirectoryAlert,
+    UpdateRequired,
+    BadUrl,
+    Internal,
+}
+
+impl From<CoreKind> for ErrorKind {
+    fn from(kind: CoreKind) -> Self {
+        match kind {
+            CoreKind::Offline => Self::Offline,
+            CoreKind::DeviceRevoked => Self::DeviceRevoked,
+            CoreKind::UserRevoked => Self::UserRevoked,
+            CoreKind::NotPaired => Self::NotPaired,
+            CoreKind::UnknownPerson => Self::UnknownPerson,
+            CoreKind::RecipientOutdated => Self::RecipientOutdated,
+            CoreKind::NotLinked => Self::NotLinked,
+            CoreKind::Quota => Self::Quota,
+            CoreKind::TooLarge => Self::TooLarge,
+            CoreKind::CodeExpired => Self::CodeExpired,
+            CoreKind::NameTaken => Self::NameTaken,
+            CoreKind::BadCode => Self::BadCode,
+            CoreKind::AlreadyMember => Self::AlreadyMember,
+            CoreKind::Busy => Self::Busy,
+            CoreKind::FileExpired => Self::FileExpired,
+            CoreKind::Interrupted => Self::Interrupted,
+            CoreKind::FileCorrupt => Self::FileCorrupt,
+            CoreKind::FileUnreadable => Self::FileUnreadable,
+            CoreKind::SaveFailed => Self::SaveFailed,
+            CoreKind::Storage => Self::Storage,
+            CoreKind::InviteFailed => Self::InviteFailed,
+            CoreKind::PairingFailed => Self::PairingFailed,
+            CoreKind::DirectoryAlert => Self::DirectoryAlert,
+            CoreKind::UpdateRequired => Self::UpdateRequired,
+            CoreKind::BadUrl => Self::BadUrl,
+            CoreKind::Internal => Self::Internal,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -7,47 +70,135 @@ pub enum OtError {
     #[error("{message}")]
     Offline { message: String },
     #[error("{message}")]
-    AuthFailed { message: String },
+    DeviceRevoked { message: String },
     #[error("{message}")]
-    NotInGroup { message: String },
+    UserRevoked { message: String },
     #[error("{message}")]
-    Pairing { message: String },
+    NotPaired { message: String },
     #[error("{message}")]
-    Invalid { message: String },
+    UnknownPerson { message: String },
     #[error("{message}")]
-    Expired { message: String },
+    RecipientOutdated { message: String },
     #[error("{message}")]
-    Transfer { message: String },
+    NotLinked { message: String },
+    #[error("{message}")]
+    Quota { message: String },
+    #[error("{message}")]
+    TooLarge { message: String },
+    #[error("{message}")]
+    CodeExpired { message: String },
+    #[error("{message}")]
+    NameTaken { message: String },
+    #[error("{message}")]
+    BadCode { message: String },
+    #[error("{message}")]
+    AlreadyMember { message: String },
+    #[error("{message}")]
+    Busy { message: String },
+    #[error("{message}")]
+    FileExpired { message: String },
+    #[error("{message}")]
+    Interrupted { message: String },
+    #[error("{message}")]
+    FileCorrupt { message: String },
+    #[error("{message}")]
+    FileUnreadable { message: String },
+    #[error("{message}")]
+    SaveFailed { message: String },
+    #[error("{message}")]
+    Storage { message: String },
+    #[error("{message}")]
+    InviteFailed { message: String },
+    #[error("{message}")]
+    PairingFailed { message: String },
+    #[error("{message}")]
+    DirectoryAlert { message: String },
+    #[error("{message}")]
+    UpdateRequired { message: String },
+    #[error("{message}")]
+    BadUrl { message: String },
     #[error("{message}")]
     Internal { message: String },
 }
 
+impl OtError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        let message = message.into();
+        match kind {
+            ErrorKind::Offline => Self::Offline { message },
+            ErrorKind::DeviceRevoked => Self::DeviceRevoked { message },
+            ErrorKind::UserRevoked => Self::UserRevoked { message },
+            ErrorKind::NotPaired => Self::NotPaired { message },
+            ErrorKind::UnknownPerson => Self::UnknownPerson { message },
+            ErrorKind::RecipientOutdated => Self::RecipientOutdated { message },
+            ErrorKind::NotLinked => Self::NotLinked { message },
+            ErrorKind::Quota => Self::Quota { message },
+            ErrorKind::TooLarge => Self::TooLarge { message },
+            ErrorKind::CodeExpired => Self::CodeExpired { message },
+            ErrorKind::NameTaken => Self::NameTaken { message },
+            ErrorKind::BadCode => Self::BadCode { message },
+            ErrorKind::AlreadyMember => Self::AlreadyMember { message },
+            ErrorKind::Busy => Self::Busy { message },
+            ErrorKind::FileExpired => Self::FileExpired { message },
+            ErrorKind::Interrupted => Self::Interrupted { message },
+            ErrorKind::FileCorrupt => Self::FileCorrupt { message },
+            ErrorKind::FileUnreadable => Self::FileUnreadable { message },
+            ErrorKind::SaveFailed => Self::SaveFailed { message },
+            ErrorKind::Storage => Self::Storage { message },
+            ErrorKind::InviteFailed => Self::InviteFailed { message },
+            ErrorKind::PairingFailed => Self::PairingFailed { message },
+            ErrorKind::DirectoryAlert => Self::DirectoryAlert { message },
+            ErrorKind::UpdateRequired => Self::UpdateRequired { message },
+            ErrorKind::BadUrl => Self::BadUrl { message },
+            ErrorKind::Internal => Self::Internal { message },
+        }
+    }
+
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Internal, message)
+    }
+
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Offline { .. } => ErrorKind::Offline,
+            Self::DeviceRevoked { .. } => ErrorKind::DeviceRevoked,
+            Self::UserRevoked { .. } => ErrorKind::UserRevoked,
+            Self::NotPaired { .. } => ErrorKind::NotPaired,
+            Self::UnknownPerson { .. } => ErrorKind::UnknownPerson,
+            Self::RecipientOutdated { .. } => ErrorKind::RecipientOutdated,
+            Self::NotLinked { .. } => ErrorKind::NotLinked,
+            Self::Quota { .. } => ErrorKind::Quota,
+            Self::TooLarge { .. } => ErrorKind::TooLarge,
+            Self::CodeExpired { .. } => ErrorKind::CodeExpired,
+            Self::NameTaken { .. } => ErrorKind::NameTaken,
+            Self::BadCode { .. } => ErrorKind::BadCode,
+            Self::AlreadyMember { .. } => ErrorKind::AlreadyMember,
+            Self::Busy { .. } => ErrorKind::Busy,
+            Self::FileExpired { .. } => ErrorKind::FileExpired,
+            Self::Interrupted { .. } => ErrorKind::Interrupted,
+            Self::FileCorrupt { .. } => ErrorKind::FileCorrupt,
+            Self::FileUnreadable { .. } => ErrorKind::FileUnreadable,
+            Self::SaveFailed { .. } => ErrorKind::SaveFailed,
+            Self::Storage { .. } => ErrorKind::Storage,
+            Self::InviteFailed { .. } => ErrorKind::InviteFailed,
+            Self::PairingFailed { .. } => ErrorKind::PairingFailed,
+            Self::DirectoryAlert { .. } => ErrorKind::DirectoryAlert,
+            Self::UpdateRequired { .. } => ErrorKind::UpdateRequired,
+            Self::BadUrl { .. } => ErrorKind::BadUrl,
+            Self::Internal { .. } => ErrorKind::Internal,
+        }
+    }
+}
+
 impl From<ClientError> for OtError {
     fn from(e: ClientError) -> Self {
-        let message = e.to_string();
-        match e {
-            ClientError::Connection(_) | ClientError::Closed => Self::Offline { message },
-            ClientError::Rejected {
-                code: ErrorCode::AuthFailed | ErrorCode::DeviceRevoked | ErrorCode::UserRevoked,
-                ..
-            } => Self::AuthFailed { message },
-            ClientError::Rejected {
-                code: ErrorCode::PairingInvalid | ErrorCode::PairingExpired | ErrorCode::NameTaken,
-                ..
-            }
-            | ClientError::Pairing(_) => Self::Pairing { message },
-            ClientError::NoGroup | ClientError::NotMember(_) => Self::NotInGroup { message },
-            ClientError::Invalid(_) | ClientError::NoRecipient(_) => Self::Invalid { message },
-            ClientError::Expired => Self::Expired { message },
-            ClientError::Transfer(_) => Self::Transfer { message },
-            ClientError::Rejected { .. } | ClientError::Crypto(_) => Self::Internal { message },
-        }
+        Self::new(e.kind().into(), e.to_string())
     }
 }
 
 impl From<KeyringError> for OtError {
     fn from(e: KeyringError) -> Self {
-        Self::Internal { message: e.to_string() }
+        Self::new(ErrorKind::Storage, e.to_string())
     }
 }
 
@@ -190,14 +341,14 @@ impl From<ot_core::Person> for PersonItem {
 pub enum Event {
     Connected { pending: u64 },
     Disconnected { reason: String },
-    AuthFailed { message: String },
+    AuthFailed { kind: ErrorKind, message: String },
     Message { received: Received },
     Sent { item: Received },
     Unsent { msg_id: String },
     Rejected { from_name: String, reason: String },
     GroupChanged { epoch: u32 },
     PairingCompleted { device_id: String, name: String },
-    JoinFailed { message: String },
+    JoinFailed { kind: ErrorKind, message: String },
     StorageError { message: String },
     DirectoryChanged,
     DirectoryRejected { user_id: String, reason: String },

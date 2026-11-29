@@ -31,6 +31,10 @@ sans elle, `phone`. Envoi groupé (note 0081) : `send_post` (sources et
 seul élément d'historique, ses fichiers dans `files` (vignette, durée),
 téléchargés un par un par `download_blob`.
 
+- Erreurs (`OtError`) : plates, une variante par sorte d'`ot_core::ErrorKind`
+  (`OtException.NameTaken`…), dont le message est le texte technique ; la
+  sorte se lit par la variante (`kind()` en Rust). L'`ErrorKind` exposé
+  sert aux événements qui en portent une (`AuthFailed`, `JoinFailed`).
 - Types exposés simples (`types.rs`) : chaînes, entiers, enregistrements.
   Jamais de clé (pas même celle d'un fichier) ; seuls `Invitation` et
   `QrKind::Join` portent un code d'appairage, que l'appli affiche.

@@ -107,7 +107,7 @@ async fn phone_joins_by_code_then_exchanges() {
     assert_eq!(device_state(b_store.clone()).unwrap(), Some(device.clone()), "catégorie rangée");
     assert!(matches!(
         join(b_store.clone(), server_url, code, "pixel".into(), None).await,
-        Err(OtError::Invalid { .. })
+        Err(OtError::Internal { .. })
     ));
 
     let b = OtClient::start(b_store.clone(), Vec::new()).unwrap();
@@ -145,9 +145,9 @@ async fn phone_joins_by_code_then_exchanges() {
 
     assert!(matches!(
         b.send_text("x".into(), vec![ot_core::DeviceId::generate().to_string()]).await,
-        Err(OtError::NotInGroup { .. })
+        Err(OtError::Internal { .. })
     ));
-    assert!(matches!(b.send_text("  ".into(), vec![]).await, Err(OtError::Invalid { .. })));
+    assert!(matches!(b.send_text("  ".into(), vec![]).await, Err(OtError::Internal { .. })));
     assert_eq!(history(b_store.clone()).unwrap().len(), 1);
 
     let devices = a.devices().await.unwrap();
@@ -171,7 +171,7 @@ async fn the_admin_phone_publishes_the_directory_only_on_request() {
         panic!("racine publiée attendue");
     };
     assert_eq!(a.admin_root(false).await.unwrap(), AdminRoot::Ready { user_id: user_id.clone() });
-    assert!(matches!(a.admin_init().await, Err(OtError::Invalid { .. })), "déjà publiée");
+    assert!(matches!(a.admin_init().await, Err(OtError::Internal { .. })), "déjà publiée");
 
     let me = within(async {
         loop {
@@ -360,7 +360,7 @@ async fn files_both_ways() {
         Arc::new(MemSink::default()),
         Arc::new(Quiet),
     );
-    assert!(matches!(unknown.await, Err(OtError::Invalid { .. })));
+    assert!(matches!(unknown.await, Err(OtError::Internal { .. })));
 
     let thumb = b"RIFF\0\0\0\0WEBPVP8 vignette".to_vec();
     let attachments = vec![
@@ -430,10 +430,16 @@ async fn bad_join_inputs_are_refused_before_contact() {
     ] {
         let kind = kind.map(str::to_owned);
         let res = join(store.clone(), url.into(), code, name.into(), kind).await;
-        assert!(matches!(res, Err(OtError::Pairing { .. } | OtError::Invalid { .. })), "{res:?}");
+        assert!(
+            matches!(
+                res,
+                Err(OtError::BadCode { .. } | OtError::BadUrl { .. } | OtError::Internal { .. })
+            ),
+            "{res:?}"
+        );
     }
     assert!(store.names().is_empty(), "rien d'écrit");
-    assert!(matches!(OtClient::start(store, Vec::new()), Err(OtError::NotInGroup { .. })));
+    assert!(matches!(OtClient::start(store, Vec::new()), Err(OtError::NotPaired { .. })));
 }
 
 #[test]
@@ -520,4 +526,23 @@ fn history_keeps_the_last_hundred() {
     local.remove_history("m109").unwrap();
     let items = local.history().unwrap();
     assert_eq!((items.len(), items[0].body.as_str(), items[0].pending), (99, "108", false));
+}
+
+#[test]
+fn every_core_kind_has_its_error_variant() {
+    for core in ot_core::ErrorKind::ALL {
+        let kind = ErrorKind::from(core);
+        let err = OtError::new(kind, "détail");
+        assert_eq!(err.kind(), kind);
+        assert_eq!(err.to_string(), "détail");
+        let variant = format!("{err:?}");
+        assert!(variant.starts_with(&format!("{kind:?} ")), "{variant}");
+    }
+}
+
+#[test]
+fn a_core_error_keeps_its_text_and_its_kind() {
+    let err = OtError::from(ot_core::ClientError::Outdated("aucun appareil de Bob".into()));
+    assert_eq!(err.kind(), ErrorKind::RecipientOutdated);
+    assert_eq!(err.to_string(), "aucun destinataire : aucun appareil de Bob");
 }

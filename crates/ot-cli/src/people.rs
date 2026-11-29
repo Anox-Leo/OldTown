@@ -375,7 +375,7 @@ async fn joined(events: &mut Events) -> Result<UserId> {
         match events.next().await {
             Some(Event::Joined { user }) => return Ok(user),
             Some(Event::InviteFailed { reason }) => bail!("invitation refusée : {reason}"),
-            Some(Event::AuthFailed { message }) => {
+            Some(Event::AuthFailed { message, .. }) => {
                 eprintln!("authentification refusée : {message}")
             }
             Some(Event::DirectoryRejected { user, reason }) => {

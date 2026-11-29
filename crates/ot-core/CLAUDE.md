@@ -116,6 +116,12 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   et la signature vérifiée par la clé de l'expéditeur dans le roster de
   l'admin. Après le retrait d'un appareil de l'admin, le client republie le
   journal de chaque service (`Flow::Republish`, D47).
+- Erreurs : chaque `ClientError` a une sorte stable (`kind()`, `ErrorKind`
+  en `snake_case`, `error_kind.rs`), que les clients passent à leur règle
+  `userError` ; le texte (`Display`) reste le détail technique de l'admin.
+  Les codes du relais (WebSocket et HTTP) ont leur sorte une seule fois ici
+  (`ErrorKind::from_code`, `from_http`). Un cas nouveau prend une variante
+  de `ClientError` (ou une sorte existante), jamais un texte à analyser.
 - Jamais de contenu, de clé ni de jeton dans les logs `tracing`.
 - Tests : unitaires dans le crate ; les scénarios avec un vrai relais vivent
   dans `crates/ot-server/tests/` (relais en processus).
