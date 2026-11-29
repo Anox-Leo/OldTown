@@ -1,6 +1,7 @@
 package dev.oldtown.android.ui
 
 import dev.oldtown.android.ui.theme.OtTokens
+import dev.oldtown.core.FileItem
 import dev.oldtown.core.Member
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
@@ -9,9 +10,10 @@ import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-enum class DeviceKind { PHONE, TABLET, LAPTOP, DESKTOP, BROWSER, CLI, UNKNOWN, PERSON }
+enum class DeviceKind { PHONE, TABLET, LAPTOP, DESKTOP, BROWSER, CLI, UNKNOWN, PERSON, SERVICE }
 
 const val NO_CHANNEL = ""
 
@@ -77,10 +79,27 @@ fun notificationsToClear(
         .map { it.msgId }
 }
 
-fun readUntil(items: List<Received>, channel: String, me: String?): Long? {
-    val user = (parseChannel(channel) as? ChannelTarget.Person)?.user ?: return null
-    return items.filter { !it.outgoing && it.fromUser == user && inChannel(it, channel, me) }.maxOfOrNull { it.createdAtMs }
+fun readUntil(items: List<Received>, channel: String, me: String?): Long? =
+    items.filter { fromTheOtherSide(it, channel) && inChannel(it, channel, me) }.maxOfOrNull { it.createdAtMs }
+
+fun openedKey(channel: String): String = when (val t = parseChannel(channel)) {
+    is ChannelTarget.Mine -> t.device
+    is ChannelTarget.Person -> t.user
 }
+
+private fun fromTheOtherSide(item: Received, channel: String): Boolean = when (val t = parseChannel(channel)) {
+    is ChannelTarget.Mine -> !item.outgoing
+    is ChannelTarget.Person -> !item.outgoing && item.fromUser == t.user
+}
+
+fun unread(items: List<Received>, channel: String, me: String?, opened: Map<String, Long>): Int {
+    val since = opened[openedKey(channel)] ?: 0L
+    return items.count { it.createdAtMs > since && fromTheOtherSide(it, channel) && inChannel(it, channel, me) }
+}
+
+private const val MAX_COUNT = 99
+
+fun countLabel(n: Int): String = if (n > MAX_COUNT) "$MAX_COUNT+" else n.toString()
 
 fun recipientsOf(channel: String): List<String> {
     require(channel != NO_CHANNEL) { "aucun destinataire : l'envoi à tous mes appareils n'existe plus" }
@@ -243,6 +262,121 @@ fun shareTargets(
         .map { ShareTarget(userChannel(it.userId), it.name, DeviceKind.PERSON, avatarColor(it.userId)) }
         .sortedWith(order)
     return devices + others
+}
+
+data class BandEntry(
+    val channel: String,
+    val name: String,
+    val kind: DeviceKind,
+    val color: Long,
+    val unread: Int,
+    val lastAt: Long,
+)
+
+fun band(
+    members: List<Member>,
+    items: List<Received>,
+    me: String?,
+    people: List<PersonItem>,
+    opened: Map<String, Long>,
+): List<BandEntry> {
+    val profiles = mePerson(people, me)?.devices.orEmpty().associateBy { it.deviceId }
+    fun entry(channel: String, name: String, kind: DeviceKind, colorOf: String) = BandEntry(
+        channel = channel,
+        name = name,
+        kind = kind,
+        color = avatarColor(colorOf),
+        unread = unread(items, channel, me, opened),
+        lastAt = latest(items.filter { inChannel(it, channel, me) })?.createdAtMs ?: 0L,
+    )
+    val devices = members
+        .filter { it.deviceId != me && deviceKind(profiles[it.deviceId]?.kind) != DeviceKind.CLI }
+        .map { entry(it.deviceId, it.name, deviceKind(profiles[it.deviceId]?.kind), it.deviceId) }
+    val services = people
+        .filter { it.isService }
+        .map { entry(userChannel(it.userId), it.name, DeviceKind.SERVICE, it.userId) }
+    return (devices + services).sortedWith(
+        compareByDescending<BandEntry> { it.lastAt }
+            .thenBy { it.kind == DeviceKind.SERVICE }
+            .thenBy(byName) { it.name },
+    )
+}
+
+data class PersonRow(
+    val channel: String,
+    val name: String,
+    val color: Long,
+    val last: Received?,
+    val unread: Int,
+)
+
+fun personRows(people: List<PersonItem>, items: List<Received>, me: String?, opened: Map<String, Long>): List<PersonRow> {
+    val meUser = mePerson(people, me)?.userId
+    return people
+        .filter { it.userId != meUser && !it.isService }
+        .map { p ->
+            val channel = userChannel(p.userId)
+            PersonRow(
+                channel = channel,
+                name = p.name,
+                color = avatarColor(p.userId),
+                last = latest(items.filter { inChannel(it, channel, me) }),
+                unread = unread(items, channel, me, opened),
+            )
+        }
+        .sortedWith(compareByDescending<PersonRow> { it.last?.createdAtMs ?: 0L }.thenBy(byName) { it.name })
+}
+
+enum class Attachment { NONE, PHOTO, VIDEO, DOCUMENT }
+
+data class LastLine(val attachment: Attachment, val text: String)
+
+fun isMine(item: Received): Boolean = item.outgoing || (item.fromUser == null && item.toUser != null)
+
+private fun FileItem.isPhoto() = mime.startsWith("image/")
+
+private fun FileItem.isVideo() = mime.startsWith("video/")
+
+fun duration(ms: Long): String {
+    val s = ms / 1000
+    val (h, m, sec) = Triple(s / 3600, s / 60 % 60, s % 60)
+    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, sec) else String.format(Locale.ROOT, "%d:%02d", m, sec)
+}
+
+private fun describe(files: List<FileItem>): Pair<Attachment, String>? {
+    val n = files.size
+    val one = files.singleOrNull()
+    return when {
+        n == 0 -> null
+        files.all { it.isPhoto() } -> Attachment.PHOTO to if (n == 1) "Photo" else "$n photos"
+        files.all { it.isVideo() } -> Attachment.VIDEO to
+            if (n > 1) "$n vidéos" else one?.durationMs?.let { "Vidéo · " + duration(it.toLong()) } ?: "Vidéo"
+        files.all { it.isPhoto() || it.isVideo() } -> Attachment.PHOTO to "$n photos et vidéos"
+        one != null -> Attachment.DOCUMENT to one.name
+        else -> Attachment.DOCUMENT to "$n fichiers"
+    }
+}
+
+fun lastLine(item: Received): LastLine {
+    val text = item.body.replace(SPACES, " ").trim().take(200)
+    val files = item.files.ifEmpty { listOfNotNull(item.file) }
+    val (attachment, label) = describe(files) ?: (Attachment.NONE to text)
+    val shown = if (item.files.isNotEmpty() && text.isNotEmpty()) text else label
+    return LastLine(attachment, if (isMine(item)) "Vous : $shown" else shown)
+}
+
+private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.FRENCH)
+private val DAY_MONTH = DateTimeFormatter.ofPattern("dd/MM", Locale.FRENCH)
+
+fun listDate(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    val days = ChronoUnit.DAYS.between(at.toLocalDate(), Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
+    return when (days) {
+        0L -> HOUR.format(at)
+        1L -> "Hier"
+        in 2L..6L -> WEEKDAY.format(at)
+        else -> DAY_MONTH.format(at)
+    }
 }
 
 private val SPACES = Regex("""\s+""")

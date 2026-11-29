@@ -258,6 +258,7 @@ fun DeviceKind.icon(): ImageVector = when (this) {
     DeviceKind.CLI -> OtIcons.Cli
     DeviceKind.UNKNOWN -> OtIcons.Unknown
     DeviceKind.PERSON -> OtIcons.Users
+    DeviceKind.SERVICE -> OtIcons.Bot
 }
 
 @Composable

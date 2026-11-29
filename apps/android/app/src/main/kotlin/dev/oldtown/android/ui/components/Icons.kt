@@ -142,6 +142,15 @@ object OtIcons {
         "M7 19h5",
         "M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
     )
+    val Bot = icon(
+        "bot",
+        "M12 8V4H8",
+        "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",
+        "M2 14h2",
+        "M20 14h2",
+        "M15 13v2",
+        "M9 13v2",
+    )
     val Cli = icon("cli", "m4 17 6-6-6-6", "M12 19h8")
     val Plus = icon("plus", "M5 12h14", "M12 5v14")
 }

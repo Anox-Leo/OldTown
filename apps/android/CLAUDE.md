@@ -60,7 +60,13 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `deviceKind`, `avatarColor`, `conversations`, `personConversations`,
   `railPeople`, `unread`, `initials`, `shareTargets`), recopiées de
   l'extension et testées sous JVM avec les cas de `people.spec.ts` : les
-  garder identiques à `devices.ts`, `channelOf` et `inChannel`. La catégorie
+  garder identiques à `devices.ts`, `channelOf` et `inChannel`. Règles de
+  l'accueil v1.2 (E1), écrites ici d'abord et reprises par l'extension
+  (H1) avec les mêmes cas : `band` (mes appareils hors CLI et les
+  services, par activité), `personRows` (une ligne par personne),
+  `unread` par canal (`openedKey` : l'appareil, ou la personne),
+  `countLabel` (« 99+ »), `lastLine` (dernier message, pièce jointe en
+  quelques mots), `listDate`. La catégorie
   d'un appareil est celle qu'il déclare dans l'annuaire (note 0068), jamais
   devinée au nom.
 - **Personnes** (étape 10) : `RelayHub` tient l'annuaire vérifié

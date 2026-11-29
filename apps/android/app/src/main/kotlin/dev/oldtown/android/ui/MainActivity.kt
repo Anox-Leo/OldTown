@@ -165,8 +165,12 @@ private fun App() {
                     Notifications.clearRead(context, channel)
                     val now = RelayHub.state.value
                     val until = readUntil(now.history, channel, now.device?.deviceId)
-                    val target = parseChannel(channel) as? ChannelTarget.Person
-                    if (target != null && until != null) RelayHub.markRead(context, target.user, until)
+                    if (until != null) {
+                        when (val target = parseChannel(channel)) {
+                            is ChannelTarget.Person -> RelayHub.markRead(context, target.user, until)
+                            is ChannelTarget.Mine -> RelayHub.markOpenedHere(context, target.device, until)
+                        }
+                    }
                 })
                 Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop)
                 Screen.Admin -> AdminScreen(hub, onBack = pop, open = { stack.add(it) })
