@@ -15,6 +15,7 @@ const at = (n: number) => new Date(Date.UTC(2026, 9, 15, 10, n)).toISOString();
 describe('devices', () => {
   it('le type vient du profil, jamais du nom', () => {
     expect(deviceKind('browser')).toBe('browser');
+    expect(deviceKind('tablet')).toBe('tablet');
     expect(deviceKind('phone')).toBe('phone');
     expect(deviceKind(undefined)).toBe('unknown');
   });

@@ -17,6 +17,7 @@ import {
   userChannel,
 } from '../shared/api';
 import type {
+  ComputerKind,
   Connection,
   DeviceView,
   DirectoryAlert,
@@ -620,6 +621,7 @@ export class Engine {
             id: this.device.id,
             name: this.device.name,
             serverUrl: this.device.serverUrl,
+            ...(this.device.kind ? { kind: this.device.kind } : {}),
           };
           await this.deps.kv.set({ [DEVICE]: this.device });
         }
@@ -683,7 +685,11 @@ export class Engine {
       throw new Error('cette extension est déjà dans un groupe : l’oublier d’abord');
   }
 
-  async setupOffer(serverUrl: string, name: string): Promise<StateView> {
+  async setupOffer(
+    serverUrl: string,
+    name: string,
+    kind: ComputerKind = 'laptop',
+  ): Promise<StateView> {
     this.ensureNotInGroup();
     const url = checkServerUrl(serverUrl);
     await this.resetDevice();
@@ -697,14 +703,19 @@ export class Engine {
       throw e;
     }
     await this.persistVault();
-    this.device = { id, name: name.trim(), serverUrl: url };
+    this.device = { id, name: name.trim(), serverUrl: url, kind };
     await this.deps.kv.set({ [DEVICE]: this.device });
     this.startClient();
     this.changed();
     return this.state();
   }
 
-  async setupCode(text: string, serverUrl: string, name: string): Promise<StateView> {
+  async setupCode(
+    text: string,
+    serverUrl: string,
+    name: string,
+    kind: ComputerKind = 'laptop',
+  ): Promise<StateView> {
     this.ensureNotInGroup();
     const join = JSON.parse(parseJoin(text)) as { server_url: string | null; code: string };
     const url = checkServerUrl(join.server_url ?? serverUrl);
@@ -727,7 +738,7 @@ export class Engine {
     this.openCore(redeemed.device_id);
     const env = (this.core as Core).startJoin(join.code, redeemed.sponsor, deviceName);
     await this.persistVault();
-    this.device = { id: redeemed.device_id, name: deviceName, serverUrl: url };
+    this.device = { id: redeemed.device_id, name: deviceName, serverUrl: url, kind };
     await this.deps.kv.set({ [DEVICE]: this.device });
     this.startClient();
     await this.client?.queue(env);
@@ -735,7 +746,7 @@ export class Engine {
     return this.state();
   }
 
-  async setupInvite(text: string, name: string): Promise<StateView> {
+  async setupInvite(text: string, name: string, kind: ComputerKind = 'laptop'): Promise<StateView> {
     this.ensureNotInGroup();
     const invite = JSON.parse(parseInvite(text.trim())) as { server_url: string; code: string };
     const url = checkServerUrl(invite.server_url);
@@ -767,7 +778,13 @@ export class Engine {
     }
     await this.persistVault();
     this.openCore(redeemed.device);
-    this.device = { id: redeemed.device, name: deviceName, serverUrl: url, invited: true };
+    this.device = {
+      id: redeemed.device,
+      name: deviceName,
+      serverUrl: url,
+      kind,
+      invited: true,
+    };
     await this.deps.kv.set({ [DEVICE]: this.device });
     this.startClient();
     this.changed();

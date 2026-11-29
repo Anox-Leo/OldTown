@@ -18,7 +18,7 @@ function open(): Promise<Engine> {
 }
 
 async function pairWith(phone: Cli, engine: Engine, relay: Relay, name: string): Promise<void> {
-  const state = await engine.setupOffer(relay.url, name);
+  const state = await engine.setupOffer(relay.url, name, 'desktop');
   if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
   await phone.run('pair', 'sponsor', state.pending.text);
   await eventually('groupe adopté', () => engine.state().phase === 'ready' || undefined);
@@ -70,6 +70,11 @@ describe('extension, appareil de l’admin', () => {
     });
     expect(state.admin).toBe(true);
     expect(state.rootMissing).toBeUndefined();
+    const kind = await eventually('catégorie déclarée', () => {
+      const s = engine.state();
+      return s.people[0]?.devices.find((d) => d.device_id === s.device?.id)?.kind;
+    });
+    expect(kind).toBe('desktop');
     expect(state.people.map((p) => p.name)).toEqual(['Alice']);
     await expect(engine.adminInit()).rejects.toThrow(/déjà publié/);
   }, 60_000);

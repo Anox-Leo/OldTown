@@ -56,7 +56,7 @@ l'interface.
   liste, un appareil par ligne (plus récent d'abord ; plus de « Tous mes
   appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
   conversation, et `send` refuse un destinataire vide), avatar (type déclaré au relais, note 0068 : l'extension
-  déclare `browser` ; sans type, pictogramme neutre ; couleur tirée de l'id :
+  déclare `laptop` ou `desktop`, choisi à l'appairage, note 0084 ; sans type, pictogramme neutre ; couleur tirée de l'id :
   `devices.ts`) et dernier message ; un clic ouvre la conversation
   (`chat.ts`, canal ouvert = `recipient`) : flèche de retour, présence
   d'après `devices` (toutes les 15 s), bulles envoyées à droite et reçues à
