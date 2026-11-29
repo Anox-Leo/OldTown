@@ -10,6 +10,7 @@ import {
   userChannel,
 } from '../shared/api';
 import { humanSize } from '../shared/format';
+import { postSummary } from '../shared/post';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
@@ -234,6 +235,9 @@ async function handle(req: Request): Promise<unknown> {
         size: req.size,
         to: req.to,
       });
+    case 'send-post':
+      await e.setRecipient(req.to);
+      return e.sendPost(req.text, req.files, req.to);
     case 'setup-invite':
       return e.setupInvite(req.text, req.name, req.kind);
     case 'mark-read':
@@ -626,13 +630,17 @@ async function notify(e: Engine, item: Item): Promise<void> {
     type: 'basic',
     iconUrl: 'icons/icon-128.png',
     title: senderTitle(e, item),
-    message: file ? `📎 ${file.name} (${humanSize(file.size)})` : item.body.slice(0, 500),
+    message: file
+      ? `📎 ${file.name} (${humanSize(file.size)})`
+      : item.files
+        ? item.body.slice(0, 500) || postSummary(item.files)
+        : item.body.slice(0, 500),
     contextMessage: file
       ? hint[fileAction(item)]
       : isWebLink(item)
         ? 'Cliquer pour ouvrir'
         : undefined,
-    buttons: file ? undefined : [{ title: 'Copier' }],
+    buttons: file || (item.files && !item.body) ? undefined : [{ title: 'Copier' }],
   });
 }
 

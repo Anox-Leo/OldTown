@@ -11,6 +11,7 @@ import {
 import {
   HISTORY_LEN,
   alertsOnArrival,
+  filesOf,
   lastSeen,
   parseChannel,
   primaryOf,
@@ -28,6 +29,7 @@ import type {
   PendingView,
   PersonDeviceView,
   PersonView,
+  PostFileRequest,
   Push,
   RelayDevice,
   StateView,
@@ -106,6 +108,7 @@ interface Outgoing {
   mime: string;
   size: number;
   to: string;
+  post?: { id: string; text: string; index: number; thumb?: string; durationMs?: number };
 }
 
 type Pending = { kind: 'offer'; qr: string; expires_at: string } | { kind: 'join' };
@@ -461,9 +464,10 @@ export class Engine {
     if (granted) {
       void this.resumeOutgoing();
       for (const item of await this.history()) {
-        const f = item.file;
-        if (f && !f.cached && f.error === NO_RELAY_ACCESS && f.size <= AUTO_CACHE_MAX) {
-          void this.cacheFile(item.msgId);
+        for (const f of filesOf(item)) {
+          if (!f.cached && f.error === NO_RELAY_ACCESS && f.size <= AUTO_CACHE_MAX) {
+            void this.cacheFile(item.msgId, f.blobId);
+          }
         }
       }
     }
@@ -535,15 +539,32 @@ export class Engine {
         await this.addToHistory(item);
         this.push({ type: 'item', item });
         void this.pruneCache().catch((err: unknown) => this.log('nettoyage des fichiers', err));
-        const auto =
-          e.size <= AUTO_CACHE_MAX &&
-          !!this.deps.files &&
-          alertsOnArrival(item, primaryOf(this.state()));
-        if (auto && !this.relayAccess) {
-          await this.updateFile(e.msg_id, { error: NO_RELAY_ACCESS });
-        } else if (auto) {
-          void this.cacheFile(e.msg_id);
-        }
+        await this.autoCache(item);
+        return;
+      }
+      case 'post': {
+        const item: Item = {
+          msgId: e.msg_id,
+          from: e.from,
+          fromName: this.nameOf(e.from),
+          createdAt: e.created_at,
+          kind: 'post',
+          body: e.text ?? '',
+          files: e.files.map((f) => ({
+            blobId: f.blob_id,
+            name: f.name,
+            mime: f.mime,
+            size: f.size,
+            ...(f.thumb ? { thumb: f.thumb } : {}),
+            ...(f.duration_ms !== undefined ? { durationMs: f.duration_ms } : {}),
+          })),
+          to: e.to ?? [],
+          ...origin(e),
+        };
+        await this.addToHistory(item);
+        this.push({ type: 'item', item });
+        void this.pruneCache().catch((err: unknown) => this.log('nettoyage des fichiers', err));
+        await this.autoCache(item);
         return;
       }
       case 'otp': {
@@ -635,6 +656,16 @@ export class Engine {
         break;
     }
     this.changed();
+  }
+
+  private async autoCache(item: Item): Promise<void> {
+    if (!this.deps.files || !alertsOnArrival(item, primaryOf(this.state()))) return;
+    for (const f of filesOf(item)) {
+      if (f.size > AUTO_CACHE_MAX) continue;
+      if (!this.relayAccess)
+        await this.updateFile(item.msgId, { error: NO_RELAY_ACCESS }, f.blobId);
+      else void this.cacheFile(item.msgId, f.blobId);
+    }
   }
 
   private alert(a: DirectoryAlert): void {
@@ -874,7 +905,7 @@ export class Engine {
 
   private async recordSent(
     env: string,
-    content: Pick<Item, 'kind' | 'body' | 'file'>,
+    content: Pick<Item, 'kind' | 'body' | 'file' | 'files'>,
     to: string,
   ): Promise<void> {
     const device = this.device;
@@ -995,7 +1026,14 @@ export class Engine {
 
   private async resumeOutgoing(): Promise<void> {
     if (!this.deps.files || !this.group() || !this.relayAccess) return;
+    const posts = new Set<string>();
     for (const file of await this.outgoing()) {
+      if (file.post) {
+        if (posts.has(file.post.id) || this.running.has(file.post.id)) continue;
+        posts.add(file.post.id);
+        void this.runPost(file.post.id).catch((e: unknown) => this.log('reprise d’un envoi', e));
+        continue;
+      }
       if (this.running.has(file.path)) continue;
       void this.runUpload(file).catch((e: unknown) => this.log('reprise d’un envoi', e));
     }
@@ -1003,20 +1041,152 @@ export class Engine {
 
   async cancelUpload(path: string): Promise<void> {
     const { transfers, files } = this.ready();
-    const file = (await this.outgoing()).find((o) => o.path === path);
-    if (file) await transfers.cancelUpload(path, file.size);
-    await this.editOutgoing((list) => list.filter((o) => o.path !== path));
-    await files.remove(path);
-    this.setProgress(undefined, path);
+    const list = await this.outgoing();
+    const file = list.find((o) => o.path === path);
+    const post = file?.post?.id;
+    const group = post ? list.filter((o) => o.post?.id === post) : file ? [file] : [];
+    for (const o of group) await transfers.cancelUpload(o.path, o.size);
+    const paths = new Set([path, ...group.map((o) => o.path)]);
+    await this.editOutgoing((all) => all.filter((o) => !paths.has(o.path)));
+    for (const p of paths) {
+      await files.remove(p);
+      this.setProgress(undefined, p);
+    }
   }
 
-  updateFile(msgId: string, change: Partial<FileView>): Promise<Item | undefined> {
+  async sendPost(text: string, parts: PostFileRequest[], to: string): Promise<string> {
+    this.ready();
+    if (!to) throw new Error(NO_RECIPIENT);
+    if (parts.length === 0) throw new Error('aucun fichier');
+    if (!(await this.refreshRelayAccess())) throw new Error(NO_RELAY_ACCESS);
+    const id = `post-${crypto.randomUUID()}`;
+    const added: Outgoing[] = parts.map((p, index) => ({
+      path: p.path,
+      name: p.name,
+      mime: p.mime,
+      size: p.size,
+      to,
+      post: {
+        id,
+        text,
+        index,
+        ...(p.thumb ? { thumb: p.thumb } : {}),
+        ...(p.durationMs !== undefined ? { durationMs: p.durationMs } : {}),
+      },
+    }));
+    await this.editOutgoing((list) => [...list, ...added]);
+    return this.runPost(id);
+  }
+
+  private async runPost(id: string): Promise<string> {
+    const { client, transfers, files } = this.ready();
+    if (this.running.has(id)) throw new Error('envoi déjà en cours');
+    this.running.add(id);
+    const parts = (await this.outgoing())
+      .filter((o) => o.post?.id === id)
+      .sort((a, b) => (a.post?.index ?? 0) - (b.post?.index ?? 0));
+    const first = parts[0];
+    try {
+      if (!first?.post) throw new Error('envoi introuvable');
+      const text = first.post.text.trim();
+      const core = this.core as Core;
+      const target = parseChannel(first.to);
+      let to: string[] = target.device ? [target.device] : [];
+      if (target.user !== undefined) {
+        await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
+        to = JSON.parse(core.recipients(target.user)) as string[];
+      }
+      const thumbs = keepThumbs(
+        parts.map((p) => p.post?.thumb),
+        core.postThumbsThatFit(
+          JSON.stringify({
+            ...(text ? { text } : {}),
+            to,
+            ...(target.user !== undefined ? { to_user: target.user } : {}),
+            files: parts.map((p) => ({
+              name: p.name,
+              mime: p.mime,
+              size: p.size,
+              ...(p.post?.thumb ? { thumb: p.post.thumb } : {}),
+              ...(p.post?.durationMs !== undefined ? { duration_ms: p.post.durationMs } : {}),
+            })),
+          }),
+        ),
+      );
+      const views: FileView[] = [];
+      for (const [i, p] of parts.entries()) {
+        const view = (done: number, error?: string): TransferView => ({
+          id: p.path,
+          direction: 'up',
+          name: p.name,
+          done,
+          total: p.size,
+          error,
+        });
+        try {
+          const { blobId } = await transfers.upload(
+            { sourceId: p.path, name: p.name, mime: p.mime, to, toUser: target.user },
+            await files.source(p.path),
+            (done) => this.setProgress(view(done), p.path),
+            false,
+          );
+          const thumb = thumbs[i];
+          views.push({
+            blobId,
+            name: p.name,
+            mime: p.mime,
+            size: p.size,
+            ...(thumb ? { thumb } : {}),
+            ...(p.post?.durationMs !== undefined ? { durationMs: p.post.durationMs } : {}),
+          });
+        } catch (e) {
+          this.setProgress(view(0, message(e)), p.path);
+          throw e;
+        }
+      }
+      const envs = JSON.parse(
+        core.sealPost(
+          JSON.stringify({
+            ...(text ? { text } : {}),
+            files: parts.map((p, i) => ({
+              source_id: p.path,
+              ...(thumbs[i] ? { thumb: thumbs[i] } : {}),
+              ...(p.post?.durationMs !== undefined ? { duration_ms: p.post.durationMs } : {}),
+            })),
+          }),
+        ),
+      ) as unknown[];
+      const sealed = envs.map((env) => JSON.stringify(env));
+      const head = sealed[0];
+      if (!head) throw new Error('envoi vide');
+      await this.recordSent(head, { kind: 'post', body: text, files: views }, first.to);
+      let msgId = '';
+      for (const env of sealed) {
+        const queued = await client.queue(env);
+        msgId ||= queued;
+      }
+      for (const p of parts) {
+        await transfers.uploadSent(p.path);
+        await files.remove(p.path);
+        this.setProgress(undefined, p.path);
+      }
+      const done = new Set(parts.map((p) => p.path));
+      await this.editOutgoing((list) => list.filter((o) => !done.has(o.path)));
+      return msgId;
+    } finally {
+      this.running.delete(id);
+    }
+  }
+
+  updateFile(msgId: string, change: Partial<FileView>, blobId?: string): Promise<Item | undefined> {
+    const match = (f: FileView) => blobId === undefined || f.blobId === blobId;
     return this.updateItem(
       msgId,
       {},
-      (i) => !!i.file,
+      (i) => filesOf(i).some(match),
       (i) => {
-        i.file = { ...(i.file as FileView), ...change };
+        if (i.file && match(i.file)) i.file = { ...i.file, ...change };
+        if (i.files) i.files = i.files.map((f) => (match(f) ? { ...f, ...change } : f));
       },
     );
   }
@@ -1090,18 +1260,19 @@ export class Engine {
     } catch (e) {
       this.log('fin du retrait non signalée au relais', e);
     }
-    await this.updateFile(msgId, { cached: true, error: undefined });
+    await this.updateFile(msgId, { cached: true, error: undefined }, blobId);
   }
 
-  async cacheFile(msgId: string): Promise<void> {
+  async cacheFile(msgId: string, blobId?: string): Promise<void> {
     const item = await this.item(msgId);
-    const file = item?.file;
-    if (!file || file.cached || this.running.has(msgId)) return;
+    const file = item && filesOf(item).find((f) => blobId === undefined || f.blobId === blobId);
+    const key = item?.files ? (file?.blobId ?? msgId) : msgId;
+    if (!file || file.cached || this.running.has(key)) return;
     if (!(await this.refreshRelayAccess())) {
-      await this.updateFile(msgId, { error: NO_RELAY_ACCESS });
+      await this.updateFile(msgId, { error: NO_RELAY_ACCESS }, file.blobId);
       return;
     }
-    this.running.add(msgId);
+    this.running.add(key);
     const hasher = new Hasher();
     let done = 0;
     try {
@@ -1111,8 +1282,8 @@ export class Engine {
         done += plain.length;
         plain.fill(0);
         this.setProgress(
-          { id: msgId, direction: 'down', name: file.name, done, total: file.size },
-          msgId,
+          { id: key, direction: 'down', name: file.name, done, total: file.size },
+          key,
         );
       }
       await this.verified(file.blobId, msgId, hasher.finish());
@@ -1122,11 +1293,11 @@ export class Engine {
           ? e.message
           : `réception impossible : ${message(e)}`;
       this.log('copie d’un fichier reçu', e);
-      await this.updateFile(msgId, { error });
+      await this.updateFile(msgId, { error }, file.blobId);
     } finally {
       hasher.free();
-      this.running.delete(msgId);
-      this.setProgress(undefined, msgId);
+      this.running.delete(key);
+      this.setProgress(undefined, key);
     }
   }
 
@@ -1139,8 +1310,8 @@ export class Engine {
         status: 404,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
-    const item = (await this.history()).find((i) => i.file?.blobId === blobId);
-    const file = item?.file;
+    const item = (await this.history()).find((i) => filesOf(i).some((f) => f.blobId === blobId));
+    const file = item && filesOf(item).find((f) => f.blobId === blobId);
     if (!item || !file) return notFound();
     let g: Geometry;
     try {
@@ -1209,9 +1380,7 @@ export class Engine {
     const files = this.deps.files;
     const core = this.core;
     if (!files || !core) return;
-    const kept = new Set(
-      (await this.history()).map((i) => i.file?.blobId).filter((b): b is string => !!b),
-    );
+    const kept = new Set((await this.history()).flatMap((i) => filesOf(i).map((f) => f.blobId)));
     const offers = JSON.parse(core.files()) as { blob_id: string }[];
     let changed = false;
     for (const o of offers) {
@@ -1337,4 +1506,19 @@ function parseOpened(bytes: Uint8Array): Record<string, string> {
   } catch {
     return {};
   }
+}
+
+export function keepThumbs(
+  thumbs: readonly (string | undefined)[],
+  keep: number,
+): (string | undefined)[] {
+  let extra = thumbs.filter(Boolean).length - keep;
+  const out = [...thumbs];
+  for (let i = out.length - 1; i >= 0 && extra > 0; i--) {
+    if (out[i]) {
+      out[i] = undefined;
+      extra--;
+    }
+  }
+  return out;
 }

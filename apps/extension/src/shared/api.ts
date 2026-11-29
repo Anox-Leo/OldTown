@@ -85,8 +85,19 @@ export interface FileView {
   name: string;
   mime: string;
   size: number;
+  thumb?: string;
+  durationMs?: number;
   cached?: boolean;
   error?: string;
+}
+
+export interface PostFileRequest {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  thumb?: string;
+  durationMs?: number;
 }
 
 export interface TransferView {
@@ -111,9 +122,10 @@ export interface Item {
   from: string;
   fromName: string;
   createdAt: string;
-  kind: 'text' | 'link' | 'file' | 'otp';
+  kind: 'text' | 'link' | 'file' | 'otp' | 'post';
   body: string;
   file?: FileView;
+  files?: FileView[];
   otp?: OtpView;
   outgoing?: boolean;
   to?: string[];
@@ -126,6 +138,10 @@ export interface Item {
 }
 
 export const HISTORY_LEN = 100;
+
+export function filesOf(item: Item): FileView[] {
+  return item.files ?? (item.file ? [item.file] : []);
+}
 
 export const USER_CHANNEL = 'user:';
 
@@ -264,6 +280,7 @@ export type Request =
   | { type: 'set-server-url'; url: string }
   | { type: 'forget' }
   | { type: 'send-file'; path: string; name: string; mime: string; size: number; to: string }
+  | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
   | { type: 'mark-read'; channel: string }
   | { type: 'dismiss-lost' }
   | { type: 'refresh-directory' }

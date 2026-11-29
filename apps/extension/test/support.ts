@@ -7,7 +7,9 @@ import { promisify } from 'node:util';
 
 import { initSync } from '../src/wasm/ot_wasm.js';
 import type { ClientStorage } from '../src/background/client';
+import type { FileStorage } from '../src/background/engine';
 import type { KeyValue } from '../src/background/secrets';
+import type { ByteSource } from '../src/background/transfer';
 
 export const ROOT = path.resolve(__dirname, '../../..');
 const run = promisify(execFile);
@@ -268,5 +270,48 @@ export class Cli {
     proc.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
     const code = await eventually('code d’appairage', () => /\b(ot1-\S+)/.exec(out)?.[1]);
     return { code, done };
+  }
+}
+
+export class MemFiles implements FileStorage {
+  readonly files = new Map<string, Uint8Array>();
+  reads = 0;
+  failAfter = Infinity;
+
+  async source(p: string): Promise<ByteSource> {
+    const data = this.files.get(p);
+    if (!data) throw new Error(`absent : ${p}`);
+    return {
+      size: data.length,
+      read: async (offset, length) => {
+        if (++this.reads > this.failAfter) throw new Error('service worker arrêté');
+        return data.slice(offset, offset + length);
+      },
+    };
+  }
+
+  async getChunk(blobId: string, index: number): Promise<Uint8Array | undefined> {
+    return this.files.get(`cache/${blobId}/${index}`);
+  }
+
+  async putChunk(blobId: string, index: number, sealed: Uint8Array): Promise<void> {
+    this.files.set(`cache/${blobId}/${index}`, sealed);
+  }
+
+  async removeCache(blobId: string): Promise<void> {
+    for (const k of [...this.files.keys()]) {
+      if (k.startsWith(`cache/${blobId}/`)) this.files.delete(k);
+    }
+  }
+
+  async listCache(): Promise<string[]> {
+    const ids = [...this.files.keys()]
+      .filter((k) => k.startsWith('cache/'))
+      .map((k) => k.split('/')[1] ?? '');
+    return [...new Set(ids)];
+  }
+
+  async remove(p: string): Promise<void> {
+    this.files.delete(p);
   }
 }

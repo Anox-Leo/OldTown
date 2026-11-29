@@ -188,6 +188,7 @@ export class Transfers {
     file: { sourceId: string; name: string; mime: string; to: string[]; toUser?: string },
     source: ByteSource,
     onProgress?: Progress,
+    seal = true,
   ): Promise<{ env: string; blobId: string }> {
     const core = this.deps.core;
     let up: Upload | undefined;
@@ -253,7 +254,7 @@ export class Transfers {
       }
     };
     await allOrFirstError(Array.from({ length: this.t.parallel }, worker));
-    return { env: core.sealFile(file.sourceId), blobId: geo.blob_id };
+    return { env: seal ? core.sealFile(file.sourceId) : '', blobId: geo.blob_id };
   }
 
   async uploadSent(sourceId: string): Promise<void> {

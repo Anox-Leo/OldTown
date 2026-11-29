@@ -122,7 +122,12 @@ l'interface.
   `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
 - **Fichiers envoyés** (étape 5, notes 0026, 0027, 0029) : le trombone de
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
-  l'OPFS (`outgoing/<id>`), puis le service worker l'envoie.
+  l'OPFS (`outgoing/<id>`), puis le service worker l'envoie. Un envoi
+  groupé (`send-post`, note 0081) dépose chaque fichier, puis scelle un
+  seul `post` (`sealPost`, vignettes réduites par `postThumbsThatFit`,
+  `keepThumbs`) ; vers un appareil sans `post-v1`, le cœur fait le repli
+  en messages séparés. Un seul élément d'historique (`kind: 'post'`,
+  `files`). Reprise et annulation par envoi entier (`Outgoing.post`).
 - **Fichiers reçus** (note 0029) : le service worker répond lui-même aux
   adresses `chrome-extension://<id>/f/<blob_id>/<nom>` (événement `fetch`,
   `fileResponse` du moteur), en flux, depuis une copie **chiffrée** dans
