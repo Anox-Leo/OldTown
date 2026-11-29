@@ -53,7 +53,8 @@ import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.OtCard
 import dev.oldtown.android.ui.components.OtIcons
-import dev.oldtown.android.ui.theme.OldTownTheme
+import dev.oldtown.android.ui.theme.AppearanceStore
+import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.OtException
@@ -75,8 +76,9 @@ class ShareActivity : ComponentActivity() {
             streams(intent),
         )
         val direct = Shortcuts.targetOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))
+        AppearanceStore.load(this)
         setContent {
-            OldTownTheme {
+            OldTownAppTheme {
                 ShareSheet(content, direct, onDone = { finish() })
             }
         }

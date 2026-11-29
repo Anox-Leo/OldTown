@@ -96,6 +96,11 @@ class ScreensCaptureTest(private val theme: String) {
     }
 
     @Test
+    fun settingsAsAdmin() = capture("reglages-admin") {
+        SettingsScreen(Sample.admin, onBack = {})
+    }
+
+    @Test
     fun settings() = capture("reglages") {
         SettingsScreen(Sample.hub, onBack = {})
     }

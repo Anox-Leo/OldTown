@@ -41,7 +41,8 @@ import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
 import dev.oldtown.android.ui.components.BannerKind
-import dev.oldtown.android.ui.theme.OldTownTheme
+import dev.oldtown.android.ui.theme.AppearanceStore
+import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +52,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) openFrom(intent)
-        setContent { OldTownTheme { App() } }
+        AppearanceStore.load(this)
+        setContent { OldTownAppTheme { App() } }
     }
 
     override fun onNewIntent(intent: Intent) {
