@@ -4,6 +4,7 @@ import {
   HISTORY_LEN,
   type Item,
   POPUP_PORT,
+  RequestError,
   type Push,
   type Reply,
   type Request,
@@ -43,7 +44,7 @@ export class BackgroundService {
   async request<T>(req: Request): Promise<T> {
     const reply = (await chrome.runtime.sendMessage(req)) as Reply<T> | undefined;
     if (!reply) throw new Error('le service worker ne répond pas');
-    if (!reply.ok) throw new Error(reply.error);
+    if (!reply.ok) throw new RequestError(reply.error, reply.code);
     return reply.value;
   }
 

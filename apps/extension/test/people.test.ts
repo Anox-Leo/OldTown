@@ -149,6 +149,21 @@ describe('extension, appareil de l’admin', () => {
           .people.find((p) => p.user === engine.state().me)
           ?.devices.find((d) => d.device_id === phoneId)?.kind === 'phone' || undefined,
     );
+    await engine.renameDevice(phoneId, 'alice-tel');
+    expect(engine.state().group?.members.find((m) => m.device_id === phoneId)?.name).toBe(
+      'alice-tel',
+    );
+    await eventually(
+      'nouveau nom relu',
+      () =>
+        engine
+          .state()
+          .people.find((p) => p.user === engine.state().me)
+          ?.devices.find((d) => d.device_id === phoneId)?.name === 'alice-tel' || undefined,
+    );
+    await expect(engine.renameDevice(phoneId, 'alice-chrome')).rejects.toMatchObject({
+      code: 'name_taken',
+    });
     const epoch = engine.state().group?.epoch ?? 0;
     await engine.removeDevice(phoneId);
     expect(engine.state().group?.epoch).toBeGreaterThan(epoch);
@@ -161,7 +176,7 @@ describe('extension, appareil de l’admin', () => {
     const seen = await bob.run('users');
     expect(seen.stdout).toContain('Alice (admin)');
     expect(seen.stdout).toContain('alice-chrome');
-    expect(seen.stdout).not.toContain('alice-phone');
+    expect(seen.stdout).not.toContain('alice-tel');
   }, 90_000);
 
   it('révoque Robert', async () => {

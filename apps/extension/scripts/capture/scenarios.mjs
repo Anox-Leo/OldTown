@@ -5,7 +5,8 @@ const at = (minutesAgo) => new Date(now - minutesAgo * 60_000).toISOString();
 const mine = [
   { device_id: 'dev_mac', name: 'MacBook', kind: 'laptop' },
   { device_id: 'dev_pixel', name: 'Pixel 8', kind: 'phone', default: true },
-  { device_id: 'dev_tab', name: 'Tablette', kind: 'tablet' },
+  { device_id: 'dev_tab', name: 'Tablette', kind: 'tablet', online: false },
+  { device_id: 'dev_cli', name: 'serveur', kind: 'cli', online: false },
 ];
 
 const device = (d, online = true) => ({
@@ -51,6 +52,13 @@ const people = [
     role: 'service',
     muted: false,
     devices: [device({ device_id: 'dev_gmail', name: 'otp-relay', kind: 'cli' })],
+  },
+  {
+    user: 'usr_bilan',
+    name: 'Bilan',
+    role: 'service',
+    muted: true,
+    devices: [device({ device_id: 'dev_bilan', name: 'ot-diag', kind: 'cli' })],
   },
 ];
 
@@ -123,6 +131,31 @@ const items = [
   }),
 ];
 
+const relay = [
+  ...mine.map((d) => ({ id: d.device_id, name: d.name, online: true, member: true })),
+  { id: 'dev_old', name: 'ancien-portable', online: false, member: false },
+];
+
+function settings(name, over, act) {
+  return {
+    name,
+    page: 'options.html',
+    width: 600,
+    height: 900,
+    fullPage: true,
+    state: { ...ready, ...over },
+    items,
+    replies: { devices: relay },
+    act: act
+      ? async (page) => {
+          await page.waitForSelector('app-my-devices .dev');
+          await act(page);
+          await page.waitForSelector('.dialog');
+        }
+      : undefined,
+  };
+}
+
 export const scenarios = [
   {
     name: 'appairage',
@@ -146,16 +179,10 @@ export const scenarios = [
       await page.waitForSelector('app-chat');
     },
   },
-  ...[false, true].map((admin) => ({
-    name: admin ? 'reglages-admin' : 'reglages',
-    page: 'options.html',
-    width: 720,
-    height: 900,
-    fullPage: true,
-    state: { ...ready, admin },
-    items,
-    replies: {
-      devices: mine.map((d) => ({ id: d.device_id, name: d.name, online: true, member: true })),
-    },
-  })),
+  ...[false, true].map((admin) => settings(admin ? 'reglages-admin' : 'reglages', { admin })),
+  settings('reglages-principal', {}, (page) =>
+    page.click('[aria-label="Appareil principal : MacBook"]'),
+  ),
+  settings('reglages-renommer', {}, (page) => page.click('[aria-label="Renommer Tablette"]')),
+  settings('reglages-retirer', {}, (page) => page.click('[aria-label="Retirer Tablette"]')),
 ];

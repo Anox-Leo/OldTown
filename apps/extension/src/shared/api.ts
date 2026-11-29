@@ -279,6 +279,7 @@ export type Request =
       device: string;
       settings: { kind?: PersonDeviceView['kind']; reachable?: boolean; default?: boolean };
     }
+  | { type: 'rename-device'; device: string; name: string }
   | { type: 'remove-device'; device: string }
   | { type: 'mute-service'; service: string; muted: boolean };
 
@@ -291,7 +292,18 @@ export interface InvitationView {
   expiresAt: string;
 }
 
-export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
+export type Reply<T = unknown> =
+  { ok: true; value: T } | { ok: false; error: string; code?: string };
+
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'RequestError';
+  }
+}
 
 export type Push =
   | { type: 'state'; state: StateView }

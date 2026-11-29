@@ -44,6 +44,7 @@ export class AvatarComponent {
   protected readonly textSize = computed(() => Math.round(this.size() * 0.38));
   protected readonly iconName = computed(() => {
     const k = this.kind();
+    if (k === 'service') return 'bot';
     return k === 'person' ? 'laptop' : k;
   });
   protected readonly iconSize = computed(() => Math.round(this.size() * 0.5));
