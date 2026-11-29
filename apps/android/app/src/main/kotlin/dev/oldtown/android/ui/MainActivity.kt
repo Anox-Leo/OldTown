@@ -87,7 +87,6 @@ class MainActivity : ComponentActivity() {
 }
 
 sealed interface Screen {
-    data object Group : Screen
     data object Settings : Screen
     data object Sponsor : Screen
     data object ShowCode : Screen
@@ -154,8 +153,7 @@ private fun App() {
                 null -> Box(Modifier.fillMaxSize())
                 "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
                 "home" -> HomeScreen(hub, open = { stack.add(it) })
-                Screen.Group -> GroupScreen(hub, onBack = pop, open = { stack.add(it) })
-                Screen.Settings -> SettingsScreen(hub, onBack = pop, onForgotten = { stack.clear() }, open = { stack.add(it) })
+                Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Sponsor -> SponsorScreen(onBack = pop)
                 Screen.ShowCode -> ShowCodeScreen(onBack = pop)
                 is Screen.Conversation -> ConversationScreen(hub, screen.channel, onBack = pop, onOpened = { channel ->
@@ -169,7 +167,7 @@ private fun App() {
                         }
                     }
                 })
-                Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop)
+                Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Admin -> AdminScreen(hub, onBack = pop, open = { stack.add(it) })
                 Screen.Invite -> InviteScreen(hub, onBack = pop)
                 is Screen.Person -> PersonAdminScreen(hub, screen.userId, onBack = pop)

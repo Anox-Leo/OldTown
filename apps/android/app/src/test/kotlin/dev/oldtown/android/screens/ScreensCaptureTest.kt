@@ -87,12 +87,17 @@ class ScreensCaptureTest(private val theme: String) {
 
     @Test
     fun myDevices() = capture("mes-appareils") {
-        MyDevicesScreen(Sample.hub, onBack = {})
+        MyDevicesScreen(Sample.hub, onBack = {}, open = {})
+    }
+
+    @Test
+    fun myDevicesAsAdmin() = capture("mes-appareils-admin") {
+        MyDevicesScreen(Sample.admin, onBack = {}, open = {})
     }
 
     @Test
     fun settings() = capture("reglages") {
-        SettingsScreen(Sample.hub, onBack = {}, onForgotten = {})
+        SettingsScreen(Sample.hub, onBack = {})
     }
 
     companion object {

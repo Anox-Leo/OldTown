@@ -85,7 +85,7 @@ object Sample {
         PersonItem(
             userId = ALICE,
             name = "Alice",
-            isAdmin = true,
+            isAdmin = false,
             isService = false,
             muted = false,
             devices = listOf(
@@ -194,6 +194,8 @@ object Sample {
         people = people,
         opened = mapOf(BOB to ago(10), CAROLE to ago(400), EMMA to ago(0), LAPTOP to ago(0), BILAN to ago(0)),
     )
+
+    val admin = hub.copy(people = people.map { if (it.userId == ALICE) it.copy(isAdmin = true) else it })
 
     val allRead = hub.copy(opened = (listOf(BOB, CAROLE, CODES, DAVID, EMMA, BILAN, LAPTOP, DESKTOP)).associateWith { now })
 

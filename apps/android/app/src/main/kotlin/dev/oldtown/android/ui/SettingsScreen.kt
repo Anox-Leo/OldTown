@@ -53,13 +53,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(hub: HubState, onBack: () -> Unit, onForgotten: () -> Unit, open: (Screen) -> Unit = {}) {
+fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val device = hub.device ?: return
     var url by remember(device.serverUrl) { mutableStateOf(device.serverUrl) }
     var urlMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    var forgetting by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(true) }
     var battery by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
@@ -183,47 +182,8 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, onForgotten: () -> Unit, o
                 ListRow("Cœur Rust", subtitle = coreVersion())
             }
 
-            Spacer(Modifier.height(4.dp))
-            OtButton(
-                "Oublier cet appareil",
-                { forgetting = true },
-                Modifier.fillMaxWidth(),
-                kind = ButtonKind.Danger,
-                icon = OtIcons.Trash,
-            )
             Spacer(Modifier.height(24.dp))
         }
-    }
-
-    if (forgetting) {
-        AlertDialog(
-            onDismissRequest = { forgetting = false },
-            containerColor = Ot.colors.card,
-            shape = OtShapes.card,
-            title = { Text("Oublier cet appareil ?") },
-            text = {
-                Text(
-                    "Clés, groupe et historique sont effacés de ce téléphone ; il faudra le réappairer. " +
-                        "Depuis un ordinateur, l'exclure du groupe (ot group rotate --exclude ${device.name}) " +
-                        "et le révoquer sur le relais.",
-                    color = Ot.colors.muted,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    forgetting = false
-                    scope.launch {
-                        RelayHub.stop(context)
-                        withContext(Dispatchers.IO) { forgetDevice(RelayHub.store(context)) }
-                        RelayHub.reload(context)
-                        onForgotten()
-                    }
-                }) { Text("Oublier", color = Ot.colors.dangerForeground) }
-            },
-            dismissButton = {
-                TextButton(onClick = { forgetting = false }) { Text("Annuler", color = Ot.colors.foreground) }
-            },
-        )
     }
 }
 
