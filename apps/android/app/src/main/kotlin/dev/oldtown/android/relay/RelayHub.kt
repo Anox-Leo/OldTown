@@ -62,6 +62,7 @@ data class Transfer(
     val total: Long,
     val error: String? = null,
     val channel: String = "",
+    val text: String? = null,
 )
 
 data class HubState(
@@ -241,6 +242,19 @@ object RelayHub {
         val intent = Intent(context, RelayService::class.java)
             .setAction(RelayService.ACTION_SEND_FILES)
             .putExtra(RelayService.EXTRA_CHANNEL, channel)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = clip
+        ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun sendPost(context: Context, text: String, uris: List<android.net.Uri>, channel: String) {
+        if (uris.isEmpty()) return
+        val clip = android.content.ClipData.newRawUri(null, uris.first())
+        for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
+        val intent = Intent(context, RelayService::class.java)
+            .setAction(RelayService.ACTION_SEND_POST)
+            .putExtra(RelayService.EXTRA_CHANNEL, channel)
+            .putExtra(RelayService.EXTRA_TEXT, text)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = clip
         ContextCompat.startForegroundService(context, intent)

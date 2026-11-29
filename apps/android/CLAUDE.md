@@ -64,7 +64,13 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`).
   Zone d'envoi (`ui/Composer`, note 0080) : un grand champ arrondi, le
   trombone dedans à gauche (retour haptique), le bouton d'envoi seulement
-  quand il y a quelque chose à envoyer. Règles pures dans `ui/Conversations.kt`
+  quand il y a quelque chose à envoyer. Les pièces choisies attendent
+  au-dessus du champ (carrés avec ×, `PendingStrip`, 32 au plus, gardées à
+  la rotation) ; texte et pièces partent en un seul `post` (note 0081,
+  action `SEND_POST` du service, `FileTransfers.sendPost`). Règles pures
+  dans `ui/Attachments.kt`. Vignettes d'aperçu par
+  `ContentResolver.loadThumbnail`, remplaçables dans les captures
+  (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
   (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
   `shareTargets`, et pour l'accueil `band`, `personRows`, `unread` par
   canal avec `openedKey`, `countLabel`, `lastLine`, `listDate`), testées

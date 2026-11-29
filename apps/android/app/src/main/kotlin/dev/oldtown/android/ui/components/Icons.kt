@@ -204,4 +204,5 @@ object OtIcons {
     )
     val Cli = icon("cli", "m4 17 6-6-6-6", "M12 19h8")
     val Plus = icon("plus", "M5 12h14", "M12 5v14")
+    val X = icon("x", "M18 6 6 18", "m6 6 12 12")
 }

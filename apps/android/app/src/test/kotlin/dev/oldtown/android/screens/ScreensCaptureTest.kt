@@ -15,6 +15,7 @@ import dev.oldtown.android.ui.ConversationScreen
 import dev.oldtown.android.ui.HomeScreen
 import dev.oldtown.android.ui.ItemSheet
 import dev.oldtown.android.ui.LocalPresence
+import dev.oldtown.android.ui.LocalThumbnails
 import dev.oldtown.android.ui.MyDevicesScreen
 import dev.oldtown.android.ui.OnboardingScreen
 import dev.oldtown.android.ui.SettingsScreen
@@ -75,6 +76,13 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun conversation() = capture("conversation") {
         ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {})
+    }
+
+    @Test
+    fun conversationWithAttachments() = capture("conversation-pieces") {
+        CompositionLocalProvider(LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {}, initialAttachments = Sample.attachments)
+        }
     }
 
     @Test
