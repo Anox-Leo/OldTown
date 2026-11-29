@@ -125,6 +125,13 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (téléchargement d'office sous 20 Mo sur réseau non facturé, par le
   principal seulement ; « expiré » 48 h après l'envoi, sans
   « Télécharger »).
+- **Erreurs** (lot J) : règle pure `userError` dans `ui/UserError.kt`,
+  copie de `src/shared/user-error.ts` de l'extension, testée sur les mêmes
+  cas (`apps/shared/user-error-cases.json`, `UserErrorTest`). La sorte d'une
+  `OtException` se lit par `e.kind`. Composants dans
+  `ui/components/Errors.kt` : `ErrorBanner`, `ErrorState`, `BriefHost`
+  (4 s), `ErrorDetails` pour l'admin. Un non-admin ne voit jamais
+  `e.message`.
 - **UI** : thème « nuit » (sombre) et « parchemin » (clair) de la charte
   (`ui/theme`) : `Color.kt` et `Theme.kt` lisent `Tokens.kt`, les
   ressources XML lisent `res/values*/tokens.xml`, tous deux générés par
