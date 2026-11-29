@@ -10,8 +10,7 @@ import { IconComponent } from './icon';
 type Dialog =
   | { kind: 'main'; row: MyDeviceRow }
   | { kind: 'rename'; row: MyDeviceRow }
-  | { kind: 'remove'; row: MyDeviceRow }
-  | { kind: 'forget' };
+  | { kind: 'remove'; row: MyDeviceRow };
 
 @Component({
   selector: 'app-my-devices',
@@ -58,9 +57,6 @@ type Dialog =
         </div>
       }
     </div>
-    <button class="wide danger" (click)="dialog.set({ kind: 'forget' })">
-      <app-icon name="logout" [size]="18" /> Oublier cet appareil
-    </button>
     @if (failed()) {
       <p class="small error" role="alert">Non enregistré : réessayez.</p>
     }
@@ -113,14 +109,6 @@ type Dialog =
               <button class="text danger" [disabled]="busy()" (click)="remove($any(d).row)">
                 Retirer
               </button>
-            </div>
-          }
-          @case ('forget') {
-            <h3 id="dlg-title">Oublier cet appareil ?</h3>
-            <p>Il ne recevra plus vos messages, et il faudra l'ajouter à nouveau.</p>
-            <div class="btns">
-              <button class="text" (click)="close()">Annuler</button>
-              <button class="text danger" [disabled]="busy()" (click)="forget()">Oublier</button>
             </div>
           }
         }
@@ -202,17 +190,6 @@ type Dialog =
     }
     button.act:hover {
       color: var(--fg);
-    }
-    .wide {
-      width: 100%;
-      margin-top: var(--space-md);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      border: none;
-      background: var(--grouped);
-      min-height: 44px;
     }
     .error {
       color: var(--danger-fg);
@@ -351,9 +328,5 @@ export class MyDevicesComponent {
 
   protected remove(r: MyDeviceRow): Promise<boolean> {
     return this.act(() => this.bg.request({ type: 'remove-device', device: r.device.device_id }));
-  }
-
-  protected forget(): Promise<boolean> {
-    return this.act(() => this.bg.request({ type: 'forget' }));
   }
 }
