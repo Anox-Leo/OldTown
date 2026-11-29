@@ -6,9 +6,19 @@ import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 
 object SystemState {
+    private const val PERMISSIONS_ASKED = "permissions_asked_v1"
+
+    fun firstLaunch(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(PERMISSIONS_ASKED, false)) return false
+        prefs.edit { putBoolean(PERMISSIONS_ASKED, true) }
+        return true
+    }
+
     fun notificationsAllowed(context: Context) =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 

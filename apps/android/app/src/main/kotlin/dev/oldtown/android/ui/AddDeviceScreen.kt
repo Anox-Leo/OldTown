@@ -1,0 +1,200 @@
+package dev.oldtown.android.ui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.oldtown.android.notify.Clipboard
+import dev.oldtown.android.relay.Notice
+import dev.oldtown.android.relay.RelayHub
+import dev.oldtown.android.ui.components.ButtonKind
+import dev.oldtown.android.ui.components.OtButton
+import dev.oldtown.android.ui.components.OtIcons
+import dev.oldtown.android.ui.components.TopBar
+import dev.oldtown.android.ui.pairing.QrImage
+import dev.oldtown.android.ui.pairing.QrScanner
+import dev.oldtown.android.ui.theme.Ot
+import dev.oldtown.core.Invitation
+import dev.oldtown.core.OtException
+import dev.oldtown.core.QrKind
+import dev.oldtown.core.classifyQr
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+private sealed interface AddStep {
+    data object Choose : AddStep
+    data object Show : AddStep
+    data object Scan : AddStep
+    data class Confirm(val qr: String, val name: String) : AddStep
+    data class Done(val name: String) : AddStep
+}
+
+private const val ADD_FAILED = "L'ajout n'a pas abouti. Recommencez."
+
+@Composable
+fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableStateOf<AddStep>(AddStep.Choose) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun failed(e: Exception) {
+        error = if (admin && e is OtException) e.message ?: ADD_FAILED else ADD_FAILED
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Ajouter un appareil", onBack = {
+            if (step == AddStep.Choose || step is AddStep.Done) onBack() else {
+                error = null
+                step = AddStep.Choose
+            }
+        })
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (val s = step) {
+                AddStep.Choose -> {
+                    WideButton("Montrer un QR code", OtIcons.QrCode, onClick = { error = null; step = AddStep.Show })
+                    WideButton("Scanner le nouvel appareil", OtIcons.Scan, onClick = { error = null; step = AddStep.Scan })
+                    error?.let { Failure(it) }
+                }
+                AddStep.Show -> ShowCode(onJoined = { step = AddStep.Done(it) }, onError = { failed(it); step = AddStep.Choose })
+                AddStep.Scan -> {
+                    Text(
+                        "Visez le QR affiché par le nouvel appareil.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ot.colors.muted,
+                    )
+                    error?.let { Failure(it) }
+                    QrScanner(
+                        onResult = { text ->
+                            when (val k = classifyQr(text)) {
+                                is QrKind.Sponsor -> {
+                                    error = null
+                                    step = AddStep.Confirm(text, k.name)
+                                }
+                                is QrKind.Invalid -> error = "Ce code n'est plus valable."
+                                else -> error = "Ce n'est pas le QR d'un nouvel appareil."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                    )
+                }
+                is AddStep.Confirm -> {
+                    Text("Ajouter « ${s.name} » à vos appareils ?", style = MaterialTheme.typography.titleLarge, color = Ot.colors.foreground)
+                    Text(
+                        "Vérifiez que ce nom est celui affiché sur l'autre écran.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ot.colors.muted,
+                    )
+                    error?.let { Failure(it) }
+                    OtButton(
+                        "Ajouter",
+                        {
+                            busy = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    step = AddStep.Done(RelayHub.client(context).sponsor(s.qr).name)
+                                } catch (e: OtException) {
+                                    failed(e)
+                                } catch (e: TimeoutCancellationException) {
+                                    failed(e)
+                                }
+                                busy = false
+                            }
+                        },
+                        Modifier.fillMaxWidth(),
+                        loading = busy,
+                    )
+                    OtButton("Annuler", { step = AddStep.Choose; error = null }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, enabled = !busy)
+                }
+                is AddStep.Done -> {
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        "« ${s.name} » est ajouté à vos appareils.",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Ot.colors.foreground,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OtButton("Terminé", onBack, Modifier.fillMaxWidth())
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Failure(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
+}
+
+@Composable
+private fun ShowCode(onJoined: (String) -> Unit, onError: (Exception) -> Unit) {
+    val context = LocalContext.current
+    var invitation by remember { mutableStateOf<Invitation?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            invitation = RelayHub.client(context).pairNew()
+        } catch (e: OtException) {
+            onError(e)
+        } catch (e: TimeoutCancellationException) {
+            onError(e)
+        }
+    }
+    LaunchedEffect(invitation) {
+        if (invitation == null) return@LaunchedEffect
+        onJoined(RelayHub.notices.filterIsInstance<Notice.PairingCompleted>().first().name)
+    }
+    val inv = invitation ?: return
+    Text(
+        "Scannez ce QR avec le nouvel appareil.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = Ot.colors.muted,
+    )
+    QrImage(inv.uri, Modifier.padding(horizontal = 24.dp))
+    Text(
+        "Valable jusqu'à ${DateFormat.getTimeFormat(context).format(inv.expiresAtMs)}, une seule fois.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Ot.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OtButton(
+        if (copied) "Code copié" else "Copier le code",
+        {
+            Clipboard.copy(context, inv.uri, sensitive = true)
+            copied = true
+        },
+        Modifier.fillMaxWidth(),
+        kind = ButtonKind.Secondary,
+        icon = OtIcons.Copy,
+    )
+}

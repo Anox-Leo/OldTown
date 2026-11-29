@@ -10,11 +10,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.oldtown.android.ui.AddDeviceScreen
 import dev.oldtown.android.ui.ConversationScreen
 import dev.oldtown.android.ui.HomeScreen
 import dev.oldtown.android.ui.ItemSheet
 import dev.oldtown.android.ui.LocalPresence
 import dev.oldtown.android.ui.MyDevicesScreen
+import dev.oldtown.android.ui.OnboardingScreen
 import dev.oldtown.android.ui.SettingsScreen
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -98,6 +100,16 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun settingsAsAdmin() = capture("reglages-admin") {
         SettingsScreen(Sample.admin, onBack = {})
+    }
+
+    @Test
+    fun onboarding() = capture("appairage") {
+        OnboardingScreen()
+    }
+
+    @Test
+    fun addDevice() = capture("ajouter-un-appareil") {
+        AddDeviceScreen(admin = false, onBack = {})
     }
 
     @Test

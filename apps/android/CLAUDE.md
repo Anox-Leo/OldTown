@@ -90,8 +90,17 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   appareil », effacement sur place), annuaire (`DirectorySettings`),
   administration et version. Administration dans
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
-  appareil de service). Le lien `oldtown://invite` ouvre « J'ai reçu une
-  invitation » sans rien envoyer avant un appui.
+  appareil de service). Appairage sans terminal (note 0084) :
+  l'accueil d'un nouvel appareil (`ui/OnboardingScreen`) demande la
+  catégorie (« Téléphone » coché, ou « Tablette », passée à `join` et
+  `joinInvite`) et le nom, puis scanne un QR ou lit un code collé
+  (`readCode` : un lien copié porte l'adresse du relais, un code nu seul
+  la demande) ; le lien `oldtown://invite` remplit le code sans rien
+  envoyer avant un appui. « Ajouter un appareil » (`ui/AddDeviceScreen`)
+  montre un QR et « Copier le code » (le lien complet), ou scanne le QR
+  du nouvel appareil. Au premier lancement après l'appairage, une seule
+  demande groupée : notifications, photos et vidéos (note 0080), puis la
+  batterie (`permissionsToAsk`).
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*

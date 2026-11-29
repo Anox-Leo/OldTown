@@ -132,7 +132,7 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
             error?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground, modifier = Modifier.padding(horizontal = 4.dp))
             }
-            WideButton("Ajouter un appareil", OtIcons.Plus, onClick = { open(Screen.Sponsor) })
+            WideButton("Ajouter un appareil", OtIcons.Plus, onClick = { open(Screen.AddDevice) })
 
             if (hub.isAdmin) {
                 val cli = commandLineDevices(devices)
