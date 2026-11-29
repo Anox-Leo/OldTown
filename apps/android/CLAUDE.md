@@ -57,10 +57,12 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   « Messages » : une ligne par personne, jamais par appareil. Compteur de
   non-lus en pastille (« 99+ »), présence relue toutes les 15 s au premier
   plan. Plus de « Tous mes appareils » ni de barre latérale.
-  `ui/ConversationScreen` montre les bulles du canal (envois à droite) et
-  envoie dans ce canal ; une notification ouvre la conversation de son
-  canal (`EXTRA_CHANNEL`). Règles pures dans `ui/Conversations.kt`
-  (`channelOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
+  `ui/ConversationScreen` montre les bulles du canal (envois à droite,
+  heure dans la bulle, un libellé par jour, `dayBreaks`) et envoie dans ce
+  canal ; l'en-tête d'une personne n'a que son avatar et son nom, jamais
+  d'appareil. Une notification ouvre la conversation de son canal
+  (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`). Règles pures dans `ui/Conversations.kt`
+  (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
   `shareTargets`, et pour l'accueil `band`, `personRows`, `unread` par
   canal avec `openedKey`, `countLabel`, `lastLine`, `listDate`), testées
   sous JVM avec les mêmes cas que `people.spec.ts` : une règle qui change

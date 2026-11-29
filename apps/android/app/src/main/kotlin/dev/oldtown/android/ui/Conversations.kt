@@ -30,7 +30,7 @@ fun deviceKind(kind: String?): DeviceKind = when (kind) {
 
 fun channelOf(item: Received, me: String?): String {
     val toUser = item.toUser
-    if (toUser != null) return userChannel(toUser, item.toDevice)
+    if (toUser != null) return userChannel(toUser)
     item.fromUser?.let { return userChannel(it) }
     val to = item.to
     if (item.outgoing) return to.singleOrNull() ?: NO_CHANNEL
@@ -39,31 +39,22 @@ fun channelOf(item: Received, me: String?): String {
 
 sealed interface ChannelTarget {
     data class Mine(val device: String) : ChannelTarget
-    data class Person(val user: String, val device: String? = null) : ChannelTarget
+    data class Person(val user: String) : ChannelTarget
 }
 
 fun parseChannel(channel: String): ChannelTarget {
     if (!channel.startsWith(USER_CHANNEL)) return ChannelTarget.Mine(channel)
-    val rest = channel.removePrefix(USER_CHANNEL)
-    val user = rest.substringBefore('/')
-    val device = rest.substringAfter('/', "").ifEmpty { null }
-    return ChannelTarget.Person(user, device)
+    return ChannelTarget.Person(channel.removePrefix(USER_CHANNEL).substringBefore('/'))
 }
 
-fun userChannel(user: String, device: String? = null): String =
-    if (device != null) "$USER_CHANNEL$user/$device" else "$USER_CHANNEL$user"
+fun userChannel(user: String): String = "$USER_CHANNEL$user"
 
-fun inChannel(item: Received, channel: String, me: String?): Boolean {
-    val c = channelOf(item, me)
-    return when (val t = parseChannel(channel)) {
-        is ChannelTarget.Mine -> c == channel
-        is ChannelTarget.Person -> if (t.device == null) {
-            c == channel || c.startsWith("$channel/")
-        } else {
-            c == channel || (!item.outgoing && item.fromUser == t.user && item.fromId == t.device)
-        }
-    }
+fun conversationOf(channel: String): String = when (val t = parseChannel(channel)) {
+    is ChannelTarget.Mine -> t.device
+    is ChannelTarget.Person -> userChannel(t.user)
 }
+
+fun inChannel(item: Received, channel: String, me: String?): Boolean = channelOf(item, me) == conversationOf(channel)
 
 fun notificationsToClear(
     shown: Collection<String>,
@@ -297,4 +288,28 @@ fun shortTime(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = Z
     val at = Instant.ofEpochMilli(ms).atZone(zone)
     val sameDay = at.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     return (if (sameDay) HOUR else DAY).format(at)
+}
+
+private val DAY_LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+private val DAY_YEAR = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
+
+fun dayLabel(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when {
+        day == today -> "Aujourd'hui"
+        day == today.minusDays(1) -> "Hier"
+        else -> (if (day.year == today.year) DAY_LONG else DAY_YEAR).format(day).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+    }
+}
+
+fun dayBreaks(
+    newestFirst: List<Long>,
+    now: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): Map<Int, String> {
+    val days = newestFirst.map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    return days.indices
+        .filter { i -> i == days.lastIndex || days[i + 1] != days[i] }
+        .associateWith { i -> dayLabel(newestFirst[i], now, zone) }
 }
