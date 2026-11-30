@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.OtCard
 import dev.oldtown.android.ui.components.OtIcons
+import dev.oldtown.android.ui.components.OtTextField
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -111,6 +113,7 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<SendState>(SendState.Idle) }
+    var caption by rememberSaveable { mutableStateOf((content as? SharedContent.Files)?.text.orEmpty()) }
 
     LaunchedEffect(Unit) {
         RelayHub.reload(context)
@@ -119,7 +122,9 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
 
     fun send(channel: String, label: String) {
         if (content is SharedContent.Files) {
-            RelayHub.sendFiles(context, content.uris.map { it.toUri() }, channel)
+            for ((text, batch) in postBatches(content.uris, caption.trim())) {
+                RelayHub.sendPost(context, text, batch.map { it.toUri() }, channel)
+            }
             state = SendState.Sent(label)
             scope.launch {
                 delay(900)
@@ -192,7 +197,19 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                     done = true,
                 )
                 is SendState.Failed -> Banner(s.message, BannerKind.Danger, "Réessayer", { state = SendState.Idle })
-                SendState.Idle -> Recipients(hub.group, hub.history, hub.device?.deviceId, hub.people, onPick = ::send)
+                SendState.Idle -> {
+                    if (content is SharedContent.Files) {
+                        OtTextField(
+                            caption,
+                            { caption = it },
+                            "Message",
+                            singleLine = false,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth().testTag("share-caption"),
+                        )
+                    }
+                    Recipients(hub.group, hub.history, hub.device?.deviceId, hub.people, onPick = ::send)
+                }
             }
         }
     }

@@ -235,18 +235,6 @@ object RelayHub {
         s.copy(transfers = s.transfers.filterNot { it.id == id })
     }
 
-    fun sendFiles(context: Context, uris: List<android.net.Uri>, channel: String) {
-        if (uris.isEmpty()) return
-        val clip = android.content.ClipData.newRawUri(null, uris.first())
-        for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
-        val intent = Intent(context, RelayService::class.java)
-            .setAction(RelayService.ACTION_SEND_FILES)
-            .putExtra(RelayService.EXTRA_CHANNEL, channel)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.clipData = clip
-        ContextCompat.startForegroundService(context, intent)
-    }
-
     fun sendPost(context: Context, text: String, uris: List<android.net.Uri>, channel: String) {
         if (uris.isEmpty()) return
         val clip = android.content.ClipData.newRawUri(null, uris.first())
