@@ -10,13 +10,16 @@ import {
 import type { StateView } from '../shared/api';
 import { BackgroundService } from './background.service';
 import { MarkComponent } from './brand';
+import { userError } from '../shared/user-error';
+import { ConnectionBannerComponent } from './connection';
+import { ErrorStateComponent } from './errors';
 import { QrComponent } from './qr';
 import { connectionStatus } from './status';
 
 @Component({
   selector: 'app-pairing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MarkComponent, QrComponent],
+  imports: [ConnectionBannerComponent, ErrorStateComponent, MarkComponent, QrComponent],
   template: `
     @let s = state();
     <app-mark class="mark" [size]="32" />
@@ -37,8 +40,8 @@ import { connectionStatus } from './status';
         En attente de la personne qui vous a invité : dès que son appareil est en ligne, il vous
         certifie, et vos conversations apparaissent.
       </p>
-      @if (s.inviteError; as e) {
-        <div class="banner danger" role="alert">{{ e }}</div>
+      @if (inviteFailed(); as e) {
+        <app-error-state [error]="e" />
       }
     } @else if (s.pending?.kind === 'join') {
       <h1>En attente du parrain</h1>
@@ -46,17 +49,11 @@ import { connectionStatus } from './status';
         Demande envoyée. Le groupe arrive dès que l'appareil qui a donné le code est en ligne.
       </p>
     } @else {
-      <h1>QR expiré</h1>
-      <p class="muted">
-        L'appairage n'a pas abouti à temps. Recommencer pour afficher un nouveau QR.
-      </p>
+      <h1>{{ expired().text }}</h1>
     }
-    <p class="small" [class]="status().tone">{{ status().text }}</p>
-    @if (s.connection === 'offline' && status().help; as help) {
-      <div class="banner warning">{{ help }}</div>
-    }
-    @if (bg.error(); as error) {
-      <div class="banner danger" role="alert">{{ error }}</div>
+    @if (s.pending) {
+      <p class="small" [class]="status().tone">{{ status().text }}</p>
+      <app-connection-banner class="slot" [immediate]="true" />
     }
     <button (click)="cancel()">{{ s.pending ? 'Annuler' : 'Recommencer' }}</button>
   `,
@@ -76,6 +73,13 @@ import { connectionStatus } from './status';
       width: 232px;
       margin: 8px auto;
     }
+    .slot {
+      display: block;
+      margin: 8px 0;
+    }
+    .slot:empty {
+      display: none;
+    }
     .center {
       text-align: center;
     }
@@ -93,7 +97,19 @@ import { connectionStatus } from './status';
 export class PairingComponent implements OnDestroy {
   protected readonly bg = inject(BackgroundService);
   protected readonly state = computed(() => this.bg.state() as StateView);
-  protected readonly status = computed(() => connectionStatus(this.state()));
+  protected readonly status = computed(() => connectionStatus(this.state(), true));
+  protected readonly expired = computed(() =>
+    userError('code_expired', { place: 'pair_offer', admin: false, device: 'computer' }),
+  );
+  protected readonly inviteFailed = computed(() => {
+    const s = this.state();
+    if (s.inviteError === undefined) return undefined;
+    return userError(
+      'invite_failed',
+      { place: 'invite', admin: s.admin, device: 'computer' },
+      s.inviteError,
+    );
+  });
   private readonly now = signal(Date.now());
   private readonly tick = setInterval(() => this.now.set(Date.now()), 1000);
 
@@ -103,7 +119,7 @@ export class PairingComponent implements OnDestroy {
   }
 
   protected cancel(): Promise<unknown> {
-    return this.bg.run({ type: 'cancel-pairing' });
+    return this.bg.run({ type: 'cancel-pairing' }, { place: 'pair_offer' });
   }
 
   ngOnDestroy(): void {

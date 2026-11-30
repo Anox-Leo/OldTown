@@ -30,7 +30,9 @@ import {
   personRows,
 } from './devices';
 import { IconComponent, type IconName } from './icon';
-import { connectionStatus } from './status';
+import { ConnectionBannerComponent } from './connection';
+import { ErrorBannerComponent } from './errors';
+import { userError } from '../shared/user-error';
 
 const PRESENCE_EVERY_MS = 15_000;
 
@@ -44,7 +46,14 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarComponent, ChatComponent, IconComponent, LogoComponent],
+  imports: [
+    AvatarComponent,
+    ChatComponent,
+    ConnectionBannerComponent,
+    ErrorBannerComponent,
+    IconComponent,
+    LogoComponent,
+  ],
   template: `
     @let s = state();
     @if (open(); as channel) {
@@ -62,32 +71,14 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         </button>
         <button class="ghost" (click)="openSettings()" title="Réglages" aria-label="Réglages">
           <app-icon name="settings" [size]="20" />
+          @if (s.admin && (s.alerts.length || s.lostItems)) {
+            <span class="flag" title="À voir dans les réglages"></span>
+          }
         </button>
       </header>
-      @if (status().help; as help) {
-        <div class="banner warning">{{ help }}</div>
-      }
-      @if (s.alerts.length && s.admin) {
-        <div class="banner danger" role="alert">
-          Annuaire : {{ s.alerts.length }} alerte{{ s.alerts.length > 1 ? 's' : '' }}, voir les
-          réglages.
-        </div>
-      }
-      @if (s.lostItems) {
-        <div class="banner danger row" role="alert">
-          <span class="grow">
-            @if (s.lostItems === 1) {
-              Un élément reçu n'a pas pu être enregistré : demandez-le à nouveau.
-            } @else {
-              {{ s.lostItems }} éléments reçus n'ont pas pu être enregistrés : demandez-les à
-              nouveau.
-            }
-          </span>
-          <button class="small" (click)="dismissLost()">OK</button>
-        </div>
-      }
-      @if (bg.error(); as error) {
-        <div class="banner danger" role="alert">{{ error }}</div>
+      <app-connection-banner class="slot" />
+      @if (lost(); as e) {
+        <app-error-banner class="slot" [error]="e" (act)="dismissLost()" />
       }
       @if (strip().length) {
         <ul class="band" aria-label="Mes appareils et services">
@@ -172,12 +163,26 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
       background: none;
       color: var(--muted);
       padding: 8px;
+      position: relative;
     }
     .ghost:hover {
       color: var(--fg);
     }
-    .banner {
+    .flag {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger-fg);
+    }
+    .slot {
+      display: block;
       margin: 4px 12px;
+    }
+    .slot:empty {
+      display: none;
     }
     ul {
       list-style: none;
@@ -329,7 +334,12 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
 export class HomeComponent {
   protected readonly bg = inject(BackgroundService);
   protected readonly state = computed(() => this.bg.state() as StateView);
-  protected readonly status = computed(() => connectionStatus(this.state()));
+  protected readonly lost = computed(() => {
+    const s = this.state();
+    if (!s.lostItems) return undefined;
+    const e = userError('lost_items', { place: 'receive', admin: s.admin, count: s.lostItems });
+    return e.display === 'banner' ? e : undefined;
+  });
   private readonly online = computed(() => this.state().connection === 'online');
   protected readonly strip = computed(() => {
     const s = this.state();
@@ -366,7 +376,7 @@ export class HomeComponent {
   }
 
   protected dismissLost(): void {
-    void this.bg.run({ type: 'dismiss-lost' });
+    void this.bg.run({ type: 'dismiss-lost' }, { place: 'setting' });
   }
 
   private async loadPresence(): Promise<void> {
@@ -380,7 +390,7 @@ export class HomeComponent {
 
   protected select(channel: string): void {
     this.open.set(channel);
-    void this.bg.run({ type: 'set-recipient', to: channel });
+    void this.bg.run({ type: 'set-recipient', to: channel }, { place: 'setting' });
   }
 
   protected isOnline(e: BandEntry): boolean {

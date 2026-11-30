@@ -1,22 +1,46 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import type { Item, RelayDevice, StateView } from '../shared/api';
+import {
+  type Item,
+  type RelayDevice,
+  type Request,
+  RequestError,
+  type StateView,
+} from '../shared/api';
+import { detailOf } from '../shared/failure';
+import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
-import { BackgroundService } from './background.service';
+import { BackgroundService, type Place } from './background.service';
 
 class FakeBackground {
   readonly state = signal<StateView | undefined>(undefined);
   readonly items = signal<Item[]>([]);
-  readonly error = signal<string | undefined>(undefined);
   readonly openChat = signal<string | undefined>(undefined);
+  readonly longOutage = signal(false);
   readonly connect = (): void => undefined;
   devices: RelayDevice[] = [];
-  run(): Promise<undefined> {
+  readonly sent: Request[] = [];
+  fail: Partial<Record<Request['type'], RequestError>> = {};
+  run(req: Request): Promise<undefined> {
+    this.sent.push(req);
     return Promise.resolve(undefined);
   }
-  request<T>(): Promise<T> {
+  request<T>(req: Request): Promise<T> {
+    this.sent.push(req);
+    const failure = this.fail[req.type];
+    if (failure) return Promise.reject(failure);
     return Promise.resolve(this.devices as T);
+  }
+  explain(e: unknown, place: Place) {
+    return userError(
+      kindOf(e),
+      { ...place, admin: this.state()?.admin ?? false, device: 'computer' },
+      detailOf(e),
+    );
+  }
+  tell(): void {
+    return undefined;
   }
 }
 
@@ -139,7 +163,7 @@ describe('App (popup)', () => {
     expect(ready(0).querySelector('[role="alert"]')).toBeNull();
     TestBed.resetTestingModule();
     const el = ready(2);
-    expect(el.textContent).toContain("2 éléments reçus n'ont pas pu être enregistrés");
+    expect(el.textContent).toContain("2 messages reçus n'ont pas pu être affichés");
     expect(el.querySelector('[role="alert"] button')?.textContent?.trim()).toBe('OK');
   });
 
@@ -217,7 +241,7 @@ describe('App (popup)', () => {
       ['moi', 'salut'],
       ['reçu', 'rien que pour toi'],
     ]);
-    expect(el.textContent).toContain('envoi…');
+    expect(el.textContent).toContain('en attente');
     expect(el.textContent).not.toContain('ancien message à tous');
     expect(el.querySelector('textarea')?.getAttribute('placeholder')).toBe('Message à Téléphone');
     const composer = [...el.querySelectorAll('.composer button')];
@@ -355,7 +379,7 @@ describe('App (popup)', () => {
     }
     expect(downloads[0]?.getAttribute('href')).toBe('f/blob_photo.jpg/photo.jpg?dl=1');
     expect(el.querySelector('[aria-label="Joindre des fichiers"]')).toBeTruthy();
-    expect(el.textContent).toContain("autoriser l'accès au relais");
+    expect(el.textContent).toContain('Autorisez OldTown une fois pour échanger des fichiers.');
   });
 
   it('présence : en ligne sous le nom, d’après le relais', async () => {
@@ -563,5 +587,191 @@ describe('App (popup)', () => {
       me: 'usr_me',
     });
     expect(persons(el)).toEqual([]);
+  });
+});
+
+const bob = {
+  user: 'usr_bob',
+  name: 'Bob',
+  role: 'member' as const,
+  muted: false,
+  devices: [
+    {
+      device_id: 'dev_bob',
+      name: 'Téléphone de Bob',
+      reachable: true,
+      default: true,
+      up_to_date: true,
+      online: true,
+    },
+  ],
+};
+
+function mount(state: Partial<StateView>, items: Item[] = []) {
+  const bg = new FakeBackground();
+  bg.state.set({
+    version: '1.2.0',
+    phase: 'ready',
+    connection: 'online',
+    recipient: '',
+    pendingSends: 0,
+    transfers: [],
+    relayAccess: true,
+    device: { id: 'dev_me', name: 'MacBook', serverUrl: 'wss://relais' },
+    group: { epoch: 1, key_fingerprint: '', roster_version: 1, members: [] },
+    people: [bob],
+    me: 'usr_me',
+    admin: false,
+    alerts: [],
+    lostItems: 0,
+    opened: {},
+    ...state,
+  });
+  bg.items.set(items);
+  TestBed.configureTestingModule({ providers: [{ provide: BackgroundService, useValue: bg }] });
+  const fixture = TestBed.createComponent(App);
+  fixture.detectChanges();
+  return { bg, fixture, el: fixture.nativeElement as HTMLElement };
+}
+
+const settle = async (fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) => {
+  await fixture.whenStable();
+  fixture.detectChanges();
+};
+
+const labels = (el: Element | null | undefined) =>
+  [...(el?.querySelectorAll('button') ?? [])].map((b) => b.textContent?.trim());
+
+describe('erreurs de la popup (J4)', () => {
+  it('coupure courte : rien ; longue : une bannière avec Réessayer, sans Tailscale', () => {
+    const short = mount({ connection: 'offline', connectionError: 'connexion : délai dépassé' });
+    expect(short.el.querySelector('app-error-banner')).toBeNull();
+    expect(short.el.textContent).not.toContain('Tailscale');
+    short.bg.longOutage.set(true);
+    short.fixture.detectChanges();
+    const banner = short.el.querySelector('app-error-banner');
+    expect(banner?.textContent).toContain(
+      'Pas de connexion. Vos messages partiront dès son retour.',
+    );
+    expect(labels(banner)).toEqual(['Réessayer']);
+    expect(short.el.textContent).not.toContain('délai dépassé');
+    banner?.querySelector('button')?.click();
+    expect(short.bg.sent).toContainEqual({ type: 'reconnect' });
+  });
+
+  it('l’admin garde le détail technique derrière « Détails »', () => {
+    const { bg, fixture, el } = mount({
+      admin: true,
+      connection: 'offline',
+      connectionError: 'connexion : délai dépassé',
+    });
+    bg.longOutage.set(true);
+    fixture.detectChanges();
+    expect(labels(el.querySelector('app-error-banner'))).toEqual(['Réessayer', 'Détails']);
+  });
+
+  it('appareil retiré : « Le réinstaller » après une confirmation', () => {
+    const { bg, fixture, el } = mount({
+      connection: 'auth_failed',
+      connectionKind: 'device_revoked',
+      connectionError: 'appareil inconnu ou révoqué',
+    });
+    const banner = () => el.querySelector('app-error-banner');
+    expect(banner()?.textContent).toContain("Cet ordinateur n'a plus accès à OldTown.");
+    expect(el.textContent).not.toContain('révoqué');
+    banner()?.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(labels(banner())).toEqual(['Annuler', 'Confirmer']);
+    expect(bg.sent).not.toContainEqual({ type: 'forget' });
+    [...(banner()?.querySelectorAll('button') ?? [])].at(-1)?.click();
+    expect(bg.sent).toContainEqual({ type: 'forget' });
+  });
+
+  it('personne retirée : une phrase, sans bouton', () => {
+    const { el } = mount({ connection: 'auth_failed', connectionKind: 'user_revoked' });
+    const banner = el.querySelector('app-error-banner');
+    expect(banner?.textContent).toContain('Votre accès à OldTown a été retiré.');
+    expect(labels(banner)).toEqual([]);
+  });
+
+  it('éléments perdus et alertes : rien sur l’accueil de l’admin, une pastille sur Réglages', () => {
+    const { el } = mount({
+      admin: true,
+      lostItems: 2,
+      alerts: [{ kind: 'fork' }],
+    });
+    expect(el.querySelector('app-error-banner')).toBeNull();
+    expect(el.textContent).not.toContain('Annuaire');
+    expect(el.querySelector('[aria-label="Réglages"] .flag')).toBeTruthy();
+  });
+
+  it('envoi refusé : la raison sous le champ, le texte gardé, sans texte technique', async () => {
+    const { bg, fixture, el } = mount({});
+    bg.fail.send = new RequestError('refusé par le serveur (NotAllowed) : …', 'not_linked');
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    const field = el.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'Bonjour';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (el.querySelector('[aria-label="Envoyer"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    const state = el.querySelector('.composer app-error-state');
+    expect(state?.textContent).toContain('Bob ne peut pas recevoir vos messages.');
+    expect(el.textContent).not.toContain('NotAllowed');
+    expect(field.value).toBe('Bonjour');
+    expect(el.querySelector('[role="alert"].banner')).toBeNull();
+  });
+
+  it('fichiers : réception interrompue, expiré, envoi interrompu, chacun sur sa bulle', () => {
+    const received = (name: string, file: Partial<Item['file']>): Item => ({
+      msgId: name,
+      from: 'dev_bob',
+      fromName: 'Téléphone de Bob',
+      fromUser: 'usr_bob',
+      createdAt: new Date().toISOString(),
+      kind: 'file',
+      body: name,
+      file: { blobId: `blob_${name}`, name, mime: 'image/jpeg', size: 1_000, ...file },
+      to: ['dev_me'],
+    });
+    const { bg, fixture, el } = mount(
+      {
+        transfers: [
+          {
+            id: 'outgoing/x',
+            direction: 'up',
+            name: 'video.mp4',
+            done: 0,
+            total: 200,
+            error: 'transfert : relais injoignable : …',
+            errorKind: 'interrupted',
+          },
+        ],
+      },
+      [
+        received('a.jpg', { error: 'réception impossible : morceau 3 altéré' }),
+        received('b.jpg', { error: 'fichier expiré : il n’est plus sur le relais' }),
+      ],
+    );
+    openChat(fixture, 'Bob');
+    const states = [...el.querySelectorAll('.messages app-error-state')];
+    expect(states.map((s) => s.querySelector('.msg')?.textContent?.trim())).toEqual([
+      'Réception interrompue',
+      'Fichier expiré',
+      'Envoi interrompu',
+    ]);
+    expect(labels(states[0])).toEqual(['Réessayer', 'Annuler']);
+    expect(labels(states[1])).toEqual([]);
+    expect(labels(states[2])).toEqual(['Réessayer', 'Annuler']);
+    expect(el.textContent).not.toContain('morceau');
+    states[0]?.querySelector('button')?.click();
+    states[2]?.querySelector('button')?.click();
+    expect(bg.sent).toContainEqual({
+      type: 'retry-download',
+      msgId: 'a.jpg',
+      blobId: 'blob_a.jpg',
+    });
+    expect(bg.sent).toContainEqual({ type: 'retry-upload', path: 'outgoing/x' });
   });
 });

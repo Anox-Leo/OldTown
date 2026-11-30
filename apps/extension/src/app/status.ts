@@ -3,13 +3,9 @@ import type { StateView } from '../shared/api';
 export interface Status {
   text: string;
   tone: 'ok' | 'warning' | 'danger' | 'muted';
-  help?: string;
 }
 
-const TAILSCALE_HELP =
-  "Relais injoignable. Vérifier que Tailscale est connecté sur cet ordinateur, et que l'URL du relais est la bonne (nom complet en .ts.net).";
-
-export function connectionStatus(state: StateView): Status {
+export function connectionStatus(state: StateView, longOutage = false): Status {
   if (state.phase === 'unconfigured') return { text: 'Pas encore appairé', tone: 'muted' };
   const waitingSponsor = state.phase === 'pairing';
   switch (state.connection) {
@@ -21,14 +17,12 @@ export function connectionStatus(state: StateView): Status {
       return { text: 'Connexion…', tone: 'muted' };
     case 'auth_failed':
       return waitingSponsor
-        ? { text: 'En attente du téléphone', tone: 'warning' }
-        : {
-            text: 'Refusé par le relais',
-            tone: 'danger',
-            help: "Le relais ne reconnaît plus cet appareil (révoqué ?). L'oublier dans les réglages, puis l'appairer à nouveau.",
-          };
+        ? { text: 'En attente du téléphone', tone: 'muted' }
+        : { text: 'Refusé par le relais', tone: 'danger' };
     case 'offline':
-      return { text: 'Hors ligne', tone: 'danger', help: TAILSCALE_HELP };
+      return longOutage
+        ? { text: 'Hors ligne', tone: 'danger' }
+        : { text: 'Connexion…', tone: 'muted' };
   }
 }
 

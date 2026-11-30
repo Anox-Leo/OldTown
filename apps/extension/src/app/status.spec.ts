@@ -24,16 +24,21 @@ describe('connectionStatus', () => {
     expect(connectionStatus(state({}))).toEqual({ text: 'Connecté', tone: 'ok' });
   });
 
-  it('hors ligne : piste Tailscale', () => {
-    const s = connectionStatus(state({ connection: 'offline' }));
-    expect(s.tone).toBe('danger');
-    expect(s.help).toContain('Tailscale');
+  it('hors ligne seulement après une longue coupure, sans Tailscale', () => {
+    expect(connectionStatus(state({ connection: 'offline' }))).toEqual({
+      text: 'Connexion…',
+      tone: 'muted',
+    });
+    expect(connectionStatus(state({ connection: 'offline' }), true)).toEqual({
+      text: 'Hors ligne',
+      tone: 'danger',
+    });
   });
 
-  it('refus du relais pendant un QR inversé : on attend le téléphone, sans alarme', () => {
+  it('refus du relais pendant un QR inversé : on attend le téléphone, ton neutre', () => {
     expect(connectionStatus(state({ phase: 'pairing', connection: 'auth_failed' }))).toEqual({
       text: 'En attente du téléphone',
-      tone: 'warning',
+      tone: 'muted',
     });
     expect(connectionStatus(state({ connection: 'auth_failed' })).tone).toBe('danger');
   });

@@ -54,12 +54,14 @@ export class ErrorDetailsComponent {
   readonly open = signal(false);
 }
 
+export type ActionLabels = Partial<Record<ErrorAction, string>>;
+
 @Component({
   selector: 'app-error-actions',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @for (a of actions(); track a) {
-      <button type="button" (click)="act.emit(a)">{{ label(a) }}</button>
+      <button type="button" (click)="act.emit(a)">{{ labels()[a] ?? label(a) }}</button>
     }
   `,
   styles: `
@@ -85,6 +87,7 @@ export class ErrorDetailsComponent {
 })
 export class ErrorActionsComponent {
   readonly actions = input.required<ErrorAction[]>();
+  readonly labels = input<ActionLabels>({});
   readonly act = output<ErrorAction>();
   protected readonly label = actionLabel;
 }
@@ -96,7 +99,7 @@ export class ErrorActionsComponent {
   template: `
     <div class="line">
       <span class="msg">{{ error().text }}</span>
-      <app-error-actions [actions]="error().actions" (act)="act.emit($event)" />
+      <app-error-actions [actions]="error().actions" [labels]="labels()" (act)="act.emit($event)" />
     </div>
     @if (error().detail; as d) {
       <app-error-details [detail]="d" />
@@ -126,6 +129,7 @@ export class ErrorActionsComponent {
 })
 export class ErrorBannerComponent {
   readonly error = input.required<UserError>();
+  readonly labels = input<ActionLabels>({});
   readonly act = output<ErrorAction>();
 }
 

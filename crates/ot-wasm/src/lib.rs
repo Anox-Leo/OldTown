@@ -51,6 +51,13 @@ pub fn relay_error_kind(code: &str) -> String {
     ErrorKind::from_code(code).as_str().to_owned()
 }
 
+#[wasm_bindgen(js_name = httpErrorKind)]
+pub fn http_error_kind(code: &str) -> String {
+    let code = serde_json::from_value(serde_json::Value::String(code.to_owned()))
+        .unwrap_or(ot_proto::http::HttpErrorCode::Unknown);
+    ErrorKind::from_http(code).as_str().to_owned()
+}
+
 #[wasm_bindgen(js_name = decodeFrame)]
 pub fn decode_frame(text: &str) -> Result<String, Failure> {
     Ok(Frame::from_json(text).map_err(js)?.to_json())
@@ -631,6 +638,14 @@ mod tests {
         assert_eq!(relay_error_kind("device_revoked"), "device_revoked");
         assert_eq!(relay_error_kind("pairing_invalid"), "code_expired");
         assert_eq!(relay_error_kind("tomorrow_code"), "internal");
+    }
+
+    #[test]
+    fn http_codes_get_the_kind_of_the_core() {
+        assert_eq!(http_error_kind("quota_exceeded"), "quota");
+        assert_eq!(http_error_kind("too_large"), "too_large");
+        assert_eq!(http_error_kind("not_found"), "file_expired");
+        assert_eq!(http_error_kind("tomorrow_code"), "internal");
     }
 
     #[test]

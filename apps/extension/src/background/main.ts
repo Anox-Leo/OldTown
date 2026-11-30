@@ -6,6 +6,7 @@ import {
   channelOf,
   filesOf,
   notificationsToClear,
+  parseChannel,
   primaryOf,
   shortcutChannel,
   userChannel,
@@ -21,6 +22,8 @@ import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
 import { BADGE } from '../shared/tokens';
 import { LONG_OUTAGE_MS, badge, totalUnread } from '../app/devices';
+import { detailOf } from '../shared/failure';
+import { actionLabel, kindOf, userError } from '../shared/user-error';
 
 const KEEPALIVE_ALARM = 'keepalive';
 const MENU_ROOT = 'send';
@@ -32,6 +35,7 @@ const NOTIFICATION_COPY = 0;
 const NOTIFICATION_GRANT_OTP = 1;
 const PENDING_CHAT_MAX_AGE = 10_000;
 const FLASH_MS = 2_000;
+const RETRY_PREFIX = 'retry:';
 
 function log(message: string, error?: unknown): void {
   if (error === undefined) console.warn(`[oldtown] ${message}`);
@@ -128,34 +132,40 @@ function onPush(e: Engine, push: Push): void {
 
 async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promise<void> {
   if (popups.size > 0) return;
+  const admin = (await engine()).state().admin;
   await chrome.notifications.create(`joined:${p.user}`, {
     type: 'basic',
     iconUrl: 'icons/icon-128.png',
-    title: `${p.name} a rejoint OldTown`,
-    message: `Depuis ${p.deviceName}. Empreinte : ${p.fingerprint}`,
+    title: admin ? `${p.name} a rejoint OldTown` : 'OldTown',
+    message: admin
+      ? `Depuis ${p.deviceName}. Empreinte : ${p.fingerprint}`
+      : `${p.name} a rejoint OldTown.`,
   });
 }
 
-let offlineSince: number | undefined;
 let outageTimer: ReturnType<typeof setTimeout> | undefined;
+let outageFor: number | undefined;
 let flashUntil = 0;
 
 async function updateBadge(state: StateView): Promise<void> {
   const ready = state.phase === 'ready';
   const offline = ready && state.connection !== 'online' && state.connection !== 'auth_failed';
-  if (!offline) offlineSince = undefined;
-  else if (offlineSince === undefined) {
-    offlineSince = Date.now();
+  const since = offline ? state.offlineSince : undefined;
+  if (since !== outageFor) {
+    outageFor = since;
     clearTimeout(outageTimer);
-    outageTimer = setTimeout(
-      () => void engine().then((e) => updateBadge(e.state())),
-      LONG_OUTAGE_MS + 1_000,
-    );
+    const left = since === undefined ? -1 : since + LONG_OUTAGE_MS - Date.now();
+    if (left >= 0) {
+      outageTimer = setTimeout(
+        () => void engine().then((e) => updateBadge(e.state())),
+        left + 1_000,
+      );
+    }
   }
   const items = ready ? await (await engine()).history() : [];
   const shown = badge({
     refused: ready && state.connection === 'auth_failed',
-    offlineFor: offlineSince === undefined ? 0 : Date.now() - offlineSince,
+    offlineFor: since === undefined ? 0 : Date.now() - since,
     flashing: Date.now() < flashUntil,
     unread: totalUnread(
       state.group?.members ?? [],
@@ -222,7 +232,8 @@ chrome.runtime.onMessage.addListener((msg: Request & { target?: string }, sender
     (err: unknown) =>
       reply({
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: detailOf(err),
+        kind: kindOf(err),
         ...(err instanceof RelayError ? { code: err.code } : {}),
       } satisfies Reply),
   );
@@ -275,6 +286,16 @@ async function handle(req: Request): Promise<unknown> {
     case 'mark-read':
       await e.markRead(req.channel);
       return clearRead(e, req.channel);
+    case 'reconnect':
+      return e.ensureConnected();
+    case 'retry-upload':
+      return e.retryUpload(req.path);
+    case 'cancel-upload':
+      return e.cancelUpload(req.path);
+    case 'retry-download':
+      return e.cacheFile(req.msgId, req.blobId);
+    case 'dismiss-file-error':
+      return e.dismissFileError(req.msgId, req.blobId);
     case 'dismiss-lost':
       return e.dismissLostItems();
     case 'refresh-directory':
@@ -428,7 +449,7 @@ async function sendClipboard(): Promise<void> {
     text = '';
   }
   if (!text.trim()) {
-    await problem('Le presse-papiers ne contient pas de texte.');
+    await problem('Le presse-papiers ne contient pas de texte.', 'Rien à envoyer');
     return;
   }
   await sendShortcut(text);
@@ -453,6 +474,35 @@ async function problem(message: string, title = 'OldTown : envoi impossible'): P
   });
 }
 
+const retries = new Map<string, { text: string; to: string }>();
+
+async function sendFailed(e: Engine, err: unknown, text: string, to: string): Promise<void> {
+  const state = e.state();
+  const user = parseChannel(to).user;
+  const shown = userError(
+    kindOf(err),
+    {
+      place: 'send',
+      admin: state.admin,
+      device: 'computer',
+      ...(user ? { name: e.person(user)?.name ?? '' } : {}),
+    },
+    detailOf(err),
+  );
+  if (shown.display === 'none') return;
+  const id = `${RETRY_PREFIX}${crypto.randomUUID()}`;
+  const retry = shown.actions.includes('retry');
+  if (retry) retries.set(id, { text, to });
+  const generic = shown.text === 'Message non envoyé.';
+  await chrome.notifications.create(id, {
+    type: 'basic',
+    iconUrl: 'icons/icon-128.png',
+    title: generic ? 'OldTown' : 'Message non envoyé',
+    message: [shown.text, shown.detail].filter(Boolean).join('\n'),
+    ...(retry ? { buttons: [{ title: actionLabel('retry') }] } : {}),
+  });
+}
+
 async function flashSent(): Promise<void> {
   flashUntil = Date.now() + FLASH_MS;
   const e = await engine();
@@ -461,14 +511,14 @@ async function flashSent(): Promise<void> {
 }
 
 async function sendFromBrowser(text: string, to: string, shortcut = false): Promise<void> {
+  const e = await engine();
   try {
-    const e = await engine();
     await e.setRecipient(to);
     await e.send(text, to);
     if (shortcut) await flashSent();
   } catch (err) {
     log('envoi', err);
-    await problem(err instanceof Error ? err.message : String(err));
+    await sendFailed(e, err, text, to);
   }
 }
 
@@ -553,7 +603,7 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
       title: senderTitle(e, item),
-      message: `Code ${otp.display} (${otp.senderName || otp.senderDomain}) : ni copié ni rempli d'office, il vient d'une autre personne.`,
+      message: `Code de ${otherSender(e, item)} : ${otp.display}`,
       buttons: [{ title: 'Copier' }],
     });
     return;
@@ -647,6 +697,10 @@ function fileAction(item: Item): 'open' | 'download' | 'popup' {
   return isViewable(file.mime) ? 'open' : 'download';
 }
 
+function otherSender(e: Engine, item: Item): string {
+  return (item.fromUser ? e.person(item.fromUser)?.name : undefined) ?? item.fromName;
+}
+
 function senderTitle(e: Engine, item: Item): string {
   const person = item.fromUser ? e.person(item.fromUser)?.name : undefined;
   return person ? `${person} · ${item.fromName}` : item.fromName;
@@ -715,6 +769,14 @@ async function showExtension(): Promise<void> {
 }
 
 chrome.notifications.onButtonClicked.addListener((id, button) => {
+  if (id.startsWith(RETRY_PREFIX)) {
+    const retry = retries.get(id);
+    retries.delete(id);
+    void chrome.notifications.clear(id);
+    if (retry) void sendFromBrowser(retry.text, retry.to);
+    else void showExtension().catch((e: unknown) => log('notification', e));
+    return;
+  }
   if (button === NOTIFICATION_GRANT_OTP) {
     void grantOtp(id).catch((e: unknown) => log('accès aux sites', e));
     return;

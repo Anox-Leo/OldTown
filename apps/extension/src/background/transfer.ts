@@ -1,5 +1,7 @@
+import { OtFailure } from '../shared/failure';
 import { httpBase } from '../shared/origins';
-import { Hasher, fileGeometry } from '../wasm/ot_wasm.js';
+import type { ErrorKind } from '../shared/user-error';
+import { Hasher, fileGeometry, httpErrorKind } from '../wasm/ot_wasm.js';
 
 export const CHUNK_SIZE = 1 << 20;
 const BLOBS_PATH = '/v1/blobs';
@@ -84,6 +86,7 @@ export function createBlobBody(g: Geometry, to: string[]): Record<string, unknow
 }
 
 export class ExpiredError extends Error {
+  readonly kind: ErrorKind = 'file_expired';
   constructor() {
     super('fichier expiré : il n’est plus sur le relais');
   }
@@ -162,16 +165,21 @@ export class Transfers {
           return bytes;
         }
         if (res.status === 404) throw new ExpiredError();
-        const message = relayMessage(bytes) ?? `erreur HTTP ${res.status}`;
-        if (res.status < 500) throw new Error(`refusé par le relais : ${message}`);
+        const refusal = relayRefusal(bytes);
+        const message = refusal.message ?? `erreur HTTP ${res.status}`;
+        if (res.status < 500) {
+          throw new OtFailure(
+            httpErrorKind(refusal.code ?? '') as ErrorKind,
+            `refusé par le relais : ${message}`,
+          );
+        }
         failure = message;
       } catch (e) {
-        if (e instanceof ExpiredError || (e instanceof Error && e.message.startsWith('refusé')))
-          throw e;
+        if (e instanceof ExpiredError || e instanceof OtFailure) throw e;
         failure = e instanceof Error ? e.message : String(e);
       }
       if (stall.since() >= this.t.stallTimeout) {
-        throw new Error(`relais injoignable : ${failure}`);
+        throw new OtFailure('interrupted', `relais injoignable : ${failure}`);
       }
       await sleep(delay(attempt, this.t));
     }
@@ -246,7 +254,8 @@ export class Transfers {
     const worker = async () => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
         const plain = await source.read(i * geo.chunk_size, len(i));
-        if (plain.length !== len(i)) throw new Error('le fichier a changé pendant l’envoi');
+        if (plain.length !== len(i))
+          throw new OtFailure('file_unreadable', 'le fichier a changé pendant l’envoi');
         const sealed = core.sealChunk(file.sourceId, i, plain);
         plain.fill(0);
         await this.call('PUT', `${BLOBS_PATH}/${geo.blob_id}/chunks/${i}`, sealed, stall);
@@ -295,7 +304,8 @@ async function hashSource(source: ByteSource, chunkSize: number): Promise<Uint8A
     for (let offset = 0; offset < source.size; offset += chunkSize) {
       const len = Math.min(chunkSize, source.size - offset);
       const data = await source.read(offset, len);
-      if (data.length !== len) throw new Error('fichier plus court que prévu');
+      if (data.length !== len)
+        throw new OtFailure('file_unreadable', 'fichier plus court que prévu');
       hasher.update(data);
       data.fill(0);
     }
@@ -311,10 +321,16 @@ async function allOrFirstError(tasks: Promise<void>[]): Promise<void> {
   if (failed) throw failed.reason;
 }
 
-function relayMessage(bytes: Uint8Array): string | undefined {
+function relayRefusal(bytes: Uint8Array): { code?: string; message?: string } {
   try {
-    return (JSON.parse(new TextDecoder().decode(bytes)) as { message?: string }).message;
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    if (!body || typeof body !== 'object') return {};
+    const { error: code, message } = body as { error?: unknown; message?: unknown };
+    return {
+      ...(typeof code === 'string' ? { code } : {}),
+      ...(typeof message === 'string' ? { message } : {}),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }

@@ -55,7 +55,7 @@ function render(admin: boolean): HTMLElement {
   const bg = {
     state: signal<StateView | undefined>(state),
     items: signal<Item[]>([]),
-    error: signal<string | undefined>(undefined),
+    longOutage: signal(false),
     request: () => Promise.resolve([]),
     run: () => Promise.resolve(undefined),
     refreshHistory: () => Promise.resolve(),

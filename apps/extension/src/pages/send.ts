@@ -6,10 +6,19 @@ import {
   shortcutChannel,
   userChannel,
 } from '../shared/api';
+import { OtFailure, detailOf } from '../shared/failure';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import { OTP_ORIGINS, originPattern, relayOrigin } from '../shared/origins';
 import { followTheme } from '../shared/theme';
+import {
+  type ErrorAction,
+  type ErrorKind,
+  type ErrorPlace,
+  actionLabel,
+  kindOf,
+  userError,
+} from '../shared/user-error';
 
 followTheme();
 
@@ -19,16 +28,51 @@ const image = params.get('image');
 const grantRelay = params.get('grant') === 'relay';
 const grantOtp = params.get('grant') === 'otp';
 
+let admin = false;
+
 async function request<T>(req: Request): Promise<T> {
   const reply = (await chrome.runtime.sendMessage(req)) as Reply<T> | undefined;
-  if (!reply) throw new Error('le service worker ne répond pas');
-  if (!reply.ok) throw new Error(reply.error);
+  if (!reply) throw new OtFailure('unavailable', 'le service worker ne répond pas');
+  if (!reply.ok) throw new OtFailure(reply.kind ?? 'internal', reply.error);
   return reply.value;
 }
 
-function fail(e: unknown): void {
-  $('error').textContent = e instanceof Error ? e.message : String(e);
-  $<HTMLButtonElement>('go').disabled = false;
+function clearError(): void {
+  $('error').textContent = '';
+  $('details').hidden = true;
+  $('act').hidden = true;
+}
+
+function fail(e: unknown, place: ErrorPlace, name?: string): void {
+  const go = $<HTMLButtonElement>('go');
+  go.disabled = false;
+  const shown = userError(
+    kindOf(e),
+    { place, admin, device: 'computer', ...(name ? { name } : {}) },
+    detailOf(e),
+  );
+  $('error').textContent = shown.text ?? '';
+  $('details').hidden = !shown.detail;
+  $('detail').textContent = shown.detail ?? '';
+  const action = shown.actions.find((a) => a in ACTIONS && !(a === 'grant_relay' && !go.hidden));
+  const act = $<HTMLButtonElement>('act');
+  act.hidden = action === undefined;
+  if (action === undefined) return;
+  act.textContent = actionLabel(action);
+  act.onclick = () => {
+    clearError();
+    ACTIONS[action]?.(go);
+  };
+}
+
+const ACTIONS: Partial<Record<ErrorAction, (go: HTMLButtonElement) => void>> = {
+  retry: (go) => (go.disabled || go.hidden ? location.reload() : go.click()),
+  grant_relay: (go) => go.click(),
+  open_app: () => void chrome.action.openPopup().catch(() => undefined),
+};
+
+function failure(kind: ErrorKind, detail: string): OtFailure {
+  return new OtFailure(kind, detail);
 }
 
 async function grant(origins: string[]): Promise<boolean> {
@@ -47,9 +91,11 @@ async function send(blob: Blob, name: string, to: string): Promise<void> {
 
 async function main(): Promise<void> {
   const state = await request<StateView>({ type: 'state' });
+  admin = state.admin;
   const device = state.device;
   if (state.phase !== 'ready' || !device) {
-    $('error').textContent = 'Cette extension n’est pas encore dans un groupe.';
+    for (const id of ['files', 'to', 'go']) $(id).hidden = true;
+    fail(failure('not_paired', 'pas encore dans un groupe'), 'grant');
     return;
   }
   const relay = relayOrigin(device.serverUrl);
@@ -78,13 +124,17 @@ async function main(): Promise<void> {
     go.disabled = false;
     go.onclick = async () => {
       go.disabled = true;
+      clearError();
       try {
-        if (!(await grant(OTP_ORIGINS))) throw new Error('Accès refusé.');
+        if (!(await grant(OTP_ORIGINS))) {
+          go.disabled = false;
+          return;
+        }
         $('status').textContent =
           'Autorisé : les prochains codes seront remplis d’office. Pour celui-ci : Alt+Shift+O.';
         setTimeout(() => window.close(), 2500);
       } catch (e) {
-        fail(e);
+        fail(e, 'setting');
       }
     };
     return;
@@ -92,8 +142,7 @@ async function main(): Promise<void> {
 
   if (grantRelay) {
     $('title').textContent = 'Accès au relais';
-    $('ask').textContent =
-      `Autoriser OldTown à télécharger les fichiers depuis ${new URL(relay.replace('/*', '')).hostname} ?`;
+    $('ask').textContent = 'Autoriser OldTown à échanger des fichiers ?';
     $('ask').hidden = false;
     files.hidden = true;
     select.hidden = true;
@@ -101,11 +150,12 @@ async function main(): Promise<void> {
     go.disabled = false;
     go.onclick = async () => {
       go.disabled = true;
+      clearError();
       try {
-        if (!(await grant([relay]))) throw new Error('Accès refusé.');
+        if (!(await grant([relay]))) throw failure('relay_access', 'accès au relais refusé');
         window.close();
       } catch (e) {
-        fail(e);
+        fail(e, 'grant');
       }
     };
     return;
@@ -122,17 +172,24 @@ async function main(): Promise<void> {
     go.disabled = false;
     go.onclick = async () => {
       go.disabled = true;
-      $('error').textContent = '';
+      clearError();
+      let place: ErrorPlace = 'grant';
       try {
-        if (!(await grant([relay, originPattern(image)]))) throw new Error('Accès refusé.');
-        const res = await fetch(image, { credentials: 'omit' });
-        if (!res.ok) throw new Error(`image illisible (HTTP ${res.status})`);
+        if (!(await grant([relay, originPattern(image)]))) {
+          throw failure('relay_access', 'accès refusé');
+        }
+        place = 'send';
+        const res = await fetch(image, { credentials: 'omit' }).catch((e: unknown) => {
+          throw failure('image_refused', detailOf(e));
+        });
+        if (!res.ok) throw failure('image_refused', `image illisible (HTTP ${res.status})`);
         const blob = await res.blob();
         const name = decodeURIComponent(new URL(image).pathname.split('/').pop() || 'image');
+        place = 'attach';
         await send(blob, name, select.value);
         window.close();
       } catch (e) {
-        fail(e);
+        fail(e, place);
       }
     };
     return;
@@ -148,16 +205,20 @@ async function main(): Promise<void> {
   };
   go.onclick = async () => {
     go.disabled = true;
-    $('error').textContent = '';
+    clearError();
+    let preparing: string | undefined;
     try {
-      if (!(await grant([relay]))) throw new Error('Accès au relais refusé.');
-      for (const file of files.files ?? []) await send(file, file.name, select.value);
+      if (!(await grant([relay]))) throw failure('relay_access', 'accès au relais refusé');
+      for (const file of files.files ?? []) {
+        preparing = file.name;
+        await send(file, file.name, select.value);
+      }
       $('status').textContent = 'Envoi lancé : suivi dans la popup.';
       setTimeout(() => window.close(), 1200);
     } catch (e) {
-      fail(e);
+      fail(e, preparing ? 'attach' : 'grant', preparing);
     }
   };
 }
 
-main().catch(fail);
+main().catch((e: unknown) => fail(e, 'grant'));

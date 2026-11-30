@@ -1,3 +1,5 @@
+import { OtFailure } from '../shared/failure';
+
 export const PROTOCOL_VERSION = 1;
 export const WS_PATH = '/v1/ws';
 
@@ -284,8 +286,11 @@ export function checkServerUrl(url: string): string {
       ? trimmed.slice(5)
       : null;
   if (rest === null) {
-    throw new Error("l'URL du relais commence par wss:// (ex. wss://relais.exemple.ts.net:7878)");
+    throw new OtFailure(
+      'bad_url',
+      "l'URL du relais commence par wss:// (ex. wss://relais.exemple.ts.net:7878)",
+    );
   }
-  if (rest === '' || /\s/.test(rest)) throw new Error('URL du relais invalide');
+  if (rest === '' || /\s/.test(rest)) throw new OtFailure('bad_url', 'URL du relais invalide');
   return trimmed;
 }

@@ -46,7 +46,7 @@ import { MyDevicesComponent } from './my-devices';
                 class="switch"
                 [checked]="!svc.muted"
                 [attr.aria-label]="svc.name"
-                (change)="mute(svc.user, !$any($event.target).checked)"
+                (change)="mute(svc.user, $any($event.target))"
               />
             </label>
           }
@@ -230,8 +230,14 @@ export class SettingsComponent {
     return avatarColor(id);
   }
 
-  protected mute(service: string, muted: boolean): Promise<unknown> {
-    return this.bg.request({ type: 'mute-service', service, muted }).catch(() => undefined);
+  protected async mute(service: string, toggle: HTMLInputElement): Promise<void> {
+    const muted = !toggle.checked;
+    try {
+      await this.bg.request({ type: 'mute-service', service, muted });
+    } catch (e) {
+      toggle.checked = muted;
+      this.bg.tell(e, { place: 'setting' });
+    }
   }
 
   protected async clearHistory(): Promise<void> {
@@ -240,7 +246,7 @@ export class SettingsComponent {
       return;
     }
     this.confirmClear.set(false);
-    await this.bg.run({ type: 'clear-history' });
+    await this.bg.run({ type: 'clear-history' }, { place: 'setting' });
     await this.bg.refreshHistory();
   }
 
