@@ -84,6 +84,22 @@ export interface StateView {
   inviteError?: string;
 }
 
+export interface PhotosView {
+  mine?: string;
+  people: Record<string, string>;
+}
+
+export const NO_PHOTOS: PhotosView = { people: {} };
+
+export function photoOf(
+  photos: PhotosView,
+  user: string | undefined,
+  me?: string,
+): string | undefined {
+  if (user === undefined) return undefined;
+  return user === me ? photos.mine : photos.people[user];
+}
+
 export interface FileView {
   blobId: string;
   name: string;
@@ -301,7 +317,9 @@ export type Request =
     }
   | { type: 'rename-device'; device: string; name: string }
   | { type: 'remove-device'; device: string }
-  | { type: 'mute-service'; service: string; muted: boolean };
+  | { type: 'mute-service'; service: string; muted: boolean }
+  | { type: 'photos' }
+  | { type: 'set-photo'; photo?: string };
 
 export interface InvitationView {
   user: string;
@@ -331,6 +349,7 @@ export type Push =
   | { type: 'item'; item: Item }
   | { type: 'open'; channel: string }
   | { type: 'read'; channel: string; until: number }
+  | { type: 'photos'; photos: PhotosView }
   | { type: 'person-joined'; user: string; name: string; deviceName: string; fingerprint: string };
 
 export const POPUP_PORT = 'popup';

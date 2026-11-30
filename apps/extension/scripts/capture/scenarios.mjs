@@ -190,6 +190,10 @@ const relay = [
   { id: 'dev_old', name: 'ancien-portable', online: false, member: false },
 ];
 
+const photos = {
+  people: { usr_alice: '@thumb0', usr_camille: '@thumb3', usr_david: '@thumb6' },
+};
+
 function settings(name, over, act) {
   return {
     name,
@@ -224,6 +228,34 @@ export const scenarios = [
     },
   },
   { name: 'accueil', state: ready, items, replies: { devices: relay } },
+  { name: 'accueil-photos', state: ready, items, replies: { devices: relay, photos } },
+  {
+    name: 'conversation-photo',
+    state: { ...ready, recipient: 'user:usr_alice' },
+    items,
+    replies: { photos },
+    act: async (page) => {
+      await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+      await page.waitForSelector('app-chat header app-avatar img');
+    },
+  },
+  {
+    ...settings('reglages-photo', {}),
+    replies: { devices: relay, photos: { ...photos, mine: '@thumb1' } },
+  },
+  {
+    ...settings('reglages-recadrage', {}),
+    act: async (page, images) => {
+      await page.waitForSelector('app-my-devices .dev');
+      await page.setInputFiles('input[type=file][accept="image/*"]', {
+        name: 'portrait.png',
+        mimeType: 'image/png',
+        buffer: images.png[4],
+      });
+      await page.waitForSelector('app-photo-crop canvas');
+      await page.waitForTimeout(300);
+    },
+  },
   {
     name: 'conversation',
     state: { ...ready, recipient: 'user:usr_alice' },

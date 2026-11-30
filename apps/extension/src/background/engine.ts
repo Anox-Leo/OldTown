@@ -10,6 +10,7 @@ import {
 } from '../wasm/ot_wasm.js';
 import {
   HISTORY_LEN,
+  NO_PHOTOS,
   alertsOnArrival,
   filesOf,
   parseChannel,
@@ -28,6 +29,7 @@ import type {
   PendingView,
   PersonDeviceView,
   PersonView,
+  PhotosView,
   PostFileRequest,
   Push,
   RelayDevice,
@@ -46,6 +48,7 @@ import {
   type Timing,
 } from './client';
 import { type AdminUser, type ServerFrame, checkServerUrl, decode, wsUrl } from './frames';
+import { fromBase64 } from './bytes';
 import { type CoreOutput, People, qrView } from './people';
 import { type KeySource, type KeyValue, SecretStore } from './secrets';
 import {
@@ -636,6 +639,7 @@ export class Engine {
         this.people.onRelayChanged();
         return;
       case 'directory_changed':
+        this.pushPhotos();
         break;
       case 'directory_rejected':
         this.log(`objet de l'annuaire refusé : ${e.reason}`);
@@ -671,6 +675,9 @@ export class Engine {
         break;
       case 'read':
         await this.applyRead(e.user, e.until);
+        return;
+      case 'profile':
+        this.pushPhotos();
         return;
       case 'invite_failed':
         this.inviteError = e.reason;
@@ -1508,6 +1515,23 @@ export class Engine {
 
   muteService(service: string, muted: boolean): Promise<void> {
     return this.people.muteService(service, muted);
+  }
+
+  photos(): PhotosView {
+    const json = this.core?.profilePhotos();
+    return json ? (JSON.parse(json) as PhotosView) : NO_PHOTOS;
+  }
+
+  async setPhoto(photo: string | undefined): Promise<void> {
+    try {
+      await this.people.setPhoto(photo === undefined ? undefined : fromBase64(photo));
+    } finally {
+      this.pushPhotos();
+    }
+  }
+
+  private pushPhotos(): void {
+    this.push({ type: 'photos', photos: this.photos() });
   }
 
   close(): void {

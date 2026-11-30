@@ -11,7 +11,7 @@ import {
 } from './frames';
 import { OtFailure } from '../shared/failure';
 
-export const FEATURES = ['read-v1', 'post-v1'] as const;
+export const FEATURES = ['read-v1', 'post-v1', 'profile-v1'] as const;
 
 export const FRESH_MS = 60_000;
 export const CHANGED_DEBOUNCE_MS = 2_000;
@@ -456,6 +456,14 @@ export class People {
       }
     }
     await this.read();
+  }
+
+  async setPhoto(photo: Uint8Array | undefined): Promise<void> {
+    await this.fresh();
+    const { core } = this.ready();
+    const envs = JSON.parse(core.sealProfile(photo)) as unknown[];
+    await this.host.persistVault();
+    for (const env of envs) await this.host.sendAndWait(JSON.stringify(env));
   }
 
   async muteService(service: string, muted: boolean): Promise<void> {

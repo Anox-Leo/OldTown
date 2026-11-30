@@ -78,6 +78,12 @@ l'interface.
   appareils qui annoncent `read-v1` ; un « lu » reçu avance `opened` et
   efface les notifications jusqu'à son instant (note 0079). L'extension
   annonce `read-v1` (`FEATURES` de `people.ts`).
+  Photo de profil (note 0082) : l'extension annonce `profile-v1` ; Réglages
+  → « Ma photo » (fichier, recadrage carré `photo-crop.ts` et règle pure
+  `crop.ts`, WebP 256 px de 32 Kio au plus), `set-photo` scelle par
+  `sealProfile` et envoie ; les photos (`photos`, poussées à chaque
+  changement, jamais dans l'état) remplacent la lettre de l'avatar d'une
+  personne (accueil, conversation).
   L'historique (100 éléments) garde aussi les envois, « en cours » jusqu'à
   `accepted` ; les destinataires d'un reçu viennent de l'enveloppe.
 - **Personnes** (étape 10, `people.ts`, déroulés de `client.rs` refaits

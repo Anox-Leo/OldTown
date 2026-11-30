@@ -322,6 +322,10 @@ async function handle(req: Request): Promise<unknown> {
       return e.removeDevice(req.device);
     case 'mute-service':
       return e.muteService(req.service, req.muted);
+    case 'photos':
+      return e.photos();
+    case 'set-photo':
+      return e.setPhoto(req.photo);
   }
 }
 

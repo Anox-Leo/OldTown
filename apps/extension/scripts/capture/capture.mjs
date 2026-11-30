@@ -88,7 +88,7 @@ for (const scenario of chosen) {
       theme,
       state: scenario.state,
       items: withThumbs(scenario.items ?? []),
-      replies: scenario.replies ?? {},
+      replies: withThumbs(scenario.replies ?? {}),
       failures: scenario.failures ?? {},
       granted: scenario.granted ?? true,
     });

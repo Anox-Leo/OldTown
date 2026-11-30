@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import type { Item, PersonView, StateView } from '../shared/api';
+import type { Item, PersonView, PhotosView, Request, StateView } from '../shared/api';
 import { BackgroundService } from './background.service';
 import { SettingsComponent } from './settings';
 
@@ -35,7 +35,9 @@ const people: PersonView[] = [
   { user: 'usr_svc', name: 'Codes', role: 'service', muted: false, devices: [] },
 ];
 
-function render(admin: boolean): HTMLElement {
+const sent: Request[] = [];
+
+function render(admin: boolean, photos: PhotosView = { people: {} }): HTMLElement {
   const state: StateView = {
     version: '1.2.0',
     phase: 'ready',
@@ -56,7 +58,11 @@ function render(admin: boolean): HTMLElement {
     state: signal<StateView | undefined>(state),
     items: signal<Item[]>([]),
     longOutage: signal(false),
-    request: () => Promise.resolve([]),
+    photos: signal(photos),
+    request: (req: Request) => {
+      sent.push(req);
+      return Promise.resolve([]);
+    },
     run: () => Promise.resolve(undefined),
     refreshHistory: () => Promise.resolve(),
   };
@@ -74,7 +80,13 @@ describe('réglages (H2)', () => {
 
   it('non-admin : une liste d’appareils, sans relais, version ni codes', () => {
     const el = render(false);
-    expect(titles(el)).toEqual(['Mes appareils', 'Services', 'Apparence', 'Ordinateur']);
+    expect(titles(el)).toEqual([
+      'Ma photo',
+      'Mes appareils',
+      'Services',
+      'Apparence',
+      'Ordinateur',
+    ]);
     expect(el.querySelector('#url')).toBeNull();
     expect(el.textContent).not.toContain('Version');
     expect(el.textContent).not.toContain('Codes à usage unique');
@@ -87,6 +99,7 @@ describe('réglages (H2)', () => {
   it('admin : en plus, cet appareil, l’URL du relais et l’administration', () => {
     const el = render(true);
     expect(titles(el)).toEqual([
+      'Ma photo',
       'Mes appareils',
       'Services',
       'Apparence',
@@ -96,5 +109,24 @@ describe('réglages (H2)', () => {
     ]);
     expect(el.querySelector('#url')).toBeTruthy();
     expect(el.textContent).toContain('Version 1.2.0');
+  });
+
+  it('ma photo : la lettre sans photo, la photo et « Retirer » avec', async () => {
+    const without = render(false);
+    expect(without.querySelector('app-avatar img')).toBeNull();
+    expect(without.querySelector('app-avatar')?.textContent?.trim()).toBe('M');
+    expect(without.querySelector('.pick')?.textContent?.trim()).toBe('Choisir');
+    expect(without.querySelector('[aria-label="Retirer la photo"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const el = render(false, { mine: 'UklGRg==', people: {} });
+    expect(el.querySelector('app-avatar img')?.getAttribute('src')).toBe(
+      'data:image/webp;base64,UklGRg==',
+    );
+    expect(el.querySelector('.pick')?.textContent?.trim()).toBe('Changer');
+    sent.length = 0;
+    el.querySelector<HTMLButtonElement>('[aria-label="Retirer la photo"]')?.click();
+    await Promise.resolve();
+    expect(sent).toEqual([{ type: 'set-photo' }]);
   });
 });

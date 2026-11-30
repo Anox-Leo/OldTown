@@ -6,9 +6,10 @@ import { AdminSettingsComponent } from './admin-settings';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { LOGO_BASELINE, LOGO_CAP_HEIGHT, LogoComponent } from './brand';
-import { avatarColor } from './devices';
+import { avatarColor, initial } from './devices';
 import { IconComponent } from './icon';
 import { MyDevicesComponent } from './my-devices';
+import { PhotoCropComponent } from './photo-crop';
 
 @Component({
   selector: 'app-settings',
@@ -19,6 +20,7 @@ import { MyDevicesComponent } from './my-devices';
     IconComponent,
     LogoComponent,
     MyDevicesComponent,
+    PhotoCropComponent,
   ],
   template: `
     <h1>
@@ -27,6 +29,56 @@ import { MyDevicesComponent } from './my-devices';
     </h1>
     @let s = state();
     @if (s.device) {
+      <h2 class="label">Ma photo</h2>
+      <div class="group">
+        @if (cropping(); as file) {
+          <app-photo-crop
+            [file]="file"
+            [busy]="savingPhoto()"
+            (done)="savePhoto($event)"
+            (closed)="cropping.set(undefined)"
+          />
+        } @else {
+          @let photo = bg.photos().mine;
+          <div class="row">
+            <app-avatar
+              kind="person"
+              [color]="color(s.me ?? '')"
+              [initials]="myInitials()"
+              [photo]="photo"
+              [size]="56"
+            />
+            <span class="txt"
+              ><span class="t1">{{ myName() }}</span></span
+            >
+            <input
+              #picker
+              type="file"
+              accept="image/*"
+              hidden
+              (change)="pick($any($event.target))"
+            />
+            @if (photo) {
+              <button
+                class="ghost-icon"
+                [disabled]="savingPhoto()"
+                title="Retirer la photo"
+                aria-label="Retirer la photo"
+                (click)="savePhoto(undefined)"
+              >
+                <app-icon name="trash" [size]="20" />
+              </button>
+            }
+            <button class="pick" [disabled]="savingPhoto()" (click)="picker.click()">
+              {{ photo ? 'Changer' : 'Choisir' }}
+            </button>
+          </div>
+        }
+      </div>
+      @if (photoFailed()) {
+        <p class="small error" role="alert">Photo non enregistrée : réessayez.</p>
+      }
+
       <h2 class="label">Mes appareils</h2>
       <app-my-devices />
 
@@ -184,6 +236,23 @@ import { MyDevicesComponent } from './my-devices';
     .switch:checked::after {
       left: 21px;
     }
+    .pick {
+      flex: none;
+      min-height: 36px;
+      padding: 0 var(--space-lg);
+      border: none;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .ghost-icon {
+      flex: none;
+      display: inline-flex;
+      padding: var(--space-xs);
+      border: none;
+      background: none;
+      color: var(--muted);
+    }
     .themes {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -225,6 +294,36 @@ export class SettingsComponent {
   protected readonly logoSize = 32;
   protected readonly logoShift = Math.round((1 - LOGO_BASELINE) * this.logoSize * 10) / 10;
   protected readonly titleSize = Math.round((LOGO_CAP_HEIGHT * this.logoSize) / 0.7);
+
+  protected readonly cropping = signal<Blob | undefined>(undefined);
+  protected readonly savingPhoto = signal(false);
+  protected readonly photoFailed = signal(false);
+  protected readonly myName = computed(
+    () => this.state().people.find((p) => p.user === this.state().me)?.name ?? '',
+  );
+  protected readonly myInitials = computed(() => initial(this.myName()));
+
+  protected pick(picker: HTMLInputElement): void {
+    const file = picker.files?.[0];
+    picker.value = '';
+    this.photoFailed.set(false);
+    if (file) this.cropping.set(file);
+  }
+
+  protected async savePhoto(photo: string | undefined): Promise<void> {
+    this.savingPhoto.set(true);
+    this.photoFailed.set(false);
+    try {
+      await this.bg.request(
+        photo === undefined ? { type: 'set-photo' } : { type: 'set-photo', photo },
+      );
+      this.cropping.set(undefined);
+    } catch {
+      this.photoFailed.set(true);
+    } finally {
+      this.savingPhoto.set(false);
+    }
+  }
 
   protected color(id: string): string {
     return avatarColor(id);

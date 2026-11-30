@@ -3,7 +3,9 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import {
   HISTORY_LEN,
   type Item,
+  NO_PHOTOS,
   POPUP_PORT,
+  type PhotosView,
   RequestError,
   type Push,
   type Reply,
@@ -36,6 +38,7 @@ export class BackgroundService {
     if (!s || s.connection === 'online' || s.connection === 'auth_failed') return false;
     return s.offlineSince !== undefined && this.now() - s.offlineSince >= LONG_OUTAGE_MS;
   });
+  readonly photos = signal<PhotosView>(NO_PHOTOS);
 
   private readonly briefs = inject(BriefMessages);
   private port?: chrome.runtime.Port;
@@ -50,6 +53,7 @@ export class BackgroundService {
       if (push.type === 'state') this.state.set(push.state);
       else if (push.type === 'open') this.openChat.set(push.channel);
       else if (push.type === 'person-joined') this.joined.set(push);
+      else if (push.type === 'photos') this.photos.set(push.photos);
       else if (push.type === 'item')
         this.items.update((items) =>
           [push.item, ...items.filter((i) => i.msgId !== push.item.msgId)].slice(0, HISTORY_LEN),
@@ -60,6 +64,17 @@ export class BackgroundService {
       setTimeout(() => this.connect(), 200);
     });
     void this.refreshHistory();
+    void this.refreshPhotos();
+  }
+
+  async refreshPhotos(): Promise<void> {
+    try {
+      this.photos.set(
+        (await this.request<PhotosView | undefined>({ type: 'photos' })) ?? NO_PHOTOS,
+      );
+    } catch {
+      this.photos.set(NO_PHOTOS);
+    }
   }
 
   async request<T>(req: Request): Promise<T> {
