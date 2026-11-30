@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use ot_core::{ClientError, ErrorKind as CoreKind, GroupInfo, KeyringError};
 use serde::{Deserialize, Serialize};
 
@@ -291,6 +293,25 @@ impl Received {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct ProfilePhotos {
+    pub mine: Option<Vec<u8>>,
+    pub people: HashMap<String, Vec<u8>>,
+}
+
+impl From<ot_core::Profiles> for ProfilePhotos {
+    fn from(p: ot_core::Profiles) -> Self {
+        Self {
+            mine: p.mine.and_then(|m| m.photo),
+            people: p
+                .people
+                .into_iter()
+                .filter_map(|p| Some((p.user.to_string(), p.photo?)))
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PersonDevice {
     pub device_id: String,
@@ -358,6 +379,7 @@ pub enum Event {
     Joined { user_id: String },
     InviteFailed { reason: String },
     Read { user_id: String, until_ms: i64 },
+    Profile { user_id: Option<String>, photo: Option<Vec<u8>> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]

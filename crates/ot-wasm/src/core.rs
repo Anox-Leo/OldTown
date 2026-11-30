@@ -107,6 +107,12 @@ pub enum EventOut {
         user: String,
         until: u64,
     },
+    Profile {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        user: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none", with = "b64::opt_bytes")]
+        photo: Option<Vec<u8>>,
+    },
     Otp {
         seq: i64,
         msg_id: String,
@@ -330,7 +336,30 @@ impl EventOut {
             Event::Joined { user } => Self::Joined { user: user.to_string() },
             Event::InviteFailed { reason } => Self::InviteFailed { reason },
             Event::Read { user, until } => Self::Read { user: user.to_string(), until },
+            Event::Profile { user, photo } => {
+                Self::Profile { user: user.map(|u| u.to_string()), photo }
+            }
         })
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ProfilePhotosOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mine: Option<String>,
+    pub people: std::collections::BTreeMap<String, String>,
+}
+
+impl From<ot_core::Profiles> for ProfilePhotosOut {
+    fn from(p: ot_core::Profiles) -> Self {
+        Self {
+            mine: p.mine.and_then(|m| m.photo).map(|b| b64::encode(&b)),
+            people: p
+                .people
+                .into_iter()
+                .filter_map(|p| Some((p.user.to_string(), b64::encode(&p.photo?))))
+                .collect(),
+        }
     }
 }
 
@@ -865,6 +894,14 @@ impl CoreState {
         Ok(self.secure.declaration(kind, &features))
     }
 
+    pub fn seal_profile(&self, photo: Option<Vec<u8>>) -> Result<Vec<Envelope>, Failure> {
+        self.secure.seal_profile(photo, OffsetDateTime::now_utc()).map_err(err)
+    }
+
+    pub fn profile_photos(&self) -> Result<ProfilePhotosOut, Failure> {
+        Ok(self.secure.profiles().map_err(err)?.into())
+    }
+
     pub fn seal_read(&self, user: &str, until: u64) -> Result<Option<Envelope>, Failure> {
         let user: UserId = user.parse().map_err(err)?;
         self.secure.seal_read(&user, until).map_err(err)
@@ -1135,6 +1172,32 @@ mod tests {
         let offer = PairingOffer::parse(qr).unwrap();
         sponsor.secure.check_offer(&offer).unwrap();
         sponsor.secure.welcome_offer(&offer).unwrap().0
+    }
+
+    #[test]
+    fn a_profile_event_reaches_the_service_worker() {
+        let user: UserId = "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap();
+        let photo = Some(b"RIFF".to_vec());
+        let out = EventOut::from_event(Event::Profile { user: Some(user), photo }).unwrap();
+        assert_eq!(
+            serde_json::to_string(&out).unwrap(),
+            r#"{"type":"profile","user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0","photo":"UklGRg=="}"#
+        );
+        let mine = EventOut::from_event(Event::Profile { user: None, photo: None }).unwrap();
+        assert_eq!(serde_json::to_string(&mine).unwrap(), r#"{"type":"profile"}"#);
+    }
+
+    #[test]
+    fn profile_photos_skip_removed_ones() {
+        let bob: UserId = "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap();
+        let carol: UserId = "usr_01J9Z4C1D2E3F4G5H6J7K8M9N0".parse().unwrap();
+        let mut p = ot_core::Profiles::default();
+        p.receive_person(&bob, Some(b"RIFF".to_vec()), 1);
+        p.receive_person(&carol, None, 1);
+        assert_eq!(
+            serde_json::to_string(&ProfilePhotosOut::from(p)).unwrap(),
+            r#"{"people":{"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0":"UklGRg=="}}"#
+        );
     }
 
     #[test]

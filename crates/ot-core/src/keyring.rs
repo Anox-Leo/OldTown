@@ -7,6 +7,7 @@ use ot_proto::{DeviceId, Envelope, b64};
 use crate::directory::DirectoryState;
 use crate::files::{PendingUpload, StoredFile};
 use crate::invite::{InviteRecord, PendingInvite};
+use crate::profiles::Profiles;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
@@ -39,6 +40,8 @@ pub trait Keyring: Send + Sync {
     fn save_invites(&self, invites: &[InviteRecord]) -> Result<(), KeyringError>;
     fn load_pending_invite(&self) -> Result<Option<PendingInvite>, KeyringError>;
     fn save_pending_invite(&self, pending: Option<&PendingInvite>) -> Result<(), KeyringError>;
+    fn load_profiles(&self) -> Result<Profiles, KeyringError>;
+    fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError>;
 }
 
 pub trait SecretStore: Send + Sync {
@@ -57,6 +60,7 @@ pub mod names {
     pub const DIRECTORY: &str = "directory.json";
     pub const INVITES: &str = "invites.json";
     pub const PENDING_INVITE: &str = "pending_invite.json";
+    pub const PROFILES: &str = "profiles.json";
 }
 
 #[derive(Clone)]
@@ -80,6 +84,7 @@ impl StoreKeyring {
             names::DIRECTORY,
             names::INVITES,
             names::PENDING_INVITE,
+            names::PROFILES,
         ] {
             self.store.delete(name)?;
         }
@@ -189,6 +194,14 @@ impl Keyring for StoreKeyring {
             Some(p) => self.write_json(names::PENDING_INVITE, p),
             None => self.store.delete(names::PENDING_INVITE),
         }
+    }
+
+    fn load_profiles(&self) -> Result<Profiles, KeyringError> {
+        Ok(self.read_json(names::PROFILES)?.unwrap_or_default())
+    }
+
+    fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError> {
+        self.write_json(names::PROFILES, profiles)
     }
 }
 
@@ -324,6 +337,7 @@ struct MemoryState {
     directory: DirectoryState,
     invites: Vec<InviteRecord>,
     pending_invite: Option<PendingInvite>,
+    profiles: Profiles,
 }
 
 impl MemoryKeyring {
@@ -400,6 +414,13 @@ impl Keyring for MemoryKeyring {
         self.lock().pending_invite = pending.cloned();
         Ok(())
     }
+    fn load_profiles(&self) -> Result<Profiles, KeyringError> {
+        Ok(self.lock().profiles.clone())
+    }
+    fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError> {
+        self.lock().profiles = profiles.clone();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -443,6 +464,12 @@ mod tests {
         let directory = DirectoryState::with_anchor([3; 16]);
         keyring.save_directory(&directory).unwrap();
         assert_eq!(keyring.load_directory().unwrap(), directory);
+
+        assert_eq!(keyring.load_profiles().unwrap(), Profiles::default());
+        let mut profiles = Profiles::default();
+        profiles.receive_mine(Some(b"RIFF".to_vec()), 3, Vec::new());
+        keyring.save_profiles(&profiles).unwrap();
+        assert_eq!(keyring.load_profiles().unwrap(), profiles);
 
         keyring.forget_group().unwrap();
         assert!(store.names().is_empty());

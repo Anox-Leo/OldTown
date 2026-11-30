@@ -309,6 +309,44 @@ async fn read_somewhere_is_read_on_my_other_devices() {
 }
 
 #[tokio::test]
+async fn a_photo_reaches_my_devices_and_linked_people_then_new_devices() {
+    let net = net().await;
+    let url = net.server.url();
+    let shows = |dev: &TestDevice| {
+        let mut c = config(dev, &url);
+        c.features = vec![ot_proto::Feature::profile_v1()];
+        c
+    };
+    let has = |p: &[Person], id: &ot_proto::DeviceId| {
+        p.iter().flat_map(|p| &p.devices).any(|d| &d.id == id && d.has("profile-v1"))
+    };
+    let (c0, mut e0) = Client::start(shows(&net.a[0]));
+    wait_connected(&mut e0).await;
+    let (_c1, mut e1) = Client::start(shows(&net.a[1]));
+    wait_connected(&mut e1).await;
+    let (_b0, mut f0) = Client::start(shows(&net.b[0]));
+    wait_connected(&mut f0).await;
+    let (a0, a1, b0) = (net.a[0].id.clone(), net.a[1].id.clone(), net.b[0].id.clone());
+    people_until(&c0, &mut e0, |p| has(p, &a0) && has(p, &a1) && has(p, &b0)).await;
+
+    let mut photo = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    photo.resize(20_000, 7);
+    within(c0.set_profile(Some(photo.clone()))).await.unwrap();
+    let mine = wait_for(&mut e1, |e| matches!(e, Event::Profile { .. })).await;
+    let Event::Profile { user, photo: got } = mine else { unreachable!() };
+    assert_eq!((user, got.as_ref()), (None, Some(&photo)), "ma photo, sur mon autre appareil");
+    let bob_sees = wait_for(&mut f0, |e| matches!(e, Event::Profile { .. })).await;
+    let Event::Profile { user, photo: got } = bob_sees else { unreachable!() };
+    assert_eq!((user, got.as_ref()), (Some(net.alice.clone()), Some(&photo)));
+
+    let (_b1, mut f1) = Client::start(shows(&net.b[1]));
+    wait_connected(&mut f1).await;
+    let later = wait_for(&mut f1, |e| matches!(e, Event::Profile { .. })).await;
+    let Event::Profile { user, photo: got } = later else { unreachable!() };
+    assert_eq!((user, got), (Some(net.alice.clone()), Some(photo)), "renvoyée par le principal");
+}
+
+#[tokio::test]
 async fn the_admin_root_is_adopted_and_created_only_on_request() {
     let dir = TempDir::new().unwrap();
     let store = Store::in_memory().await.unwrap();

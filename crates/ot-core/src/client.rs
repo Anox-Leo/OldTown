@@ -274,6 +274,15 @@ impl Client {
         }
     }
 
+    pub async fn set_profile(&self, photo: Option<Vec<u8>>) -> Result<(), ClientError> {
+        let envs =
+            self.with_fresh(move |s| s.seal_profile(photo, OffsetDateTime::now_utc())).await?;
+        for env in envs {
+            self.send_envelope(env).await?;
+        }
+        Ok(())
+    }
+
     pub async fn send_envelope(&self, env: Envelope) -> Result<Accepted, ClientError> {
         self.request(|tx| Command::Send(env, tx)).await
     }

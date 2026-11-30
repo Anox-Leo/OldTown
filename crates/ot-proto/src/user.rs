@@ -181,6 +181,8 @@ pub const FEATURE_READ_V1: &str = "read-v1";
 
 pub const FEATURE_POST_V1: &str = "post-v1";
 
+pub const FEATURE_PROFILE_V1: &str = "profile-v1";
+
 pub const MAX_FEATURES: usize = 16;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -198,6 +200,10 @@ impl Feature {
 
     pub fn post_v1() -> Self {
         Self(FEATURE_POST_V1.to_owned())
+    }
+
+    pub fn profile_v1() -> Self {
+        Self(FEATURE_PROFILE_V1.to_owned())
     }
 
     pub fn as_str(&self) -> &str {
@@ -345,6 +351,7 @@ mod tests {
     fn features() {
         assert!("users-v1".parse::<Feature>().is_ok());
         assert_eq!(Feature::read_v1().as_str(), "read-v1");
+        assert_eq!(Feature::profile_v1().as_str(), "profile-v1");
         assert!("".parse::<Feature>().is_err());
         assert!("Users".parse::<Feature>().is_err());
         assert!("a b".parse::<Feature>().is_err());

@@ -225,6 +225,18 @@ fn vectors() -> Vec<Vector> {
             body: Body::Read { user: BOB.parse().unwrap(), until: 1_795_819_680_123 },
         },
         Vector {
+            name: "group_profile",
+            key: json!({"scheme": "group", "epoch": 1, "key": b64::encode(&bytes::<32>(10))}),
+            to: &[B, C],
+            body: Body::Profile { photo: Some(thumb(3)), updated_at: 1_795_819_680_123 },
+        },
+        Vector {
+            name: "multi_profile",
+            key: multi_key(&[(B, 102), (C, 103)]),
+            to: &[B, C],
+            body: Body::Profile { photo: Some(thumb(4)), updated_at: 1_795_819_680_123 },
+        },
+        Vector {
             name: "invite_request",
             key: json!({"scheme": "invite", "token": b64::encode(&bytes::<10>(20)),
                         "secret": b64::encode(&bytes::<16>(30))}),

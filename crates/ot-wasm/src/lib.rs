@@ -487,6 +487,16 @@ impl Core {
         Ok(self.state.declaration_frame(kind, &features).map_err(js)?.map(|f| f.to_json()))
     }
 
+    #[wasm_bindgen(js_name = sealProfile)]
+    pub fn seal_profile(&self, photo: Option<Vec<u8>>) -> Result<String, Failure> {
+        to_json(&self.state.seal_profile(photo).map_err(js)?)
+    }
+
+    #[wasm_bindgen(js_name = profilePhotos)]
+    pub fn profile_photos(&self) -> Result<String, Failure> {
+        to_json(&self.state.profile_photos().map_err(js)?)
+    }
+
     #[wasm_bindgen(js_name = sealRead)]
     pub fn seal_read(&self, user: &str, until: f64) -> Result<Option<String>, Failure> {
         let until = exact_u64(until)?;

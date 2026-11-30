@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{DeviceState, Group, OtError, Received, SecretStore, on_runtime};
+use crate::{DeviceState, Group, OtError, ProfilePhotos, Received, SecretStore, on_runtime};
 
 pub(crate) const DEVICE: &str = "device.json";
 pub(crate) const DEVICE_KEY: &str = "device.key";
@@ -407,6 +407,12 @@ pub fn opened(store: Arc<dyn SecretStore>) -> HashMap<String, i64> {
 }
 
 #[uniffi::export]
+pub fn profile_photos(store: Arc<dyn SecretStore>) -> Result<ProfilePhotos, OtError> {
+    use ot_core::Keyring;
+    Ok(Local::new(store).keyring().load_profiles()?.into())
+}
+
+#[uniffi::export]
 pub fn mark_opened(
     store: Arc<dyn SecretStore>,
     user_id: String,
@@ -436,6 +442,7 @@ pub(crate) const ALL_NAMES: &[&str] = &[
     ot_core::names::GROUP,
     ot_core::names::ROSTER,
     ot_core::names::QUARANTINE,
+    ot_core::names::PROFILES,
 ];
 
 #[cfg(test)]

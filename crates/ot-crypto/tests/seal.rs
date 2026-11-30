@@ -249,22 +249,26 @@ fn read_is_only_sealed_under_the_group_key() {
 }
 
 #[test]
-fn post_is_only_sealed_between_my_devices_or_people() {
+fn post_and_profile_are_only_sealed_between_my_devices_or_people() {
     let sk = signer();
     let env = envelope();
     let post = Body::Post { text: Some("x".into()), files: Vec::new() };
+    let profile = Body::Profile { photo: None, updated_at: 1 };
     let s = PairingSecret::generate();
     let x = ExchangeKeyPair::generate().public_key();
-    for key in [
-        SealKey::Pairing { token_id: [1; 8], secret: &s },
-        SealKey::Invite { token_id: [1; 8], secret: &s },
-        SealKey::Device { recipient: x },
-        SealKey::PairQr { recipient: x, secret: &s },
-    ] {
-        assert!(matches!(seal(&env, key, &sk, &post), Err(CryptoError::Malformed(_))), "{key:?}");
+    for body in [&post, &profile] {
+        for key in [
+            SealKey::Pairing { token_id: [1; 8], secret: &s },
+            SealKey::Invite { token_id: [1; 8], secret: &s },
+            SealKey::Device { recipient: x },
+            SealKey::PairQr { recipient: x, secret: &s },
+        ] {
+            let res = seal(&env, key, &sk, body);
+            assert!(matches!(res, Err(CryptoError::Malformed(_))), "{} {key:?}", body.kind());
+        }
+        let key = SealKey::Group { epoch: 1, key: &GroupKey::generate() };
+        assert!(seal(&env, key, &sk, body).is_ok());
     }
-    let key = SealKey::Group { epoch: 1, key: &GroupKey::generate() };
-    assert!(seal(&env, key, &sk, &post).is_ok());
 }
 
 #[test]

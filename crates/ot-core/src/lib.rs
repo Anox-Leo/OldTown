@@ -13,6 +13,7 @@ mod keyring;
 mod pairing;
 #[cfg(feature = "net")]
 mod people;
+pub mod profiles;
 pub mod roster;
 mod secure;
 #[cfg(feature = "net")]
@@ -51,6 +52,7 @@ pub use ot_proto::{
 pub use pairing::{Redeemed, redeem_invite, redeem_pairing};
 #[cfg(feature = "net")]
 pub use people::DeviceSettings;
+pub use profiles::{MyProfile, PersonProfile, Profiles};
 pub use secure::{
     DIRECTORY_MAX_AGE, Effect, GroupError, GroupInfo, MemberInfo, NextEntry, OwnEntry, Publish,
     Secure, ensure_exchange_key, group_info, init_group,

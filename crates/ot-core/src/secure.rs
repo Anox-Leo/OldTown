@@ -28,6 +28,7 @@ use crate::keyring::{
 use crate::roster::{self, RosterError};
 use crate::types::{ClientError, Event, Origin, Received, ReceivedOtp};
 
+mod profile;
 mod service;
 #[cfg(feature = "net")]
 pub(crate) use service::service_member;
@@ -939,6 +940,7 @@ impl Secure {
             self.retry_quarantine(now, &mut fx);
             self.finish_invite(&mut fx);
             self.finish_service(&mut fx);
+            self.resend_profile(&mut fx);
         }
         let fork = self.roster.as_ref().is_some_and(|r| self.directory.is_fork(me, r));
         if fork && !self.fork {
@@ -1541,6 +1543,9 @@ impl Secure {
             Body::Post { text, files } => {
                 return self.on_post(seq, env, text, files, origin, now, fx).map(Ok);
             }
+            Body::Profile { photo, updated_at } => {
+                return self.on_profile(env, photo, updated_at, &origin, fx).map(Ok);
+            }
             Body::Otp(otp) => {
                 fx.push(Effect::Emit(Event::Otp(ReceivedOtp {
                     seq,
@@ -1851,7 +1856,7 @@ fn crypto(e: CryptoError) -> ClientError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemoryKeyring;
+    use crate::{MemoryKeyring, Profiles};
 
     struct Dev {
         id: DeviceId,
@@ -2470,9 +2475,14 @@ mod tests {
         }
 
         fn read_all(&mut self) {
+            self.read_all_effects();
+        }
+
+        fn read_all_effects(&mut self) -> Vec<Vec<Effect>> {
             let (alice, bob) = (&self.alice, &self.bob);
             let devs =
                 self.a.iter_mut().map(|d| (alice, d)).chain(self.b.iter_mut().map(|d| (bob, d)));
+            let mut all = Vec::new();
             for (me, d) in devs {
                 let known = d.secure.directory_known();
                 let mut users = self.users.clone();
@@ -2483,7 +2493,9 @@ mod tests {
                 let (fx, again) = d.secure.apply_directory(me, alice, &users);
                 assert!(!again, "{fx:?}");
                 assert_eq!(emitted(&fx, |e| matches!(e, Event::DirectoryRejected { .. })), 0);
+                all.push(fx);
             }
+            all
         }
 
         fn set_profile(&mut self, user: usize, i: usize, p: ot_proto::DirectoryDevice) {
@@ -3006,5 +3018,155 @@ mod tests {
         assert_eq!((own.entry.seq, own.roster.version, own.roster.members.len()), (2, 2, 3));
         p.b[0].secure.entry_published(&own);
         assert!(!p.b[0].secure.needs_publish());
+    }
+
+    fn profile_features() -> [ot_proto::Feature; 2] {
+        [ot_proto::Feature::users_v1(), ot_proto::Feature::profile_v1()]
+    }
+
+    fn sent(fx: &[Effect]) -> Vec<Envelope> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Send(env) => Some(env.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn profile_events(fx: &[Effect]) -> Vec<(Option<UserId>, Option<Vec<u8>>)> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Emit(Event::Profile { user, photo }) => Some((user.clone(), photo.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_photo_goes_to_the_devices_that_show_it() {
+        let mut p = People::new(3, 2);
+        let alice = p.alice.clone();
+        let shows = profile_features();
+        p.users[0].devices[1] = with_features(&p.a[1], &shows);
+        p.users[0].devices[2] = with_features(&p.a[2], &[ot_proto::Feature::users_v1()]);
+        p.users[1].devices[0] = with_features(&p.b[0], &shows);
+        p.read_all();
+
+        let photo = webp(2_000);
+        let now = OffsetDateTime::now_utc();
+        let envs = p.a[0].secure.seal_profile(Some(photo.clone()), now).unwrap();
+        assert_eq!(envs.len(), 2, "un 0x01 pour mes appareils, un 0x05 pour Bob");
+        assert!(matches!(Header::parse(&envs[0].payload).unwrap(), Header::Group { .. }));
+        assert_eq!(envs[0].to, [p.a[1].id.clone()], "ni l'appareil sans profile-v1");
+        assert!(matches!(Header::parse(&envs[1].payload).unwrap(), Header::Multi { .. }));
+        assert_eq!(envs[1].to, [p.b[0].id.clone()]);
+        let mine = p.a[0].secure.profiles().unwrap().mine.unwrap();
+        assert_eq!(mine.photo.as_deref(), Some(&photo[..]));
+        assert_eq!(mine.sent, [p.a[1].id.clone(), p.b[0].id.clone()]);
+
+        let fx = p.b[0].receive(envs[1].clone());
+        assert_eq!(profile_events(&fx), [(Some(alice.clone()), Some(photo.clone()))]);
+        assert!(messages(&fx).is_empty() && rejected(&fx).is_empty(), "hors de l'historique");
+        assert_eq!(p.b[0].secure.profiles().unwrap().photo(&alice), Some(&photo[..]));
+        assert!(profile_events(&p.b[0].receive(envs[1].clone())).is_empty(), "déjà connue");
+
+        let fx = p.a[1].receive(envs[0].clone());
+        assert_eq!(profile_events(&fx), [(None, Some(photo.clone()))]);
+        let mine = p.a[1].secure.profiles().unwrap().mine.unwrap();
+        assert_eq!(mine.sent, [p.a[1].id.clone(), p.a[0].id.clone()], "to puis from");
+
+        let removed = p.a[0].secure.seal_profile(None, now - time::Duration::hours(1)).unwrap();
+        let fx = p.b[0].receive(removed[1].clone());
+        assert_eq!(profile_events(&fx), [(Some(alice.clone()), None)], "horloge en retard");
+        assert_eq!(p.b[0].secure.profiles().unwrap().photo(&alice), None);
+        assert!(profile_events(&p.b[0].receive(envs[1].clone())).is_empty(), "plus ancienne");
+    }
+
+    #[test]
+    fn a_bad_photo_is_refused_before_anything_is_sent() {
+        let p = People::new(1, 1);
+        let now = OffsetDateTime::now_utc();
+        let err = p.a[0].secure.seal_profile(Some(webp(32_769)), now).unwrap_err();
+        assert_eq!(err.kind(), crate::ErrorKind::TooLarge, "{err}");
+        assert!(p.a[0].secure.seal_profile(Some(vec![0xFF; 40]), now).is_err(), "pas du WebP");
+        assert_eq!(p.a[0].secure.profiles().unwrap(), Profiles::default());
+        assert!(p.a[0].secure.seal_profile(Some(webp(32_768)), now).unwrap().is_empty());
+        assert!(p.a[0].secure.profiles().unwrap().mine.is_some(), "rangée sans destinataire");
+    }
+
+    #[test]
+    fn only_my_principal_resends_to_new_devices() {
+        let mut p = People::new(2, 2);
+        let alice = p.alice.clone();
+        let shows = profile_features();
+        p.users[0].devices[0] =
+            ot_proto::DirectoryDevice { default: true, ..with_features(&p.a[0], &shows) };
+        p.users[0].devices[1] = with_features(&p.a[1], &shows);
+        p.users[1].devices[0] = with_features(&p.b[0], &shows);
+        p.read_all();
+
+        let photo = webp(500);
+        let envs = p.a[1].secure.seal_profile(Some(photo.clone()), OffsetDateTime::now_utc());
+        let envs = envs.unwrap();
+        p.a[0].receive(envs[0].clone());
+        let fx = p.read_all_effects();
+        let twice = sent(&fx[0]);
+        assert_eq!(twice.len(), 1, "le principal ne sait pas qui l'autre appareil a servi");
+        assert_eq!(twice[0].to, [p.b[0].id.clone()]);
+        assert!(profile_events(&p.b[0].receive(envs[1].clone())).len() == 1);
+        assert!(profile_events(&p.b[0].receive(twice[0].clone())).is_empty(), "doublon sans effet");
+        assert!(p.read_all_effects().iter().all(|fx| sent(fx).is_empty()), "tous servis");
+
+        p.users[1].devices[1] = with_features(&p.b[1], &shows);
+        let fx = p.read_all_effects();
+        assert!(sent(&fx[1]).is_empty(), "pas le principal");
+        let again = sent(&fx[0]);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].to, [p.b[1].id.clone()], "seulement le nouvel appareil");
+        assert_eq!(profile_events(&p.b[1].receive(again[0].clone())), [(Some(alice), Some(photo))]);
+        assert!(p.read_all_effects().iter().all(|fx| sent(fx).is_empty()), "une seule fois");
+
+        let back = p.users[1].devices.remove(1);
+        p.read_all();
+        p.users[1].devices.push(back);
+        let fx = p.read_all_effects();
+        assert_eq!(sent(&fx[0]).len(), 1, "revenu dans l'annuaire");
+
+        p.a[0].secure.seal_profile(None, OffsetDateTime::now_utc()).unwrap();
+        p.users[0].devices.push(with_features(&Dev::new(), &shows));
+        assert!(
+            p.read_all_effects().iter().all(|fx| sent(fx).is_empty()),
+            "pas de retrait renvoyé"
+        );
+    }
+
+    #[test]
+    fn photos_of_people_who_leave_are_forgotten_and_services_are_ignored() {
+        let mut p = People::new(1, 1);
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        p.users[0].devices[0] = with_features(&p.a[0], &profile_features());
+        p.users[1].devices[0] = with_features(&p.b[0], &profile_features());
+        p.read_all();
+        let env = p.b[0].secure.seal_profile(Some(webp(100)), OffsetDateTime::now_utc());
+        let env = env.unwrap().remove(0);
+
+        let service = Origin { from_user: Some(bob.clone()), from_service: true, to_user: None };
+        let mut fx = Vec::new();
+        let res = p.a[0].secure.on_profile(&env, Some(webp(100)), 1, &service, &mut fx);
+        assert!(matches!(res, Err(Reject::Ignored(_))));
+        assert_eq!(p.a[0].secure.profiles().unwrap(), Profiles::default());
+
+        p.a[0].receive(env);
+        assert!(p.a[0].secure.profiles().unwrap().photo(&bob).is_some());
+        p.users[1].devices.clear();
+        p.read_all();
+        assert!(p.a[0].secure.profiles().unwrap().photo(&bob).is_some(), "encore listé");
+
+        let mut users = vec![p.users[0].clone()];
+        let known = p.a[0].secure.directory_known();
+        users[0].log.retain(|e| e.seq > known.get(&alice).copied().unwrap_or(0));
+        p.a[0].secure.apply_directory(&alice, &alice, &users);
+        assert!(!p.a[0].secure.people().iter().any(|u| u.id == bob), "Bob a quitté l'annuaire");
+        assert_eq!(p.a[0].secure.profiles().unwrap(), Profiles::default());
     }
 }

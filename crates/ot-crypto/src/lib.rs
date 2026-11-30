@@ -7,8 +7,8 @@ mod offer;
 mod seal;
 
 pub use body::{
-    Body, EpochKey, MAX_POST_FILES, MAX_POST_THUMBS, MAX_THUMB_BYTES, Member, Otp, PostFile,
-    Roster, is_webp,
+    Body, EpochKey, MAX_POST_FILES, MAX_POST_THUMBS, MAX_PROFILE_PHOTO_BYTES, MAX_THUMB_BYTES,
+    Member, Otp, PostFile, Roster, is_webp,
 };
 pub use code::{InviteCode, PairingCode, TOKEN_LEN, token_hash, token_id};
 pub use ed25519_dalek::SigningKey;

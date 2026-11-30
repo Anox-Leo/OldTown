@@ -178,6 +178,11 @@ impl OtClient {
         .await
     }
 
+    pub async fn set_profile_photo(&self, photo: Option<Vec<u8>>) -> Result<(), OtError> {
+        let client = self.client.clone();
+        on_runtime(async move { Ok(client.set_profile(photo).await?) }).await
+    }
+
     pub async fn mark_read(
         &self,
         user_id: String,
@@ -696,6 +701,9 @@ impl Forwarder {
                     out.push(Event::StorageError { message: e.to_string() });
                 }
                 Event::Read { user_id: user.to_string(), until_ms }
+            }
+            E::Profile { user, photo } => {
+                Event::Profile { user_id: user.map(|u| u.to_string()), photo }
             }
             E::Message(m) => {
                 let received = Received {

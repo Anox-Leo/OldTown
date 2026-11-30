@@ -169,6 +169,19 @@ fn only_person_to_person_bodies_are_admitted() {
 }
 
 #[test]
+fn a_full_profile_photo_fits_with_32_recipients() {
+    let to = dests(ot_proto::MAX_RECIPIENTS);
+    let mut photo = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    photo.resize(ot_crypto::MAX_PROFILE_PHOTO_BYTES, 0xA5);
+    let profile = Body::Profile { photo: Some(photo), updated_at: u64::MAX };
+    let mut env = envelope(&to);
+    env.payload =
+        seal(&env, SealKey::Multi { recipients: &table(&to) }, &signer(), &profile).unwrap();
+    assert!(env.encoded_len() <= ot_proto::MAX_ENVELOPE_BYTES, "{} octets", env.encoded_len());
+    assert_eq!(open_as(&env, &to[31]).unwrap(), profile);
+}
+
+#[test]
 fn fresh_ephemeral_and_message_key_each_time() {
     let to = dests(2);
     let env = envelope(&to);
