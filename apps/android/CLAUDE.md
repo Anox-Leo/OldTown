@@ -137,7 +137,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;
-  les transferts tournent dans `RelayService` (actions `SEND_FILES`,
+  les transferts tournent dans `RelayService` (actions `SEND_POST`,
   `DOWNLOAD`), qui garde l'accès aux URI
   partagées et survit aux écrans ; `files/` : `UriSource` (lecture à un
   décalage par un `ContentResolver`), `DownloadSink` (MediaStore,
