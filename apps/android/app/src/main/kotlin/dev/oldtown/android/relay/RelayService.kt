@@ -64,12 +64,6 @@ class RelayService : LifecycleService() {
         if (intent?.action == ACTION_RESTART) stopClient()
         if (loop == null) loop = lifecycleScope.launch(Dispatchers.IO) { run() }
         when (intent?.action) {
-            ACTION_SEND_FILES -> {
-                val clip = intent.clipData
-                val uris = (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }
-                val channel = intent.getStringExtra(EXTRA_CHANNEL).orEmpty()
-                lifecycleScope.launch(Dispatchers.IO) { sendFiles(uris, channel) }
-            }
             ACTION_SEND_POST -> {
                 val clip = intent.clipData
                 val uris = (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }
@@ -82,16 +76,6 @@ class RelayService : LifecycleService() {
             }
         }
         return START_STICKY
-    }
-
-    private suspend fun sendFiles(uris: List<Uri>, channel: String) {
-        val c = try {
-            RelayHub.client(this)
-        } catch (e: OtException) {
-            RelayHub.notify(Notice.Problem(e.message ?: "envoi impossible"))
-            return
-        }
-        for (uri in uris) FileTransfers.send(this, c, uri, channel)
     }
 
     private suspend fun sendPost(text: String?, uris: List<Uri>, channel: String) {
@@ -292,7 +276,6 @@ class RelayService : LifecycleService() {
 
     companion object {
         const val ACTION_RESTART = "dev.oldtown.android.action.RESTART"
-        const val ACTION_SEND_FILES = "dev.oldtown.android.action.SEND_FILES"
         const val ACTION_SEND_POST = "dev.oldtown.android.action.SEND_POST"
         const val ACTION_DOWNLOAD = "dev.oldtown.android.action.DOWNLOAD"
         const val EXTRA_CHANNEL = "channel"

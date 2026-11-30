@@ -43,7 +43,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `read-v1`) ; un « lu » reçu (`Event.Read`) efface de même les
   notifications jusqu'à son instant. Ouvrir l'appli n'efface plus tout.
 - **Partage** : `share/ShareActivity` (feuille du bas : texte, ou fichiers
-  `SEND`/`SEND_MULTIPLE`, URI `content://` seulement) et un raccourci Direct
+  `SEND`/`SEND_MULTIPLE`, URI `content://` seulement, envoyés en un seul
+  `post` par lots de 32 avec un « Message » facultatif prérempli par le
+  texte partagé, `postBatches`) et un raccourci Direct
   Share par destinataire (`share/Shortcuts`, identifiant `to:<canal>`).
   Destinataires : mes appareils (sans ceux en ligne
   de commande), puis les autres personnes (sans les services), chacun du
@@ -135,7 +137,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;
-  les transferts tournent dans `RelayService` (actions `SEND_FILES`,
+  les transferts tournent dans `RelayService` (actions `SEND_POST`,
   `DOWNLOAD`), qui garde l'accès aux URI
   partagées et survit aux écrans ; `files/` : `UriSource` (lecture à un
   décalage par un `ContentResolver`), `DownloadSink` (MediaStore,
