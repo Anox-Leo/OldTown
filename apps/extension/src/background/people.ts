@@ -9,6 +9,7 @@ import {
   type SignedBlob,
   request,
 } from './frames';
+import { OtFailure } from '../shared/failure';
 
 export const FEATURES = ['read-v1', 'post-v1'] as const;
 
@@ -242,7 +243,8 @@ export class People {
   private ready(): { core: Core; client: RelayClient } {
     const core = this.host.core();
     const client = this.host.client();
-    if (!core || !client) throw new Error("cette extension n'est pas encore dans un groupe");
+    if (!core || !client)
+      throw new OtFailure('not_paired', "cette extension n'est pas encore dans un groupe");
     return { core, client };
   }
 
@@ -266,7 +268,7 @@ export class People {
         void this.read().catch((e: unknown) => this.host.log('relecture de l’annuaire', e));
         return out.head;
       }
-      throw new Error('journal publié en conflit : réessayer plus tard');
+      throw new OtFailure('busy', 'journal publié en conflit : réessayer plus tard');
     });
   }
 
@@ -292,7 +294,7 @@ export class People {
         void this.read().catch((e: unknown) => this.host.log('relecture de l’annuaire', e));
         return;
       }
-      throw new Error('journal du service en conflit : réessayer plus tard');
+      throw new OtFailure('busy', 'journal du service en conflit : réessayer plus tard');
     });
   }
 
@@ -382,7 +384,7 @@ export class People {
   ): Promise<InvitationView> {
     const { core } = this.ready();
     const device = this.host.device();
-    if (!device) throw new Error('appareil pas encore appairé');
+    if (!device) throw new OtFailure('not_paired', 'appareil pas encore appairé');
     const code = core.createInvite(reply.user, name, reply.token, reply.expires_at);
     await this.host.persistVault();
     const link = inviteUri(device.serverUrl, code);

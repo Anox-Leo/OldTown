@@ -195,6 +195,7 @@ describe('fichiers entre l’extension et la CLI', () => {
     };
     await expect(engine.sendFile(file)).rejects.toThrow('service worker arrêté');
     expect(engine.state().transfers[0]?.error).toContain('arrêté');
+    expect(engine.state().transfers[0]?.errorKind).toBe('interrupted');
 
     engine.close();
     files.reads = 0;
@@ -226,9 +227,13 @@ describe('fichiers entre l’extension et la CLI', () => {
       (await engine.history()).find((i) => i.body === 'attente.png' && i.file?.error),
     );
     expect(waiting.file?.error).toBe(NO_RELAY_ACCESS);
+    expect(waiting.file?.errorKind).toBe('relay_access');
     files.files.set('outgoing/c', sample(10));
     const blocked = { path: 'outgoing/c', name: 'c', mime: '', size: 10, to: phoneId() };
-    await expect(engine.sendFile(blocked)).rejects.toThrow(NO_RELAY_ACCESS);
+    await expect(engine.sendFile(blocked)).rejects.toMatchObject({
+      kind: 'relay_access',
+      message: NO_RELAY_ACCESS,
+    });
     files.files.delete('outgoing/c');
 
     relayAllowed = true;

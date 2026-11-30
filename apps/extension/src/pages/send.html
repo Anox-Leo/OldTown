@@ -19,7 +19,14 @@
         <button id="go" class="primary" disabled>Envoyer</button>
       </div>
       <p id="status" class="muted" role="status"></p>
-      <p id="error" class="error" role="alert"></p>
+      <div class="row">
+        <p id="error" class="error grow" role="alert"></p>
+        <button id="act" hidden></button>
+      </div>
+      <details id="details" hidden>
+        <summary class="muted">Détails</summary>
+        <pre id="detail"></pre>
+      </details>
     </div>
   </body>
 </html>

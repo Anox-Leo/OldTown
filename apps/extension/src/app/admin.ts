@@ -11,12 +11,16 @@ import { FormsModule } from '@angular/forms';
 
 import type { InvitationView, StateView } from '../shared/api';
 import type { AdminUser } from '../background/frames';
+import type { ErrorAction, UserError } from '../shared/user-error';
 import { BackgroundService } from './background.service';
 import { LogoComponent } from './brand';
+import { ErrorStateComponent } from './errors';
 import { QrComponent } from './qr';
 import { shortTime } from './status';
 
 export type Link = 'both' | 'none' | 'one-way';
+
+type Section = 'invite' | 'people' | 'network' | 'services';
 
 export function linkBetween(users: readonly AdminUser[], a: string, b: string): Link {
   const ab = users.find((u) => u.id === a)?.links.includes(b) ?? false;
@@ -33,7 +37,7 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LogoComponent, QrComponent],
+  imports: [ErrorStateComponent, FormsModule, LogoComponent, QrComponent],
   template: `
     <h1><app-logo [size]="32" /> <span class="muted">Administration</span></h1>
     @if (!state().admin) {
@@ -99,6 +103,9 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
             Créer l'invitation
           </button>
         }
+        @if (failed('invite'); as e) {
+          <app-error-state [error]="e" (act)="retry($event)" />
+        }
       </section>
 
       <section class="card">
@@ -149,7 +156,12 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
             }
           </div>
         } @empty {
-          <p class="small muted">Chargement…</p>
+          @if (!failed('people')) {
+            <p class="small muted">Chargement…</p>
+          }
+        }
+        @if (failed('people'); as e) {
+          <app-error-state [error]="e" (act)="retry($event)" />
         }
       </section>
 
@@ -177,6 +189,9 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
               </li>
             }
           </ul>
+          @if (failed('network'); as e) {
+            <app-error-state [error]="e" (act)="retry($event)" />
+          }
         </section>
       }
 
@@ -205,11 +220,11 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
               </div>
             </div>
           }
+          @if (failed('services'); as e) {
+            <app-error-state [error]="e" (act)="retry($event)" />
+          }
         </section>
       }
-    }
-    @if (error(); as e) {
-      <div class="banner danger" role="alert">{{ e }}</div>
     }
   `,
   styles: `
@@ -294,7 +309,9 @@ export class AdminComponent {
   protected readonly invitation = signal<InvitationView | undefined>(undefined);
   protected readonly links = signal(new Set<string>());
   protected readonly busy = signal(false);
-  protected readonly error = signal<string | undefined>(undefined);
+  private readonly error = signal<
+    { at: Section; error: UserError; again: () => Promise<unknown> } | undefined
+  >(undefined);
   protected readonly renaming = signal<string | undefined>(undefined);
   protected readonly revoking = signal<string | undefined>(undefined);
   protected name = '';
@@ -325,15 +342,34 @@ export class AdminComponent {
     });
   }
 
+  protected failed(at: Section): UserError | undefined {
+    const e = this.error();
+    return e?.at === at ? e.error : undefined;
+  }
+
+  protected retry(action: ErrorAction): void {
+    const failed = this.error();
+    this.error.set(undefined);
+    if (action === 'retry') void failed?.again();
+  }
+
+  private fail(at: Section, e: unknown, again: () => Promise<unknown>): void {
+    this.error.set({ at, error: this.bg.explain(e, { place: 'admin' }), again });
+  }
+
   protected async load(): Promise<void> {
     try {
       this.users.set(await this.bg.request<AdminUser[]>({ type: 'users' }));
+      if (this.error()?.at === 'people' && !this.busy()) this.error.set(undefined);
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      this.fail('people', e, () => this.load());
     }
   }
 
-  private async act<T>(req: Parameters<BackgroundService['request']>[0]): Promise<T | undefined> {
+  private async act<T>(
+    at: Section,
+    req: Parameters<BackgroundService['request']>[0],
+  ): Promise<T | undefined> {
     this.busy.set(true);
     this.error.set(undefined);
     try {
@@ -341,7 +377,7 @@ export class AdminComponent {
       await this.load();
       return value;
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      this.fail(at, e, () => this.act(at, req));
       return undefined;
     } finally {
       this.busy.set(false);
@@ -380,7 +416,7 @@ export class AdminComponent {
   }
 
   protected async invite(): Promise<void> {
-    const inv = await this.act<InvitationView>({
+    const inv = await this.act<InvitationView>('invite', {
       type: 'invite',
       name: this.name,
       links: [...this.links()],
@@ -393,7 +429,7 @@ export class AdminComponent {
   }
 
   protected async reinvite(u: AdminUser): Promise<void> {
-    const inv = await this.act<InvitationView>({ type: 'reinvite', user: u.id });
+    const inv = await this.act<InvitationView>('people', { type: 'reinvite', user: u.id });
     if (inv) this.invitation.set(inv);
   }
 
@@ -403,29 +439,29 @@ export class AdminComponent {
   }
 
   protected async rename(u: AdminUser): Promise<void> {
-    await this.act({ type: 'rename-user', user: u.id, name: this.newName });
+    await this.act('people', { type: 'rename-user', user: u.id, name: this.newName });
     this.renaming.set(undefined);
   }
 
   protected async revoke(u: AdminUser): Promise<void> {
-    await this.act({ type: 'revoke-user', user: u.id });
+    await this.act('people', { type: 'revoke-user', user: u.id });
     this.revoking.set(undefined);
   }
 
   protected async setPair(a: string, b: string, allowed: boolean): Promise<void> {
-    await this.act({ type: 'link-set', from: a, to: b, allowed });
-    await this.act({ type: 'link-set', from: b, to: a, allowed });
+    await this.act('network', { type: 'link-set', from: a, to: b, allowed });
+    await this.act('network', { type: 'link-set', from: b, to: a, allowed });
   }
 
   protected setLink(from: string, to: string, allowed: boolean): Promise<unknown> {
-    return this.act({ type: 'link-set', from, to, allowed });
+    return this.act('services', { type: 'link-set', from, to, allowed });
   }
 
   protected async copy(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-    } catch {
-      this.error.set('Copie impossible.');
+    } catch (e) {
+      this.bg.tell(e, { place: 'copy' });
     }
   }
 }

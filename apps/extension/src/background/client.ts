@@ -11,6 +11,8 @@ import {
   encode,
   wsUrl,
 } from './frames';
+import type { ErrorKind } from '../shared/user-error';
+import { relayErrorKind } from '../wasm/ot_wasm.js';
 
 export class RelayError extends Error {
   constructor(
@@ -19,6 +21,10 @@ export class RelayError extends Error {
   ) {
     super(message);
     this.name = 'RelayError';
+  }
+
+  get kind(): ErrorKind {
+    return relayErrorKind(this.code) as ErrorKind;
   }
 }
 
@@ -100,7 +106,7 @@ export type ClientEvent =
   | CoreEvent
   | { type: 'connected'; pending: number }
   | { type: 'disconnected'; reason: string }
-  | { type: 'auth_failed'; message: string }
+  | { type: 'auth_failed'; code: ErrorCode; message: string }
   | { type: 'accepted'; msg_id: string; seq: number }
   | { type: 'send_failed'; msg_id: string; code: ErrorCode; message: string }
   | { type: 'relay_directory_changed' };
@@ -433,7 +439,7 @@ export class RelayClient {
       case 'error':
         if (SESSION_ENDING_CODES.includes(frame.code)) {
           this.authFailed = true;
-          await this.emit({ type: 'auth_failed', message: frame.message });
+          await this.emit({ type: 'auth_failed', code: frame.code, message: frame.message });
         } else {
           this.log(`erreur pendant l'authentification : ${frame.code}`);
         }

@@ -35,6 +35,8 @@ import type {
   TransferView,
 } from '../shared/api';
 import { openedKey, readUntil } from '../app/devices';
+import { OtFailure, detailOf, storedKind } from '../shared/failure';
+import { type ErrorKind, kindOf } from '../shared/user-error';
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import {
   type ClientEvent,
@@ -144,6 +146,8 @@ export class Engine {
   private recipient = '';
   private connection: Connection = 'offline';
   private connectionError?: string;
+  private connectionKind?: ErrorKind;
+  private offlineSince?: number;
   private readonly listeners = new Set<(push: Push) => void>();
   private transfers?: Transfers;
   private readonly progress = new Map<string, TransferView>();
@@ -203,6 +207,7 @@ export class Engine {
       this.vault.free();
       this.vault = new Vault();
       this.connectionError = `Clés de cet appareil illisibles (${message(e)}) : l'appairer à nouveau.`;
+      this.connectionKind = 'keys_lost';
       return;
     }
     this.device = device;
@@ -272,6 +277,8 @@ export class Engine {
       device: this.device,
       connection: this.connection,
       connectionError: this.connectionError,
+      connectionKind: this.connectionKind,
+      offlineSince: this.offlineSince,
       pending: pendingView,
       group,
       recipient: this.recipient,
@@ -444,6 +451,7 @@ export class Engine {
       log: this.deps.log,
     });
     this.client = client;
+    this.offlineSince ??= Date.now();
     this.transfers = new Transfers({
       serverUrl: device.serverUrl,
       deviceId: device.id,
@@ -468,7 +476,11 @@ export class Engine {
       void this.resumeOutgoing();
       for (const item of await this.history()) {
         for (const f of filesOf(item)) {
-          if (!f.cached && f.error === NO_RELAY_ACCESS && f.size <= AUTO_CACHE_MAX) {
+          if (
+            !f.cached &&
+            storedKind(f.errorKind, f.error) === 'relay_access' &&
+            f.size <= AUTO_CACHE_MAX
+          ) {
             void this.cacheFile(item.msgId, f.blobId);
           }
         }
@@ -502,15 +514,21 @@ export class Engine {
       case 'connected':
         this.connection = 'online';
         this.connectionError = undefined;
+        this.connectionKind = undefined;
+        this.offlineSince = undefined;
         this.people.onConnected();
         break;
       case 'disconnected':
         this.connection = 'offline';
         this.connectionError = e.reason;
+        this.connectionKind = 'offline';
+        this.offlineSince ??= Date.now();
         break;
       case 'auth_failed':
         this.connection = 'auth_failed';
         this.connectionError = e.message;
+        this.connectionKind = new RelayError(e.code, e.message).kind;
+        this.offlineSince = undefined;
         break;
       case 'message': {
         const item: Item = {
@@ -665,8 +683,7 @@ export class Engine {
     if (!this.deps.files || !alertsOnArrival(item, primaryOf(this.state()))) return;
     for (const f of filesOf(item)) {
       if (f.size > AUTO_CACHE_MAX) continue;
-      if (!this.relayAccess)
-        await this.updateFile(item.msgId, { error: NO_RELAY_ACCESS }, f.blobId);
+      if (!this.relayAccess) await this.updateFile(item.msgId, noRelayAccess(), f.blobId);
       else void this.cacheFile(item.msgId, f.blobId);
     }
   }
@@ -684,7 +701,7 @@ export class Engine {
 
   private sendAndWait(env: string): Promise<void> {
     const client = this.client;
-    if (!client) return Promise.reject(new Error('appareil pas encore appairé'));
+    if (!client) return Promise.reject(new OtFailure('not_paired', 'appareil pas encore appairé'));
     const msgId = (JSON.parse(env) as { msg_id: string }).msg_id;
     const accepted = new Promise<void>((resolve, reject) =>
       this.waiters.set(msgId, { resolve, reject }),
@@ -706,6 +723,8 @@ export class Engine {
     this.device = undefined;
     this.connection = 'offline';
     this.connectionError = undefined;
+    this.connectionKind = undefined;
+    this.offlineSince = undefined;
     this.people.stop();
     this.alerts = [];
     this.opened = {};
@@ -716,7 +735,10 @@ export class Engine {
 
   private ensureNotInGroup(): void {
     if (this.group())
-      throw new Error('cette extension est déjà dans un groupe : l’oublier d’abord');
+      throw new OtFailure(
+        'internal',
+        'cette extension est déjà dans un groupe : l’oublier d’abord',
+      );
   }
 
   async setupOffer(
@@ -785,7 +807,7 @@ export class Engine {
     const invite = JSON.parse(parseInvite(text.trim())) as { server_url: string; code: string };
     const url = checkServerUrl(invite.server_url);
     const deviceName = name.trim();
-    if (!deviceName) throw new Error('nom de l’appareil vide');
+    if (!deviceName) throw new OtFailure('internal', 'nom de l’appareil vide');
     await this.resetDevice();
     this.vault.ensureIdentity();
     await this.persistVault();
@@ -843,7 +865,7 @@ export class Engine {
         else if (value !== undefined) resolve(value);
       };
       const timer = setTimeout(
-        () => finish(new Error('pas de réponse du relais : vérifier Tailscale et l’URL')),
+        () => finish(new OtFailure('offline', 'pas de réponse du relais')),
         REDEEM_TIMEOUT,
       );
       ws.onmessage = (ev: MessageEvent) => {
@@ -856,14 +878,13 @@ export class Engine {
           } else if (value !== undefined) {
             finish(null, value);
           } else if (frame.t === 'error') {
-            finish(new Error(`refusé par le relais : ${frame.message}`));
+            finish(new RelayError(frame.code, `refusé par le relais : ${frame.message}`));
           }
         } catch (e) {
-          finish(new Error(message(e)));
+          finish(e instanceof Error ? e : new OtFailure('internal', message(e)));
         }
       };
-      ws.onclose = () =>
-        finish(new Error('connexion au relais impossible : vérifier Tailscale et l’URL'));
+      ws.onclose = () => finish(new OtFailure('offline', 'connexion au relais impossible'));
     });
   }
 
@@ -875,7 +896,7 @@ export class Engine {
   }
 
   async setServerUrl(url: string): Promise<StateView> {
-    if (!this.device) throw new Error('appareil pas encore appairé');
+    if (!this.device) throw new OtFailure('not_paired', 'appareil pas encore appairé');
     this.device = { ...this.device, serverUrl: checkServerUrl(url) };
     await this.deps.kv.set({ [DEVICE]: this.device });
     this.startClient();
@@ -886,10 +907,8 @@ export class Engine {
   async send(text: string, to: string): Promise<string> {
     const core = this.core;
     const client = this.client;
-    if (!core || !client || !this.group()) {
-      throw new Error("cette extension n'est pas encore dans un groupe");
-    }
-    if (!to) throw new Error(NO_RECIPIENT);
+    if (!core || !client || !this.group()) throw notInGroup();
+    if (!to) throw new OtFailure('internal', NO_RECIPIENT);
     const target = parseChannel(to);
     let env: string;
     if (target.user !== undefined) {
@@ -942,16 +961,14 @@ export class Engine {
   private ready(): { client: RelayClient; transfers: Transfers; files: FileStorage } {
     const { client, transfers } = this;
     const files = this.deps.files;
-    if (!client || !transfers || !this.group() || !files) {
-      throw new Error("cette extension n'est pas encore dans un groupe");
-    }
+    if (!client || !transfers || !this.group() || !files) throw notInGroup();
     return { client, transfers, files };
   }
 
   async sendFile(file: Outgoing): Promise<string> {
     this.ready();
-    if (!file.to) throw new Error(NO_RECIPIENT);
-    if (!(await this.refreshRelayAccess())) throw new Error(NO_RELAY_ACCESS);
+    if (!file.to) throw new OtFailure('internal', NO_RECIPIENT);
+    if (!(await this.refreshRelayAccess())) throw new OtFailure('relay_access', NO_RELAY_ACCESS);
     await this.editOutgoing((list) =>
       list.some((o) => o.path === file.path) ? list : [...list, file],
     );
@@ -988,15 +1005,15 @@ export class Engine {
 
   private async runUpload(file: Outgoing): Promise<string> {
     const { client, transfers, files } = this.ready();
-    if (this.running.has(file.path)) throw new Error('envoi déjà en cours');
+    if (this.running.has(file.path)) throw new OtFailure('busy', 'envoi déjà en cours');
     this.running.add(file.path);
-    const view = (done: number, error?: string): TransferView => ({
+    const view = (done: number, error?: unknown): TransferView => ({
       id: file.path,
       direction: 'up',
       name: file.name,
       done,
       total: file.size,
-      error,
+      ...failedWith(error),
     });
     try {
       const source = await files.source(file.path);
@@ -1020,7 +1037,7 @@ export class Engine {
       this.setProgress(undefined, file.path);
       return msgId;
     } catch (e) {
-      this.setProgress(view(0, message(e)), file.path);
+      this.setProgress(view(0, e), file.path);
       throw e;
     } finally {
       this.running.delete(file.path);
@@ -1042,6 +1059,18 @@ export class Engine {
     }
   }
 
+  async retryUpload(path: string): Promise<string> {
+    this.ready();
+    if (!(await this.refreshRelayAccess())) throw new OtFailure('relay_access', NO_RELAY_ACCESS);
+    const file = (await this.outgoing()).find((o) => o.path === path);
+    if (!file) throw new OtFailure('internal', 'envoi introuvable');
+    return file.post ? this.runPost(file.post.id) : this.runUpload(file);
+  }
+
+  async dismissFileError(msgId: string, blobId: string): Promise<void> {
+    await this.updateFile(msgId, { error: undefined, errorKind: undefined }, blobId);
+  }
+
   async cancelUpload(path: string): Promise<void> {
     const { transfers, files } = this.ready();
     const list = await this.outgoing();
@@ -1059,9 +1088,9 @@ export class Engine {
 
   async sendPost(text: string, parts: PostFileRequest[], to: string): Promise<string> {
     this.ready();
-    if (!to) throw new Error(NO_RECIPIENT);
-    if (parts.length === 0) throw new Error('aucun fichier');
-    if (!(await this.refreshRelayAccess())) throw new Error(NO_RELAY_ACCESS);
+    if (!to) throw new OtFailure('internal', NO_RECIPIENT);
+    if (parts.length === 0) throw new OtFailure('internal', 'aucun fichier');
+    if (!(await this.refreshRelayAccess())) throw new OtFailure('relay_access', NO_RELAY_ACCESS);
     const id = `post-${crypto.randomUUID()}`;
     const added: Outgoing[] = parts.map((p, index) => ({
       path: p.path,
@@ -1083,14 +1112,14 @@ export class Engine {
 
   private async runPost(id: string): Promise<string> {
     const { client, transfers, files } = this.ready();
-    if (this.running.has(id)) throw new Error('envoi déjà en cours');
+    if (this.running.has(id)) throw new OtFailure('busy', 'envoi déjà en cours');
     this.running.add(id);
     const parts = (await this.outgoing())
       .filter((o) => o.post?.id === id)
       .sort((a, b) => (a.post?.index ?? 0) - (b.post?.index ?? 0));
     const first = parts[0];
     try {
-      if (!first?.post) throw new Error('envoi introuvable');
+      if (!first?.post) throw new OtFailure('internal', 'envoi introuvable');
       const text = first.post.text.trim();
       const core = this.core as Core;
       const target = parseChannel(first.to);
@@ -1118,13 +1147,13 @@ export class Engine {
       );
       const views: FileView[] = [];
       for (const [i, p] of parts.entries()) {
-        const view = (done: number, error?: string): TransferView => ({
+        const view = (done: number, error?: unknown): TransferView => ({
           id: p.path,
           direction: 'up',
           name: p.name,
           done,
           total: p.size,
-          error,
+          ...failedWith(error),
         });
         try {
           const { blobId } = await transfers.upload(
@@ -1143,7 +1172,7 @@ export class Engine {
             ...(p.post?.durationMs !== undefined ? { durationMs: p.post.durationMs } : {}),
           });
         } catch (e) {
-          this.setProgress(view(0, message(e)), p.path);
+          this.setProgress(view(0, e), p.path);
           throw e;
         }
       }
@@ -1161,7 +1190,7 @@ export class Engine {
       ) as unknown[];
       const sealed = envs.map((env) => JSON.stringify(env));
       const head = sealed[0];
-      if (!head) throw new Error('envoi vide');
+      if (!head) throw new OtFailure('internal', 'envoi vide');
       await this.recordSent(head, { kind: 'post', body: text, files: views }, first.to);
       let msgId = '';
       for (const env of sealed) {
@@ -1218,7 +1247,7 @@ export class Engine {
 
   private geometry(blobId: string): Geometry {
     const core = this.core;
-    if (!core) throw new Error("cette extension n'est pas encore dans un groupe");
+    if (!core) throw notInGroup();
     return JSON.parse(core.fileGeometry(blobId)) as Geometry;
   }
 
@@ -1226,7 +1255,9 @@ export class Engine {
     const { transfers, files } = this.ready();
     const cached = await files.getChunk(blobId, index);
     if (cached) return cached;
-    if (!this.relayAccess && !(await this.refreshRelayAccess())) throw new Error(NO_RELAY_ACCESS);
+    if (!this.relayAccess && !(await this.refreshRelayAccess())) {
+      throw new OtFailure('relay_access', NO_RELAY_ACCESS);
+    }
     const sealed = await transfers.chunk(blobId, index);
     await files.putChunk(blobId, index, sealed);
     return sealed;
@@ -1234,7 +1265,7 @@ export class Engine {
 
   private async *plainChunks(blobId: string, from: number, to: number): AsyncGenerator<Uint8Array> {
     const core = this.core;
-    if (!core) throw new Error("cette extension n'est pas encore dans un groupe");
+    if (!core) throw notInGroup();
     const pending: Promise<Uint8Array>[] = [];
     let next = from;
     const fill = () => {
@@ -1256,14 +1287,17 @@ export class Engine {
     const { transfers, files } = this.ready();
     if (!this.core?.checkFile(blobId, sha256)) {
       await files.removeCache(blobId);
-      throw new Error('fichier altéré : son empreinte SHA-256 ne correspond pas');
+      throw new OtFailure(
+        'file_corrupt',
+        'fichier altéré : son empreinte SHA-256 ne correspond pas',
+      );
     }
     try {
       await transfers.done(blobId);
     } catch (e) {
       this.log('fin du retrait non signalée au relais', e);
     }
-    await this.updateFile(msgId, { cached: true, error: undefined }, blobId);
+    await this.updateFile(msgId, { cached: true, error: undefined, errorKind: undefined }, blobId);
   }
 
   async cacheFile(msgId: string, blobId?: string): Promise<void> {
@@ -1272,7 +1306,7 @@ export class Engine {
     const key = item?.files ? (file?.blobId ?? msgId) : msgId;
     if (!file || file.cached || this.running.has(key)) return;
     if (!(await this.refreshRelayAccess())) {
-      await this.updateFile(msgId, { error: NO_RELAY_ACCESS }, file.blobId);
+      await this.updateFile(msgId, noRelayAccess(), file.blobId);
       return;
     }
     this.running.add(key);
@@ -1291,12 +1325,17 @@ export class Engine {
       }
       await this.verified(file.blobId, msgId, hasher.finish());
     } catch (e) {
+      const kind = kindOf(e);
       const error =
-        e instanceof ExpiredError || (e instanceof Error && e.message === NO_RELAY_ACCESS)
-          ? e.message
+        e instanceof ExpiredError || kind === 'relay_access'
+          ? message(e)
           : `réception impossible : ${message(e)}`;
       this.log('copie d’un fichier reçu', e);
-      await this.updateFile(msgId, { error }, file.blobId);
+      await this.updateFile(
+        msgId,
+        { error, errorKind: kind === 'internal' ? 'interrupted' : kind },
+        file.blobId,
+      );
     } finally {
       hasher.free();
       this.running.delete(key);
@@ -1400,7 +1439,7 @@ export class Engine {
   }
 
   async devices(): Promise<RelayDevice[]> {
-    if (!this.client) throw new Error('appareil pas encore appairé');
+    if (!this.client) throw new OtFailure('not_paired', 'appareil pas encore appairé');
     const group = this.group();
     const list = await this.client.listDevices();
     return list.map((d) => ({
@@ -1412,7 +1451,7 @@ export class Engine {
   async rotate(exclude: string[]): Promise<number> {
     const core = this.core;
     const client = this.client;
-    if (!core || !client) throw new Error("cette extension n'est pas encore dans un groupe");
+    if (!core || !client) throw notInGroup();
     const out = JSON.parse(core.rotate(exclude)) as { epoch: number; sends: unknown[] };
     await this.persistVault();
     for (const env of out.sends) await client.queue(JSON.stringify(env));
@@ -1479,6 +1518,20 @@ export class Engine {
     this.core?.free();
     this.core = undefined;
   }
+}
+
+function notInGroup(): OtFailure {
+  return new OtFailure('not_paired', "cette extension n'est pas encore dans un groupe");
+}
+
+function noRelayAccess(): Partial<FileView> {
+  return { error: NO_RELAY_ACCESS, errorKind: 'relay_access' };
+}
+
+function failedWith(error: unknown): Pick<TransferView, 'error' | 'errorKind'> {
+  if (error === undefined) return {};
+  const kind = kindOf(error);
+  return { error: detailOf(error), errorKind: kind === 'internal' ? 'interrupted' : kind };
 }
 
 function origin(e: {

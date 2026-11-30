@@ -1,3 +1,5 @@
+import type { ErrorKind } from './user-error';
+
 export type Connection = 'offline' | 'connecting' | 'online' | 'auth_failed';
 
 export type ComputerKind = 'laptop' | 'desktop';
@@ -64,6 +66,8 @@ export interface StateView {
   device?: DeviceView;
   connection: Connection;
   connectionError?: string;
+  connectionKind?: ErrorKind;
+  offlineSince?: number;
   pending?: PendingView;
   group?: GroupView;
   recipient: string;
@@ -89,6 +93,7 @@ export interface FileView {
   durationMs?: number;
   cached?: boolean;
   error?: string;
+  errorKind?: ErrorKind;
 }
 
 export interface PostFileRequest {
@@ -107,6 +112,7 @@ export interface TransferView {
   done: number;
   total: number;
   error?: string;
+  errorKind?: ErrorKind;
 }
 
 export interface OtpView {
@@ -274,6 +280,11 @@ export type Request =
   | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
   | { type: 'download-all'; msgId: string }
   | { type: 'mark-read'; channel: string }
+  | { type: 'reconnect' }
+  | { type: 'retry-upload'; path: string }
+  | { type: 'cancel-upload'; path: string }
+  | { type: 'retry-download'; msgId: string; blobId: string }
+  | { type: 'dismiss-file-error'; msgId: string; blobId: string }
   | { type: 'dismiss-lost' }
   | { type: 'refresh-directory' }
   | { type: 'admin-init' }
@@ -302,11 +313,12 @@ export interface InvitationView {
 }
 
 export type Reply<T = unknown> =
-  { ok: true; value: T } | { ok: false; error: string; code?: string };
+  { ok: true; value: T } | { ok: false; error: string; kind: ErrorKind; code?: string };
 
 export class RequestError extends Error {
   constructor(
     message: string,
+    readonly kind: ErrorKind,
     readonly code?: string,
   ) {
     super(message);

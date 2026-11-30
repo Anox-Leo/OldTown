@@ -3,6 +3,8 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { copyFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 import { installFakeChrome } from './fake-chrome.mjs';
@@ -32,6 +34,18 @@ if (!args.includes('--no-build')) {
     { cwd: app, stdio: 'inherit' },
   );
   if (ng.status !== 0) process.exit(ng.status ?? 1);
+  await build({
+    entryPoints: { send: path.join(app, 'src/pages/send.ts') },
+    outdir: root,
+    bundle: true,
+    format: 'esm',
+    target: 'chrome120',
+    logLevel: 'warning',
+  });
+  for (const page of ['send.html', 'page.css']) {
+    copyFileSync(path.join(app, 'src/pages', page), path.join(root, page));
+  }
+  copyFileSync(path.join(app, 'src/tokens.css'), path.join(root, 'tokens.css'));
 }
 
 const server = createServer((req, res) => {
@@ -75,9 +89,11 @@ for (const scenario of chosen) {
       state: scenario.state,
       items: withThumbs(scenario.items ?? []),
       replies: scenario.replies ?? {},
+      failures: scenario.failures ?? {},
+      granted: scenario.granted ?? true,
     });
     await page.goto(`${base}/${scenario.page ?? 'index.html'}`);
-    await page.waitForSelector('app-root > *');
+    await page.waitForSelector(scenario.ready ?? 'app-root > *');
     if (scenario.act) await scenario.act(page, images);
     await page.evaluate(() => document.fonts.ready);
     const file = path.join(out, `${scenario.name}-${label}.png`);

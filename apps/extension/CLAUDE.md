@@ -168,8 +168,16 @@ l'interface.
   cas communs sont dans `apps/shared/user-error-cases.json`, lus par
   `user-error.spec.ts` et `UserErrorTest`. La sorte d'une erreur du
   WebAssembly se lit par `kindOf(e)`. Composants dans `src/app/errors.ts` :
-  bannière, état d'un objet, message bref de 4 s (`BriefMessages`),
-  « Détails » de l'admin. Un non-admin ne voit jamais `e.message`.
+  bannière, état d'un objet, message bref de 4 s (`BriefMessages`, un seul
+  `app-brief` à la racine), « Détails » de l'admin ; bannière de connexion
+  dans `connection.ts`. La sorte traverse le service worker : `OtFailure`
+  (`shared/failure.ts`), `RelayError.kind`, `httpErrorKind` pour les refus
+  HTTP ; `Reply.kind`, puis `RequestError.kind` dans la popup
+  (`BackgroundService.explain`, `tell`). Fichiers et transferts gardent
+  leur sorte (`errorKind`, `storedKind` pour un historique plus ancien) ;
+  l'état porte `connectionKind` et `offlineSince` (longue coupure après
+  2 minutes). Pas de bannière globale : l'erreur va sur son objet, sinon
+  en message bref. Un non-admin ne voit jamais `e.message`.
 - **Jamais de contenu, de clé, de code d'appairage ni de texte de QR dans
   `console`** : `log()` de `main.ts` n'écrit que des messages d'erreur.
 - **Format** : les trames reçues sont validées par `ot-proto` (WebAssembly,

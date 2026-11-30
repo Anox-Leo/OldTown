@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { AdminComponent } from './admin';
 import { BackgroundService } from './background.service';
+import { BriefComponent } from './errors';
 import { HomeComponent } from './home';
 import { PairingComponent } from './pairing';
 import { SettingsComponent } from './settings';
@@ -10,7 +11,14 @@ import { SetupComponent } from './setup';
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminComponent, HomeComponent, PairingComponent, SettingsComponent, SetupComponent],
+  imports: [
+    AdminComponent,
+    BriefComponent,
+    HomeComponent,
+    PairingComponent,
+    SettingsComponent,
+    SetupComponent,
+  ],
   template: `
     @if (admin) {
       @if (bg.state()) {
@@ -36,6 +44,7 @@ import { SetupComponent } from './setup';
         }
       }
     }
+    <app-brief />
   `,
   styles: `
     .loading {

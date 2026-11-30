@@ -327,3 +327,262 @@ scenarios.push({
     });
   },
 });
+
+const openBob = async (page) => {
+  await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_bob' }));
+  await page.waitForSelector('app-chat');
+};
+
+const fromBob = (msgId, minutesAgo, file) =>
+  from('bob', minutesAgo, {
+    msgId,
+    fromName: 'Ordinateur de Bob',
+    kind: 'file',
+    body: file.name,
+    file: { blobId: `blob_${msgId}`, mime: 'image/jpeg', size: 1_800_000, ...file },
+  });
+
+const failedFiles = [
+  text('b1', 40, {
+    from: 'dev_bob',
+    fromName: 'Bob',
+    fromUser: 'usr_bob',
+    body: 'Je t’envoie les photos du chantier.',
+  }),
+  fromBob('bf1', 35, {
+    name: 'chantier.jpg',
+    error: 'réception impossible : transfert : morceau 3 altéré',
+    errorKind: 'file_corrupt',
+  }),
+  fromBob('bf2', 30, {
+    name: 'plan.jpg',
+    error: 'fichier expiré : il n’est plus sur le relais',
+    errorKind: 'file_expired',
+  }),
+  text('b2', 4, {
+    from: 'dev_mac',
+    fromName: 'MacBook',
+    outgoing: true,
+    toUser: 'usr_bob',
+    to: ['dev_bob'],
+    body: 'Je te réponds dès que la connexion revient.',
+    pending: true,
+  }),
+];
+
+const failedUpload = {
+  id: 'outgoing/devis',
+  direction: 'up',
+  name: 'Devis signé.pdf',
+  done: 0,
+  total: 420_000,
+  error: 'transfert : relais injoignable : délai dépassé',
+  errorKind: 'interrupted',
+};
+
+const unconfigured = {
+  ...ready,
+  phase: 'unconfigured',
+  device: undefined,
+  group: undefined,
+  people: [],
+  me: undefined,
+  connection: 'offline',
+};
+
+const pairing = {
+  ...ready,
+  phase: 'pairing',
+  group: undefined,
+  people: [],
+  me: undefined,
+  connection: 'online',
+};
+
+const offline = {
+  connection: 'offline',
+  offlineSince: now - 5 * 60_000,
+  connectionError: 'connexion à wss://relais.example:7878 : délai dépassé',
+};
+
+scenarios.push(
+  {
+    name: 'erreur-coupure-courte',
+    state: { ...ready, ...offline, offlineSince: now - 30_000 },
+    items,
+  },
+  { name: 'erreur-coupure', state: { ...ready, ...offline }, items },
+  {
+    name: 'erreur-coupure-admin',
+    state: { ...ready, ...offline, admin: true },
+    items,
+    act: (page) => page.click('app-error-banner .toggle'),
+  },
+  {
+    name: 'erreur-retire',
+    state: {
+      ...ready,
+      connection: 'auth_failed',
+      connectionKind: 'device_revoked',
+      connectionError: 'appareil inconnu ou révoqué',
+    },
+    items,
+  },
+  {
+    name: 'erreur-retire-confirmer',
+    state: { ...ready, connection: 'auth_failed', connectionKind: 'device_revoked' },
+    items,
+    act: (page) => page.click('app-error-banner button'),
+  },
+  {
+    name: 'erreur-acces-retire',
+    state: { ...ready, connection: 'auth_failed', connectionKind: 'user_revoked' },
+    items,
+  },
+  { name: 'erreur-perdus', state: { ...ready, lostItems: 2 }, items },
+  {
+    name: 'erreur-perdus-admin',
+    state: { ...ready, admin: true, lostItems: 2, alerts: [{ kind: 'fork' }] },
+    items,
+  },
+  {
+    name: 'erreur-fichiers',
+    state: { ...ready, transfers: [failedUpload] },
+    items: failedFiles,
+    act: openBob,
+  },
+  {
+    name: 'erreur-envoi',
+    state: { ...ready },
+    items: failedFiles,
+    failures: {
+      send: { kind: 'not_linked', error: 'refusé par le serveur (NotAllowed) : hors réseau' },
+    },
+    act: async (page) => {
+      await openBob(page);
+      await page.fill('app-chat textarea', 'Tu es là ?');
+      await page.click('[aria-label="Envoyer"]');
+      await page.waitForSelector('.composer app-error-state');
+    },
+  },
+  {
+    name: 'erreur-acces-fichiers',
+    state: { ...ready, relayAccess: false },
+    items: [
+      ...failedFiles.slice(0, 1),
+      fromBob('bf3', 20, {
+        name: 'chantier.jpg',
+        error: 'accès au relais pas encore autorisé : « Autoriser » dans la popup',
+        errorKind: 'relay_access',
+      }),
+    ],
+    act: openBob,
+  },
+  {
+    name: 'erreur-appairage',
+    state: unconfigured,
+    failures: {
+      'setup-code': { kind: 'offline', error: 'connexion au relais impossible' },
+    },
+    act: async (page) => {
+      await page.click("text=J'ai un code d'appairage");
+      await page.fill('#code', 'ot1-abcd');
+      await page.click('button.primary.wide');
+      await page.waitForSelector('app-error-state');
+    },
+  },
+  {
+    name: 'erreur-appairage-adresse',
+    state: unconfigured,
+    failures: {
+      'setup-offer': { kind: 'bad_url', error: 'URL du relais invalide' },
+    },
+    act: async (page) => {
+      await page.fill('#url', 'relais');
+      await page.click('button.primary.wide');
+      await page.waitForSelector('app-error-state');
+    },
+  },
+  {
+    name: 'erreur-cles',
+    state: {
+      ...unconfigured,
+      connectionKind: 'keys_lost',
+      connectionError: 'secret vault illisible (clé de stockage perdue ou valeur altérée)',
+    },
+  },
+  {
+    name: 'erreur-invitation',
+    state: {
+      ...pairing,
+      device: { ...ready.device, invited: true },
+      pending: { kind: 'invite' },
+      inviteError: 'certificat qui ne désigne pas cet appareil',
+    },
+  },
+  { name: 'erreur-qr-expire', state: { ...pairing, pending: undefined, connection: 'offline' } },
+  {
+    ...settings('erreur-principal', {}),
+    failures: { 'update-device': { kind: 'busy', error: 'journal publié en conflit' } },
+    act: async (page) => {
+      await page.waitForSelector('app-my-devices .dev');
+      await page.click('[aria-label="Appareil principal : Tablette"]');
+      await page.click('.dialog button.accent');
+      await page.waitForSelector('app-my-devices app-error-state');
+    },
+  },
+  {
+    ...settings('erreur-retrait', {}),
+    failures: { 'remove-device': { kind: 'offline', error: 'connexion perdue' } },
+    act: async (page) => {
+      await page.waitForSelector('app-my-devices .dev');
+      await page.click('[aria-label="Retirer Tablette"]');
+      await page.click('.dialog button.danger');
+      await page.waitForSelector('.dialog app-error-state');
+    },
+  },
+  {
+    ...settings('erreur-reglages-admin', { admin: true, lostItems: 1, ...offline }),
+    failures: {
+      'set-server-url': {
+        kind: 'bad_url',
+        error: "l'URL du relais commence par wss:// (ex. wss://relais.exemple.ts.net:7878)",
+      },
+    },
+    act: async (page) => {
+      await page.waitForSelector('#url');
+      await page.fill('#url', 'https://relais.example');
+      await page.click('text=Enregistrer');
+      await page.waitForSelector('app-admin-settings app-error-state');
+      await page.click('app-admin-settings app-error-state .toggle');
+    },
+  },
+  {
+    name: 'erreur-admin',
+    page: 'admin.html',
+    width: 760,
+    height: 700,
+    state: { ...ready, admin: true },
+    failures: { users: { kind: 'offline', error: 'connexion perdue' } },
+    ready: 'app-admin app-error-state',
+  },
+  {
+    name: 'erreur-envoi-page',
+    page: 'send.html?grant=relay',
+    height: 300,
+    state: ready,
+    granted: false,
+    ready: '#go:not([disabled])',
+    act: async (page) => {
+      await page.click('#go');
+      await page.waitForSelector('#error:not(:empty)');
+    },
+  },
+  {
+    name: 'erreur-envoi-page-pas-pret',
+    page: 'send.html',
+    height: 300,
+    state: unconfigured,
+    ready: '#act:not([hidden])',
+  },
+);

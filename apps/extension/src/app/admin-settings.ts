@@ -9,14 +9,18 @@ import {
 import { FormsModule } from '@angular/forms';
 
 import type { PersonDeviceView, RelayDevice, StateView } from '../shared/api';
+import type { UserError } from '../shared/user-error';
 import { BackgroundService } from './background.service';
 import { deviceKind } from './devices';
+import { ErrorDetailsComponent, ErrorStateComponent } from './errors';
 import { connectionStatus } from './status';
+
+type Action = 'url' | 'forget' | 'directory';
 
 @Component({
   selector: 'app-admin-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [ErrorDetailsComponent, ErrorStateComponent, FormsModule],
   template: `
     @let s = state();
     @if (s.device; as d) {
@@ -27,7 +31,7 @@ import { connectionStatus } from './status';
         </p>
         <p class="small" [class]="status().tone">● {{ status().text }}</p>
         @if (s.connectionError && s.connection !== 'online') {
-          <p class="small muted">Dernière erreur : {{ s.connectionError }}</p>
+          <app-error-details [detail]="s.connectionError" />
         }
         <label for="url">URL du relais</label>
         <div class="line">
@@ -40,9 +44,21 @@ import { connectionStatus } from './status';
           />
           <button (click)="saveUrl()" [disabled]="serverUrl === d.serverUrl">Enregistrer</button>
         </div>
+        @if (failed('url'); as e) {
+          <app-error-state [error]="e" (act)="saveUrl()" />
+        }
+        @if (s.lostItems) {
+          <div class="line small lost">
+            <span class="grow">{{ lostText() }}</span>
+            <button (click)="dismissLost()">OK</button>
+          </div>
+        }
         <button class="forget" [disabled]="busy()" (click)="forget()">
           {{ confirmForget() ? 'Confirmer l’oubli' : 'Oublier cet appareil' }}
         </button>
+        @if (failed('forget'); as e) {
+          <app-error-state [error]="e" (act)="forget()" />
+        }
       </div>
     }
 
@@ -58,6 +74,9 @@ import { connectionStatus } from './status';
           <button class="primary" (click)="adminInit()" [disabled]="busy()">
             Publier l'annuaire
           </button>
+          @if (failed('directory'); as e) {
+            <app-error-state [error]="e" (act)="adminInit()" />
+          }
         }
         @for (a of s.alerts; track $index) {
           <p class="small danger">
@@ -110,9 +129,6 @@ import { connectionStatus } from './status';
       </button>
     </div>
 
-    @if (error(); as e) {
-      <div class="banner danger" role="alert">{{ e }}</div>
-    }
     <p class="small muted version">Version {{ s.version }}</p>
   `,
   styles: `
@@ -151,7 +167,11 @@ import { connectionStatus } from './status';
 export class AdminSettingsComponent {
   protected readonly bg = inject(BackgroundService);
   protected readonly state = computed(() => this.bg.state() as StateView);
-  protected readonly status = computed(() => connectionStatus(this.state()));
+  protected readonly status = computed(() => connectionStatus(this.state(), this.bg.longOutage()));
+  protected readonly lostText = computed(() => {
+    const n = this.state().lostItems;
+    return n > 1 ? `${n} éléments reçus perdus` : '1 élément reçu perdu';
+  });
   private readonly relay = signal<RelayDevice[]>([]);
   protected readonly unknown = computed(() => this.relay().filter((d) => !d.member));
   protected readonly cli = computed((): PersonDeviceView[] => {
@@ -161,7 +181,7 @@ export class AdminSettingsComponent {
   });
   protected readonly busy = signal(false);
   protected readonly confirmForget = signal(false);
-  protected readonly error = signal<string | undefined>(undefined);
+  private readonly error = signal<{ at: Action; error: UserError } | undefined>(undefined);
   protected serverUrl = '';
 
   constructor() {
@@ -183,20 +203,29 @@ export class AdminSettingsComponent {
     return this.state().people.find((p) => p.user === user)?.name ?? user;
   }
 
-  private async act(run: () => Promise<unknown>): Promise<void> {
+  protected failed(at: Action): UserError | undefined {
+    const e = this.error();
+    return e?.at === at ? e.error : undefined;
+  }
+
+  private async act(at: Action, run: () => Promise<unknown>): Promise<void> {
     this.busy.set(true);
     this.error.set(undefined);
     try {
       await run();
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      this.error.set({ at, error: this.bg.explain(e, { place: 'setting' }) });
     } finally {
       this.busy.set(false);
     }
   }
 
   protected saveUrl(): Promise<void> {
-    return this.act(() => this.bg.request({ type: 'set-server-url', url: this.serverUrl }));
+    return this.act('url', () => this.bg.request({ type: 'set-server-url', url: this.serverUrl }));
+  }
+
+  protected dismissLost(): Promise<unknown> {
+    return this.bg.run({ type: 'dismiss-lost' }, { place: 'setting' });
   }
 
   protected forget(): Promise<void> | undefined {
@@ -205,11 +234,11 @@ export class AdminSettingsComponent {
       return undefined;
     }
     this.confirmForget.set(false);
-    return this.act(() => this.bg.request({ type: 'forget' }));
+    return this.act('forget', () => this.bg.request({ type: 'forget' }));
   }
 
   protected adminInit(): Promise<void> {
-    return this.act(() => this.bg.request({ type: 'admin-init' }));
+    return this.act('directory', () => this.bg.request({ type: 'admin-init' }));
   }
 
   protected openAdmin(): Promise<chrome.tabs.Tab> {

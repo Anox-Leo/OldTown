@@ -1,3 +1,4 @@
+import { OtFailure } from '../shared/failure';
 import { fromBase64, toBase64 } from './bytes';
 
 export interface KeyValue {
@@ -71,7 +72,7 @@ export class SecretStore {
 
   private async decrypt(name: string, stored: string): Promise<Uint8Array> {
     const blob = fromBase64(stored);
-    if (blob.length <= IV_LEN) throw new Error(`secret ${name} illisible`);
+    if (blob.length <= IV_LEN) throw new OtFailure('storage', `secret ${name} illisible`);
     const key = await this.keys.key();
     try {
       return new Uint8Array(
@@ -82,7 +83,10 @@ export class SecretStore {
         ),
       );
     } catch {
-      throw new Error(`secret ${name} illisible (clé de stockage perdue ou valeur altérée)`);
+      throw new OtFailure(
+        'storage',
+        `secret ${name} illisible (clé de stockage perdue ou valeur altérée)`,
+      );
     }
   }
 }
@@ -147,7 +151,7 @@ export class IndexedDbKeySource implements KeySource {
           db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(KEY_ID),
         );
         if (other instanceof CryptoKey) return other;
-        throw new Error('IndexedDB : impossible de ranger la clé de stockage');
+        throw new OtFailure('storage', 'IndexedDB : impossible de ranger la clé de stockage');
       }
     } finally {
       db.close();

@@ -1,4 +1,4 @@
-export function installFakeChrome({ theme, state, items, replies }) {
+export function installFakeChrome({ theme, state, items, replies, failures, granted }) {
   localStorage.setItem('theme', theme);
   const listeners = [];
   const port = {
@@ -17,6 +17,8 @@ export function installFakeChrome({ theme, state, items, replies }) {
         return port;
       },
       sendMessage: async (req) => {
+        const failure = failures[req.type];
+        if (failure) return { ok: false, error: failure.error, kind: failure.kind };
         if (req.type === 'history') return { ok: true, value: items };
         if (req.type === 'state') return { ok: true, value: state };
         if (req.type in replies) return { ok: true, value: replies[req.type] };
@@ -27,6 +29,7 @@ export function installFakeChrome({ theme, state, items, replies }) {
     },
     tabs: { create: async () => ({}) },
     windows: { create: async () => ({}) },
-    permissions: { contains: async () => true, request: async () => true },
+    permissions: { contains: async () => granted, request: async () => granted },
+    action: { openPopup: noop },
   };
 }

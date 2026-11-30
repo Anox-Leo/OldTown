@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 import {
   HISTORY_LEN,
@@ -10,21 +10,42 @@ import {
   type Request,
   type StateView,
 } from '../shared/api';
+import { detailOf } from '../shared/failure';
+import {
+  type ErrorContext,
+  LONG_OUTAGE_MS,
+  type UserError,
+  kindOf,
+  userError,
+} from '../shared/user-error';
+import { BriefMessages } from './errors';
+
+const CLOCK_MS = 5_000;
+
+export type Place = Omit<ErrorContext, 'admin' | 'device'>;
 
 @Injectable({ providedIn: 'root' })
 export class BackgroundService {
   readonly state = signal<StateView | undefined>(undefined);
   readonly items = signal<Item[]>([]);
-  readonly error = signal<string | undefined>(undefined);
   readonly openChat = signal<string | undefined>(undefined);
   readonly joined = signal<Extract<Push, { type: 'person-joined' }> | undefined>(undefined);
+  readonly now = signal(Date.now());
+  readonly longOutage = computed(() => {
+    const s = this.state();
+    if (!s || s.connection === 'online' || s.connection === 'auth_failed') return false;
+    return s.offlineSince !== undefined && this.now() - s.offlineSince >= LONG_OUTAGE_MS;
+  });
 
+  private readonly briefs = inject(BriefMessages);
   private port?: chrome.runtime.Port;
+  private clock?: ReturnType<typeof setInterval>;
 
   connect(): void {
     if (this.port) return;
     const port = chrome.runtime.connect({ name: POPUP_PORT });
     this.port = port;
+    this.clock ??= setInterval(() => this.now.set(Date.now()), CLOCK_MS);
     port.onMessage.addListener((push: Push) => {
       if (push.type === 'state') this.state.set(push.state);
       else if (push.type === 'open') this.openChat.set(push.channel);
@@ -43,20 +64,30 @@ export class BackgroundService {
 
   async request<T>(req: Request): Promise<T> {
     const reply = (await chrome.runtime.sendMessage(req)) as Reply<T> | undefined;
-    if (!reply) throw new Error('le service worker ne répond pas');
-    if (!reply.ok) throw new RequestError(reply.error, reply.code);
+    if (!reply) throw new RequestError('le service worker ne répond pas', 'unavailable');
+    if (!reply.ok) throw new RequestError(reply.error, reply.kind ?? 'internal', reply.code);
+    if (reply.value && typeof reply.value === 'object' && 'phase' in reply.value)
+      this.state.set(reply.value as unknown as StateView);
     return reply.value;
   }
 
-  async run<T>(req: Request): Promise<T | undefined> {
-    this.error.set(undefined);
+  explain(e: unknown, place: Place): UserError {
+    return userError(
+      kindOf(e),
+      { ...place, admin: this.state()?.admin ?? false, device: 'computer' },
+      detailOf(e),
+    );
+  }
+
+  tell(e: unknown, place: Place): void {
+    this.briefs.show(this.explain(e, place));
+  }
+
+  async run<T>(req: Request, place: Place): Promise<T | undefined> {
     try {
-      const value = await this.request<T>(req);
-      if (value && typeof value === 'object' && 'phase' in value)
-        this.state.set(value as unknown as StateView);
-      return value;
+      return await this.request<T>(req);
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      this.tell(e, place);
       return undefined;
     }
   }
@@ -65,7 +96,7 @@ export class BackgroundService {
     try {
       this.items.set(await this.request<Item[]>({ type: 'history' }));
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      this.tell(e, { place: 'receive' });
     }
   }
 }

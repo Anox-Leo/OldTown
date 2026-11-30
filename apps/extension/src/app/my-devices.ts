@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { RequestError, type StateView } from '../shared/api';
+import type { StateView } from '../shared/api';
+import { type ErrorAction, type ErrorPlace, type UserError, kindOf } from '../shared/user-error';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { type MyDeviceRow, avatarColor, myDevices, pronoun, validDeviceName } from './devices';
+import { ErrorStateComponent } from './errors';
 import { IconComponent } from './icon';
 
 type Dialog =
@@ -15,7 +17,7 @@ type Dialog =
 @Component({
   selector: 'app-my-devices',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarComponent, FormsModule, IconComponent],
+  imports: [AvatarComponent, ErrorStateComponent, FormsModule, IconComponent],
   template: `
     <div class="group">
       @for (r of rows(); track r.device.device_id) {
@@ -55,11 +57,15 @@ type Dialog =
             </button>
           }
         </div>
+        @if (rowError()?.device === r.device.device_id) {
+          <app-error-state
+            class="row-error"
+            [error]="$any(rowError()).error"
+            (act)="retry($event)"
+          />
+        }
       }
     </div>
-    @if (failed()) {
-      <p class="small error" role="alert">Non enregistré : réessayez.</p>
-    }
 
     @if (dialog(); as d) {
       <div class="scrim" (click)="close()" aria-hidden="true"></div>
@@ -87,8 +93,8 @@ type Dialog =
               aria-label="Nom de l'appareil"
               (keydown.enter)="rename($any(d).row)"
             />
-            @if (taken()) {
-              <p class="small error">Un autre de vos appareils porte déjà ce nom.</p>
+            @if (dialogError(); as e) {
+              <app-error-state class="in-dialog" [error]="e" />
             }
             <div class="btns">
               <button class="text" (click)="close()">Annuler</button>
@@ -104,6 +110,9 @@ type Dialog =
           @case ('remove') {
             <h3 id="dlg-title">Retirer « {{ $any(d).row.device.name }} » ?</h3>
             <p>{{ pronounOf($any(d).row) }} ne recevra plus vos messages.</p>
+            @if (dialogError(); as e) {
+              <app-error-state class="in-dialog" [error]="e" (act)="remove($any(d).row)" />
+            }
             <div class="btns">
               <button class="text" (click)="close()">Annuler</button>
               <button class="text danger" [disabled]="busy()" (click)="remove($any(d).row)">
@@ -191,8 +200,8 @@ type Dialog =
     button.act:hover {
       color: var(--fg);
     }
-    .error {
-      color: var(--danger-fg);
+    .row-error {
+      padding: 0 var(--space-lg) 10px calc(var(--space-lg) + 36px + var(--space-md));
     }
     .scrim {
       position: fixed;
@@ -225,9 +234,6 @@ type Dialog =
       margin: 0;
       color: var(--muted);
     }
-    .dialog p.error {
-      color: var(--danger-fg);
-    }
     .btns {
       display: flex;
       justify-content: flex-end;
@@ -258,8 +264,10 @@ export class MyDevicesComponent {
   });
   protected readonly dialog = signal<Dialog | undefined>(undefined);
   protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
-  protected readonly taken = signal(false);
+  protected readonly rowError = signal<
+    { device: string; error: UserError; again: () => Promise<boolean> } | undefined
+  >(undefined);
+  protected readonly dialogError = signal<UserError | undefined>(undefined);
   protected newName = '';
 
   protected color(r: MyDeviceRow): string {
@@ -276,7 +284,7 @@ export class MyDevicesComponent {
 
   protected openRename(r: MyDeviceRow): void {
     this.newName = r.device.name;
-    this.taken.set(false);
+    this.dialogError.set(undefined);
     this.dialog.set({ kind: 'rename', row: r });
     setTimeout(() => document.querySelector<HTMLInputElement>('#rename')?.select());
   }
@@ -286,21 +294,37 @@ export class MyDevicesComponent {
   }
 
   protected close(): void {
-    if (!this.busy()) this.dialog.set(undefined);
+    if (this.busy()) return;
+    this.dialog.set(undefined);
+    this.dialogError.set(undefined);
   }
 
-  private async act(run: () => Promise<unknown>): Promise<boolean> {
+  protected retry(action: ErrorAction): void {
+    const failed = this.rowError();
+    this.rowError.set(undefined);
+    if (action === 'retry') void failed?.again();
+  }
+
+  private async act(
+    r: MyDeviceRow,
+    place: ErrorPlace,
+    run: () => Promise<unknown>,
+    again: () => Promise<boolean>,
+  ): Promise<boolean> {
     this.busy.set(true);
-    this.failed.set(false);
+    this.rowError.set(undefined);
+    this.dialogError.set(undefined);
     try {
       await run();
       this.dialog.set(undefined);
       return true;
     } catch (e) {
-      if (e instanceof RequestError && e.code === 'name_taken') this.taken.set(true);
-      else {
-        this.failed.set(true);
+      const error = this.bg.explain(e, { place, name: r.device.name });
+      if (place === 'remove_device' || kindOf(e) === 'name_taken') {
+        this.dialogError.set(error);
+      } else {
         this.dialog.set(undefined);
+        this.rowError.set({ device: r.device.device_id, error, again });
       }
       return false;
     } finally {
@@ -309,24 +333,39 @@ export class MyDevicesComponent {
   }
 
   protected confirmMain(r: MyDeviceRow): Promise<boolean> {
-    return this.act(() =>
-      this.bg.request({
-        type: 'update-device',
-        device: r.device.device_id,
-        settings: { default: true },
-      }),
+    return this.act(
+      r,
+      'device',
+      () =>
+        this.bg.request({
+          type: 'update-device',
+          device: r.device.device_id,
+          settings: { default: true },
+        }),
+      () => this.confirmMain(r),
     );
   }
 
   protected rename(r: MyDeviceRow): Promise<boolean> | undefined {
     if (!this.canRename(r)) return undefined;
-    const name = this.newName.trim();
-    return this.act(() =>
-      this.bg.request({ type: 'rename-device', device: r.device.device_id, name }),
+    return this.renameTo(r, this.newName.trim());
+  }
+
+  private renameTo(r: MyDeviceRow, name: string): Promise<boolean> {
+    return this.act(
+      r,
+      'device',
+      () => this.bg.request({ type: 'rename-device', device: r.device.device_id, name }),
+      () => this.renameTo(r, name),
     );
   }
 
   protected remove(r: MyDeviceRow): Promise<boolean> {
-    return this.act(() => this.bg.request({ type: 'remove-device', device: r.device.device_id }));
+    return this.act(
+      r,
+      'remove_device',
+      () => this.bg.request({ type: 'remove-device', device: r.device.device_id }),
+      () => this.remove(r),
+    );
   }
 }

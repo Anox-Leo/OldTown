@@ -39,7 +39,11 @@ import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { avatarColor, deviceKind, initials } from './devices';
 import { IconComponent } from './icon';
-import { connectionStatus, shortTime } from './status';
+import { shortTime } from './status';
+import { ConnectionBannerComponent } from './connection';
+import { ErrorBannerComponent, ErrorStateComponent } from './errors';
+import { storedKind } from '../shared/failure';
+import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
 import { preview } from './thumb';
 
 interface Pending {
@@ -58,7 +62,14 @@ interface Pending {
     '(dragleave)': 'dropping.set(false)',
     '(drop)': 'onDrop($event)',
   },
-  imports: [AvatarComponent, FormsModule, IconComponent],
+  imports: [
+    AvatarComponent,
+    ConnectionBannerComponent,
+    ErrorBannerComponent,
+    ErrorStateComponent,
+    FormsModule,
+    IconComponent,
+  ],
   template: `
     @let s = state();
     <header class="row">
@@ -73,19 +84,9 @@ interface Pending {
         }
       </div>
     </header>
-    @if (status().help; as help) {
-      <div class="banner warning">{{ help }}</div>
-    }
-    @if (outdated()) {
-      <div class="banner warning">
-        {{ channelName() }} n'est pas à jour : il ne recevra rien de vous.
-      </div>
-    }
+    <app-connection-banner class="slot" />
     @if (!s.relayAccess) {
-      <div class="banner warning row">
-        <span class="grow">Fichiers : autoriser l'accès au relais.</span>
-        <button class="small" (click)="grantRelay()">Autoriser</button>
-      </div>
+      <app-error-banner class="slot" [error]="relayAccess()" (act)="grantRelay()" />
     }
 
     <ol class="messages" #list aria-live="polite">
@@ -139,6 +140,20 @@ interface Pending {
                 @if (item.body) {
                   <span class="text post-text">{{ item.body }}</span>
                 }
+                @if (postError(item); as pe) {
+                  <app-error-state
+                    [error]="pe.error"
+                    (act)="onFileAction($event, item, pe.file)"
+                    (click)="$event.stopPropagation()"
+                  />
+                }
+                @if (allFailed()?.msgId === item.msgId) {
+                  <app-error-state
+                    [error]="$any(allFailed()).error"
+                    (act)="onAllAction($event, item)"
+                    (click)="$event.stopPropagation()"
+                  />
+                }
                 @if (!item.outgoing && files.length > 1) {
                   <button class="link small all" (click)="downloadAll($event, item)">
                     Tout télécharger
@@ -153,10 +168,12 @@ interface Pending {
                 @if (progress(item); as p) {
                   <progress class="thin" [value]="p.done" [max]="p.total || 1"></progress>
                 }
-                @if (expired(item)) {
-                  <span class="meta small">Fichier expiré</span>
-                } @else if (f.error; as e) {
-                  <span class="error small">{{ e }}</span>
+                @if (fileError(item, f); as e) {
+                  <app-error-state
+                    [error]="e"
+                    (act)="onFileAction($event, item, f)"
+                    (click)="$event.stopPropagation()"
+                  />
                 }
               } @else {
                 <span
@@ -203,7 +220,10 @@ interface Pending {
             @if (!item.outgoing && person()) {
               {{ item.fromName }} ·
             }
-            {{ time(item.createdAt) }}{{ item.pending ? ' · envoi…' : '' }}
+            {{ time(item.createdAt) }}
+            @if (item.pending) {
+              · <app-icon name="clock" [size]="11" /> en attente
+            }
           </span>
         </li>
       } @empty {
@@ -217,10 +237,11 @@ interface Pending {
                 <app-icon name="paperclip" />
                 <span class="name">{{ t.name }}</span>
               </span>
-              <span class="meta small">{{ percent(t) }} %</span>
-              <progress class="thin" [value]="t.done" [max]="t.total || 1"></progress>
-              @if (t.error; as e) {
-                <span class="error small">{{ e }}</span>
+              @if (uploadError(t); as e) {
+                <app-error-state [error]="e" (act)="onUploadAction($event, t)" />
+              } @else {
+                <span class="meta small">{{ percent(t) }} %</span>
+                <progress class="thin" [value]="t.done" [max]="t.total || 1"></progress>
               }
             </div>
           </div>
@@ -232,8 +253,8 @@ interface Pending {
       <p class="small muted service">Un service écrit, on ne lui répond pas.</p>
     } @else {
       <footer class="composer">
-        @if (bg.error(); as error) {
-          <div class="banner danger" role="alert">{{ error }}</div>
+        @if (composerError(); as e) {
+          <app-error-state class="notice" [error]="e" (act)="onComposerAction($event)" />
         } @else if (notice(); as n) {
           <p class="small muted notice">{{ n }}</p>
         }
@@ -271,6 +292,7 @@ interface Pending {
             class="grow"
             rows="1"
             [(ngModel)]="text"
+            (ngModelChange)="composerError.set(undefined)"
             [placeholder]="placeholder()"
             aria-label="Message"
             (keydown)="onKey($event)"
@@ -300,6 +322,13 @@ interface Pending {
       flex: none;
       gap: 6px;
       margin: 0 0 0 -6px;
+    }
+    .slot {
+      display: block;
+      flex: none;
+    }
+    .slot:empty {
+      display: none;
     }
     .icon {
       display: inline-flex;
@@ -642,7 +671,9 @@ interface Pending {
 export class ChatComponent {
   protected readonly bg = inject(BackgroundService);
   protected readonly state = computed(() => this.bg.state() as StateView);
-  protected readonly status = computed(() => connectionStatus(this.state()));
+  protected readonly relayAccess = computed(() =>
+    userError('relay_access', { place: 'attach', admin: this.state().admin }),
+  );
   readonly channel = input.required<string>();
   readonly presence = input<ReadonlyMap<string, boolean>>();
   readonly back = output();
@@ -662,7 +693,6 @@ export class ChatComponent {
     const t = this.target();
     return t.user ? this.person()?.devices.find((d) => d.device_id === t.device) : undefined;
   });
-  protected readonly outdated = computed(() => this.personDevice()?.up_to_date === false);
   protected readonly channelName = computed(() => {
     const p = this.person();
     if (p) {
@@ -712,6 +742,8 @@ export class ChatComponent {
   protected readonly placeholder = computed(() => `Message à ${this.channelName()}`);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | undefined>(undefined);
+  protected readonly composerError = signal<UserError | undefined>(undefined);
+  protected readonly allFailed = signal<{ msgId: string; error: UserError } | undefined>(undefined);
   protected readonly copied = signal<string | undefined>(undefined);
   protected readonly expanded = signal<string | undefined>(undefined);
   protected text = '';
@@ -763,7 +795,9 @@ export class ChatComponent {
   }
 
   protected expired(item: Item): boolean {
-    return !!item.file && !item.outgoing && isExpired(item.file, item.createdAt);
+    const f = item.file;
+    if (!f || item.outgoing) return false;
+    return isExpired(f, item.createdAt) || storedKind(f.errorKind, f.error) === 'file_expired';
   }
 
   protected clickable(item: Item): boolean {
@@ -853,7 +887,12 @@ export class ChatComponent {
       await this.grantRelay();
       return;
     }
-    await this.bg.run({ type: 'download-all', msgId: item.msgId });
+    this.allFailed.set(undefined);
+    try {
+      await this.bg.request({ type: 'download-all', msgId: item.msgId });
+    } catch (e) {
+      this.allFailed.set({ msgId: item.msgId, error: this.bg.explain(e, { place: 'download' }) });
+    }
   }
 
   protected onDragOver(event: DragEvent): void {
@@ -894,10 +933,12 @@ export class ChatComponent {
   private async sendPost(): Promise<boolean> {
     const picked = this.pending();
     const to = this.channel();
-    this.bg.error.set(undefined);
+    this.composerError.set(undefined);
+    let preparing = '';
     try {
       const files: PostFileRequest[] = [];
       for (const [i, p] of picked.entries()) {
+        preparing = p.file.name;
         const path = `outgoing/${crypto.randomUUID()}`;
         await writeBlob(path, p.file, (done, total) => {
           this.notice.set(`Préparation : ${Math.floor((done * 100) / total)} %`);
@@ -914,18 +955,124 @@ export class ChatComponent {
       }
       this.notice.set(undefined);
       const text = this.text;
-      for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
       this.pending.set([]);
       this.text = '';
-      void this.bg.request<string>({ type: 'send-post', text, files, to }).catch((e: unknown) => {
-        this.bg.error.set(e instanceof Error ? e.message : String(e));
-      });
+      const paths = new Set(files.map((f) => f.path));
+      void this.bg.request<string>({ type: 'send-post', text, files, to }).then(
+        () => this.release(picked),
+        (e: unknown) => {
+          const uploading = this.state().transfers.some((t) => paths.has(t.id));
+          if (uploading) {
+            this.release(picked);
+            return;
+          }
+          if (!this.text && !this.pending().length) {
+            this.text = text;
+            this.pending.set(picked);
+          }
+          this.failComposer(e, 'send');
+        },
+      );
       return true;
     } catch (e) {
       this.notice.set(undefined);
-      this.bg.error.set(`Fichier non préparé : ${e instanceof Error ? e.message : String(e)}`);
+      this.failComposer(e, 'attach', preparing);
       return false;
     }
+  }
+
+  private release(picked: readonly Pending[]): void {
+    const kept = new Set(this.pending().map((p) => p.id));
+    for (const p of picked) if (p.url && !kept.has(p.id)) URL.revokeObjectURL(p.url);
+  }
+
+  private failComposer(e: unknown, place: ErrorPlace, name?: string): void {
+    const error = this.bg.explain(e, { place, name: name ?? this.channelName() });
+    if (error.display === 'none' || (!error.text && !error.actions.length)) return;
+    if (error.display === 'brief') {
+      this.bg.tell(e, { place, name: name ?? this.channelName() });
+      return;
+    }
+    this.composerError.set(error);
+  }
+
+  protected onComposerAction(action: ErrorAction): void {
+    this.composerError.set(undefined);
+    if (action === 'retry') void this.send();
+    else if (action === 'grant_relay') void this.grantRelay();
+  }
+
+  protected fileError(item: Item, f: FileView): UserError | undefined {
+    if (item.outgoing) return undefined;
+    const context = {
+      place: 'download' as const,
+      admin: this.state().admin,
+      device: 'computer' as const,
+    };
+    if (isExpired(f, item.createdAt)) return userError('file_expired', context);
+    if (f.cached) return undefined;
+    const kind = storedKind(f.errorKind, f.error);
+    if (!kind) return undefined;
+    const error = userError(kind, context, f.error);
+    return error.text || error.actions.length ? error : undefined;
+  }
+
+  protected postError(item: Item): { file: FileView; error: UserError } | undefined {
+    for (const file of item.files ?? []) {
+      const error = this.fileError(item, file);
+      if (error) return { file, error };
+    }
+    return undefined;
+  }
+
+  protected async onFileAction(action: ErrorAction, item: Item, f: FileView): Promise<void> {
+    if (action === 'grant_relay') {
+      await this.grantRelay();
+    } else if (action === 'retry' || action === 'download') {
+      await this.bg.run(
+        { type: 'retry-download', msgId: item.msgId, blobId: f.blobId },
+        { place: 'download' },
+      );
+    } else if (action === 'cancel') {
+      await this.bg.run(
+        { type: 'dismiss-file-error', msgId: item.msgId, blobId: f.blobId },
+        { place: 'download' },
+      );
+    }
+  }
+
+  protected uploadError(t: TransferView): UserError | undefined {
+    const kind = storedKind(t.errorKind, t.error);
+    if (!kind) return undefined;
+    return userError(
+      kind,
+      {
+        place: 'send_file',
+        admin: this.state().admin,
+        device: 'computer',
+        name: this.channelName(),
+      },
+      t.error,
+    );
+  }
+
+  protected async onUploadAction(action: ErrorAction, t: TransferView): Promise<void> {
+    if (action === 'grant_relay') {
+      await this.grantRelay();
+      return;
+    }
+    const type = action === 'retry' ? 'retry-upload' : action === 'cancel' ? 'cancel-upload' : '';
+    if (!type) return;
+    try {
+      await this.bg.request({ type, path: t.id });
+    } catch (e) {
+      if (type === 'cancel-upload') this.bg.tell(e, { place: 'send_file' });
+    }
+  }
+
+  protected async onAllAction(action: ErrorAction, item: Item): Promise<void> {
+    this.allFailed.set(undefined);
+    if (action === 'retry') await this.downloadAll(new Event('retry'), item);
   }
 
   protected async openSendFile(picker: HTMLInputElement): Promise<void> {
@@ -966,26 +1113,23 @@ export class ChatComponent {
     }
     if (!this.text.trim()) return;
     this.busy.set(true);
-    const sent = await this.bg.run<string>({ type: 'send', text: this.text, to: this.channel() });
-    this.busy.set(false);
-    if (sent) {
+    this.composerError.set(undefined);
+    try {
+      await this.bg.request<string>({ type: 'send', text: this.text, to: this.channel() });
       this.text = '';
-      this.notice.set(this.offlineNotice());
+    } catch (e) {
+      this.failComposer(e, 'send');
+    } finally {
+      this.busy.set(false);
     }
-  }
-
-  private offlineNotice(): string | undefined {
-    return this.state().connection === 'online'
-      ? undefined
-      : 'Hors ligne : envoi au retour de la connexion.';
   }
 
   protected async copy(item: Item): Promise<void> {
     try {
       await navigator.clipboard.writeText(item.body);
       this.copied.set(item.msgId);
-    } catch {
-      this.bg.error.set('Copie impossible.');
+    } catch (e) {
+      this.bg.tell(e, { place: 'copy' });
     }
   }
 }
