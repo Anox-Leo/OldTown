@@ -103,6 +103,19 @@ object FileTransfers {
         }
     }
 
+    private fun attachmentsOf(context: Context, files: List<SharedFile>): List<PostAttachment> {
+        val thumbed = thumbIndices(files.map { it.mime })
+        return files.mapIndexed { i, f ->
+            PostAttachment(
+                sourceId = f.uri.toString(),
+                name = f.name,
+                mime = f.mime,
+                thumb = if (i in thumbed) Thumbs.make(context, f.uri, f.mime) else null,
+                durationMs = if (f.mime.startsWith("video/")) Thumbs.videoDuration(context, f.uri) else null,
+            )
+        }
+    }
+
     suspend fun sendPost(context: Context, client: OtClient, text: String?, uris: List<Uri>, channel: String) {
         val id = "post:" + UUID.randomUUID()
         var start = Transfer(id, "", upload = true, done = 0, total = 0, channel = channel, text = text)
@@ -113,7 +126,7 @@ object FileTransfers {
             start = start.copy(name = postLabel(pending), total = files.sumOf { it.size.coerceAtLeast(0) })
             RelayHub.setTransfer(start)
             for (f in files) opened += UriSource.open(context, f)
-            val attachments = files.map { PostAttachment(it.uri.toString(), it.name, it.mime, null, null) }
+            val attachments = attachmentsOf(context, files)
             val listener = PostListener(context, start, opened.map { it.size().toLong() })
             val body = text?.takeIf { it.isNotBlank() }
             when (val t = parseChannel(channel)) {

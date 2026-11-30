@@ -80,7 +80,13 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   attente : la galerie et la bande partagent le même état. Accès partiel
   d'Android 14 : une case « + » pour en choisir d'autres ; refusé : un
   bouton qui redemande, puis ouvre les réglages. Règles pures dans
-  `ui/Gallery.kt`. Vignettes d'aperçu par
+  `ui/Gallery.kt`. Vignettes à l'envoi (`files/Thumbs`) pour les
+  quatre premiers fichiers visuels (photo par `ImageDecoder`, image d'une
+  vidéo par `MediaMetadataRetriever`, première page d'un PDF par
+  `PdfRenderer`) : WebP de 256 px au plus sur le grand côté, qualité puis
+  taille réduites jusqu'à tenir dans les 6 Kio que vérifie le cœur, sinon
+  pas de vignette ; durée de chaque vidéo. Règles pures dans
+  `files/ThumbRules.kt`. Vignettes d'aperçu par
   `ContentResolver.loadThumbnail`, remplaçables dans les captures
   (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
   (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
