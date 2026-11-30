@@ -83,6 +83,14 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   appareils `post-v1`, et pour les autres un `text` puis un `file` par
   fichier, mêmes blobs. Reçu : une offre par blob dans `files.json` avant
   l'acquittement, et un seul `Event::Post`.
+- Photo de profil (note 0082, `secure/profile.rs`, `profiles.rs`) : rangée
+  dans `profiles.json` (`mine`, sans identifiant de personne, et `people`),
+  la plus récente seulement (`updated_at`). `Client::set_profile` scelle
+  vers mes appareils `profile-v1` (`0x01`) et un `0x05` par personne liée ;
+  reçue, elle donne `Event::Profile` (`user: None` : ma personne), jamais
+  d'un service. Après chaque lecture de l'annuaire (`apply_directory`), mon
+  principal la renvoie aux appareils `profile-v1` absents de `sent`, et les
+  personnes sorties de l'annuaire sont oubliées.
 - Renommer un appareil (note 0083, `Client::rename_device`) : le relais
   d'abord (`device_update {name}` : forme, unicité, droits), puis, pour un
   appareil de mon groupe, une nouvelle version du roster (même époque,

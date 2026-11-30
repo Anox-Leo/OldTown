@@ -222,6 +222,7 @@ class RelayService : LifecycleService() {
                     RelayHub.applyRead(event.userId, event.untilMs)
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
                 }
+                is Event.Profile -> Unit
             }
             render()
         }

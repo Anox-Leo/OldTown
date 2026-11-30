@@ -13,7 +13,8 @@ rotation ; fichiers : `upload`, `startUpload`, `sealChunk`, `sealFile`,
 partout, note 0079 : `sealRead`, événement `read`, capacités passées à
 `declarationFrame` ; renommer, note 0083 : `renameMember`,
 `serviceRenameEntry` ; envoi groupé, note 0081 : `postThumbsThatFit`,
-`sealPost` depuis les dépôts en cours, événement `post`), `Hasher`
+`sealPost` depuis les dépôts en cours, événement `post` ; photo de profil,
+note 0082 : `sealProfile`, `profilePhotos`, événement `profile`), `Hasher`
 (SHA-256 en flux), `fileGeometry`, `decodeFrame`, `parseJoin`,
 `parseInvite`, `qrCode`.
 

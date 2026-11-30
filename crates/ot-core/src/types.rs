@@ -84,6 +84,7 @@ pub enum Event {
     InviteFailed { reason: String },
     Read { user: UserId, until: u64 },
     Post(crate::files::ReceivedPost),
+    Profile { user: Option<UserId>, photo: Option<Vec<u8>> },
 }
 
 #[derive(Debug, Clone)]

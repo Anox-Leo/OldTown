@@ -12,7 +12,7 @@ pub use client::OtClient;
 pub use files::{FileItem, FileSink, FileSource, PostAttachment, TransferListener};
 pub use local::{
     clear_history, device_state, forget_device, group_snapshot, history, invite_pending, join,
-    join_invite, mark_opened, opened, set_file_uri, set_server_url,
+    join_invite, mark_opened, opened, profile_photos, set_file_uri, set_server_url,
 };
 pub use types::*;
 

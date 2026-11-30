@@ -79,6 +79,11 @@ pub enum Body {
         text: Option<String>,
         files: Vec<PostFile>,
     },
+    Profile {
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "b64::opt_bytes")]
+        photo: Option<Vec<u8>>,
+        updated_at: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +111,8 @@ pub const MAX_POST_FILES: usize = 32;
 pub const MAX_POST_THUMBS: usize = 4;
 
 pub const MAX_THUMB_BYTES: usize = 6 * 1024;
+
+pub const MAX_PROFILE_PHOTO_BYTES: usize = 32 * 1024;
 
 pub fn is_webp(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
@@ -157,6 +164,19 @@ fn check_post(text: Option<&str>, files: &[PostFile]) -> Result<()> {
             return bad("fichier en double");
         }
         f.check()?;
+    }
+    Ok(())
+}
+
+fn check_profile(photo: Option<&[u8]>, updated_at: u64) -> Result<()> {
+    let bad = |why: &str| Err(CryptoError::Body(format!("profile : {why}")));
+    if updated_at == 0 {
+        return bad("instant nul");
+    }
+    if let Some(photo) = photo
+        && (photo.len() > MAX_PROFILE_PHOTO_BYTES || !is_webp(photo))
+    {
+        return bad("photo WebP de 32 Kio au plus attendue");
     }
     Ok(())
 }
@@ -253,6 +273,7 @@ impl Body {
             Self::ServiceWelcome { .. } => "service_welcome",
             Self::Read { .. } => "read",
             Self::Post { .. } => "post",
+            Self::Profile { .. } => "profile",
         }
     }
 
@@ -274,6 +295,7 @@ impl Body {
             Self::Read { until: 0, .. } => {
                 return Err(CryptoError::Body("read : instant nul".into()));
             }
+            Self::Profile { photo, updated_at } => check_profile(photo.as_deref(), *updated_at)?,
             _ => {}
         }
         Ok(body)
@@ -490,6 +512,33 @@ mod tests {
         let f = post_file(1, "image/jpeg");
         let Body::File { blob_id, name, size, .. } = f.file_body() else { panic!("file attendu") };
         assert_eq!((blob_id, name.as_str(), size), (f.blob_id.clone(), "IMG_1.jpg", 2_500_000));
+    }
+
+    #[test]
+    fn profile_format() {
+        let body = Body::Profile { photo: Some(webp(40)), updated_at: 1_795_819_680_123 };
+        let json = String::from_utf8(body.to_json().to_vec()).unwrap();
+        assert!(json.starts_with(r#"{"kind":"profile","photo":"UklGRgAAAABXRUJQVlA4"#), "{json}");
+        assert!(json.ends_with(r#"","updated_at":1795819680123}"#), "{json}");
+        assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
+        assert_eq!(body.kind(), "profile");
+        let removed = Body::Profile { photo: None, updated_at: 1_795_819_790_456 };
+        assert_eq!(&**removed.to_json(), br#"{"kind":"profile","updated_at":1795819790456}"#);
+        assert_eq!(Body::from_json(&removed.to_json()).unwrap(), removed);
+    }
+
+    #[test]
+    fn profile_rejects_bad_photos() {
+        let bad = |photo: Option<Vec<u8>>, updated_at| {
+            Body::from_json(&Body::Profile { photo, updated_at }.to_json()).is_err()
+        };
+        assert!(!bad(Some(webp(MAX_PROFILE_PHOTO_BYTES)), 1));
+        assert!(bad(Some(webp(MAX_PROFILE_PHOTO_BYTES + 1)), 1), "32 769 octets");
+        assert!(bad(Some(vec![0xFF; 40]), 1), "pas du WebP");
+        assert!(bad(Some(webp(40)), 0), "instant nul");
+        assert!(bad(None, 0), "instant nul sans photo");
+        assert!(Body::from_json(br#"{"kind":"profile","updated_at":1,"x":1}"#).is_err());
+        assert!(Body::from_json(br#"{"kind":"profile","updated_at":-1}"#).is_err());
     }
 
     #[test]

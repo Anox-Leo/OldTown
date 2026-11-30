@@ -1,0 +1,27 @@
+{
+  "signing_seed": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "nonce": "RkdISUpLTE1OT1BRUlNUVVZXWFlaW1xd",
+  "key": {
+    "scheme": "group",
+    "epoch": 1,
+    "key": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk="
+  },
+  "body": {
+    "kind": "profile",
+    "photo": "UklGRjgAAABXRUJQVlA4IAMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMg==",
+    "updated_at": 1795819680123
+  },
+  "envelope": {
+    "msg_id": "01J9Z3Q5RT8YB6ZK4C2D7E9F1G",
+    "from": "dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5",
+    "to": [
+      "dev_01J9Z3M2N4P6Q8R0S2T4V6W8X0",
+      "dev_01J9Z3P0A2B4C6D8E0F2G4H6J8"
+    ],
+    "created_at": "2026-10-10T08:00:00Z",
+    "payload": {
+      "enc": "xchacha20poly1305",
+      "data": "AQAAAAFGR0hJSktMTU5PUFFSU1RVVldYWVpbXF3BTj6gFvr6H5vaClIHjT135kaKAT6Ka65ROJkqnhiN9q3Y8VTtnkt0O7xA1dEI+pOo8DOhguP8MywkwSZochALNO16v5c20dd19Nc7IIZ9UXv9kEp/uFKGFgn7cH92mtxaa5HPaF8QSBoOV9gXv91wKfc8ZOGUIMMPorqAJvWJ++yl3PIAnbAJIARqpz6KZl593RQQkVXe/uNJ6LdVIEU762IqV8ORrK7TDKUsvZmpJhAcAeiBzVMWh5axETsPj9fgTHZ/vGg9keBZHd1iGfiAQgnUOTdNDFn3/SKQ1Y/2wQ=="
+    }
+  }
+}

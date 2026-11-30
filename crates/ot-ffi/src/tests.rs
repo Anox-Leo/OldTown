@@ -453,6 +453,24 @@ fn forget_erases_everything() {
 }
 
 #[test]
+fn profile_photos_are_read_without_a_client() {
+    use ot_core::Keyring;
+    let store = Arc::new(TestStore::default());
+    assert_eq!(profile_photos(store.clone()).unwrap(), ProfilePhotos::default());
+    let bob: ot_core::UserId = "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap();
+    let carol: ot_core::UserId = "usr_01J9Z4C1D2E3F4G5H6J7K8M9N0".parse().unwrap();
+    let mut profiles = ot_core::Profiles::default();
+    profiles.receive_mine(Some(b"RIFFmine".to_vec()), 1, Vec::new());
+    profiles.receive_person(&bob, Some(b"RIFFbob".to_vec()), 1);
+    profiles.receive_person(&carol, None, 1);
+    Local::new(store.clone()).keyring().save_profiles(&profiles).unwrap();
+    let photos = profile_photos(store).unwrap();
+    assert_eq!(photos.mine.as_deref(), Some(&b"RIFFmine"[..]));
+    assert_eq!(photos.people.len(), 1, "une photo retirée n'est pas listée");
+    assert_eq!(photos.people[bob.as_str()], b"RIFFbob");
+}
+
+#[test]
 fn opened_conversations_never_go_back() {
     let store = Arc::new(TestStore::default());
     assert!(opened(store.clone()).is_empty());
