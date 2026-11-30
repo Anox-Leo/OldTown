@@ -84,6 +84,7 @@ export type CoreEvent =
   | { type: 'joined'; user: string }
   | { type: 'invite_failed'; reason: string }
   | { type: 'read'; user: string; until: number }
+  | { type: 'profile'; user?: string; photo?: string }
   | ({
       type: 'post';
       seq: number;

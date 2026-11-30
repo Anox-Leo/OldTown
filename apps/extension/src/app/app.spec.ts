@@ -2,7 +2,9 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import {
+  NO_PHOTOS,
   type Item,
+  type PhotosView,
   type RelayDevice,
   type Request,
   RequestError,
@@ -18,6 +20,7 @@ class FakeBackground {
   readonly items = signal<Item[]>([]);
   readonly openChat = signal<string | undefined>(undefined);
   readonly longOutage = signal(false);
+  readonly photos = signal<PhotosView>(NO_PHOTOS);
   readonly connect = (): void => undefined;
   devices: RelayDevice[] = [];
   readonly sent: Request[] = [];
@@ -59,8 +62,9 @@ const rows = (el: HTMLElement) =>
 const persons = (el: HTMLElement) =>
   [...el.querySelectorAll('.people .who')].map((n) => n.textContent?.trim());
 
-function render(state?: Partial<StateView>) {
+function render(state?: Partial<StateView>, photos: PhotosView = NO_PHOTOS) {
   const bg = new FakeBackground();
+  bg.photos.set(photos);
   if (state) {
     bg.state.set({
       version: '0.1.0',
@@ -555,7 +559,13 @@ describe('App (popup)', () => {
     expect(el.querySelector('.person .count')?.textContent?.trim()).toBe('1');
     expect(el.querySelector('.person .last')?.textContent).toContain('coucou');
     expect(el.querySelector('app-rail')).toBeNull();
+    expect(el.querySelector('.person app-avatar img')).toBeNull();
+    bg.photos.set({ people: { usr_bob: 'UklGRg==' } });
+    fixture.detectChanges();
+    const photo = 'data:image/webp;base64,UklGRg==';
+    expect(el.querySelector('.person app-avatar img')?.getAttribute('src')).toBe(photo);
     openChat(fixture, 'Bob');
+    expect(el.querySelector('header app-avatar img')?.getAttribute('src')).toBe(photo);
     expect(el.querySelector('.messages .msg.in .time')?.textContent).toContain('bob-phone');
     expect(el.querySelector('textarea')?.getAttribute('placeholder')).toBe('Message à Bob');
   });

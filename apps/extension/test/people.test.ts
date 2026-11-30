@@ -133,6 +133,16 @@ describe('extension, appareil de l’admin', () => {
     expect(copy['from_name']).toBe('alice-chrome');
   }, 90_000);
 
+  it('choisit sa photo puis la retire', async () => {
+    const photo = 'UklGRhAAAABXRUJQVlA4IAQAAAAAAAAA';
+    await engine.setPhoto(photo);
+    expect(engine.photos().mine).toBe(photo);
+    expect(pushes.some((p) => p.type === 'photos' && p.photos.mine === photo)).toBe(true);
+    await expect(engine.setPhoto(btoa('pas du webp'))).rejects.toThrow(/WebP/);
+    await engine.setPhoto(undefined);
+    expect(engine.photos().mine).toBeUndefined();
+  }, 60_000);
+
   it('envoie à Bob un texte et deux fichiers en un seul message', async () => {
     const webp = new Uint8Array(64);
     webp.set(new TextEncoder().encode('RIFF'), 0);

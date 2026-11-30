@@ -13,6 +13,7 @@ import {
   type RelayDevice,
   type StateView,
   parseChannel,
+  photoOf,
   userChannel,
 } from '../shared/api';
 import { AvatarComponent } from './avatar';
@@ -108,6 +109,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
                 kind="person"
                 [color]="r.color"
                 [initials]="initialsOf(r.name)"
+                [photo]="photoOfRow(r.channel)"
                 [size]="40"
               />
               <span class="body">
@@ -399,6 +401,10 @@ export class HomeComponent {
 
   protected count(n: number): string {
     return countLabel(n);
+  }
+
+  protected photoOfRow(channel: string): string | undefined {
+    return photoOf(this.bg.photos(), parseChannel(channel).user, this.state().me);
   }
 
   protected initialsOf(name: string): string {

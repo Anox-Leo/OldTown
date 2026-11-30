@@ -22,6 +22,7 @@ import {
   type TransferView,
   inChannel,
   parseChannel,
+  photoOf,
 } from '../shared/api';
 import { filePath, isExpired, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
@@ -76,7 +77,13 @@ interface Pending {
       <button class="icon ghost" (click)="back.emit()" title="Retour" aria-label="Retour">
         <app-icon name="arrow-left" />
       </button>
-      <app-avatar [kind]="kind()" [color]="color()" [initials]="avatarInitials()" [size]="36" />
+      <app-avatar
+        [kind]="kind()"
+        [color]="color()"
+        [initials]="avatarInitials()"
+        [photo]="avatarPhoto()"
+        [size]="36"
+      />
       <div class="grow title">
         <strong class="name">{{ channelName() }}</strong>
         @if (subtitle(); as sub) {
@@ -716,6 +723,9 @@ export class ChatComponent {
     return avatarColor(t.user ? (t.device ?? t.user) : this.channel());
   });
   protected readonly avatarInitials = computed(() => initial(this.person()?.name ?? ''));
+  protected readonly avatarPhoto = computed(() =>
+    photoOf(this.bg.photos(), this.person()?.user, this.state().me),
+  );
   protected readonly subtitle = computed(() => {
     const p = this.person();
     if (p) {
