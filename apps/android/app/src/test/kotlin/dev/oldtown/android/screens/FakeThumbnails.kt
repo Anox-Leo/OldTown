@@ -30,3 +30,24 @@ fun fakePhoto(seed: Int, px: Int = 128): ImageBitmap {
 }
 
 val FakeThumbnails = ThumbnailLoader { _, file -> if (file.isVisual) fakePhoto(file.uri.hashCode()) else null }
+
+fun fakePage(width: Int = 181, height: Int = 256): ImageBitmap {
+    val bitmap = ImageBitmap(width, height)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(width.toFloat(), height.toFloat())) {
+        drawRect(Color.White)
+        drawRect(Color(0xFF3B5B8C), topLeft = Offset(16f, 18f), size = Size(width * 0.55f, 12f))
+        for (i in 0 until 9) {
+            val w = if (i % 3 == 2) width * 0.5f else width - 32f
+            drawRect(Color(0xFFB8BCC8), topLeft = Offset(16f, 44f + i * 14f), size = Size(w, 6f))
+        }
+    }
+    return bitmap
+}
+
+val FakePostThumbs = dev.oldtown.android.ui.PostThumbs { file ->
+    when {
+        file.thumb == null -> null
+        file.mime == "application/pdf" -> fakePage()
+        else -> fakePhoto(file.blobId.hashCode())
+    }
+}

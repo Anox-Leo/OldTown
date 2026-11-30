@@ -88,7 +88,16 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `PdfRenderer`) : WebP de 256 px au plus sur le grand côté, qualité puis
   taille réduites jusqu'à tenir dans les 6 Kio que vérifie le cœur, sinon
   pas de vignette ; durée de chaque vidéo. Règles pures dans
-  `files/ThumbRules.kt`. Vignettes d'aperçu par
+  `files/ThumbRules.kt`. Bulles d'un envoi (`ui/PostBubble`, `post-v1`
+  annoncé) : photos et vidéos en mosaïque de 1 à 4 puis « +N » (vignette
+  reçue, sinon celle du fichier enregistré), vidéo avec « lecture » et
+  durée, aperçu de la première page d'un PDF, documents avec pictogramme,
+  nom et taille ; appui sur une photo : visionneuse plein écran
+  (`ui/PhotoViewer`), sur une vidéo ou un document enregistré : l'appli du
+  système, sinon le téléchargement. Chaque fichier d'un `post` se
+  télécharge à part (`download_blob`, transfert `msgId/blobId`) ; « Tout
+  télécharger » dès deux fichiers à télécharger. Règles pures dans
+  `ui/PostRules.kt`. Vignettes d'aperçu par
   `ContentResolver.loadThumbnail`, remplaçables dans les captures
   (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
   (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,

@@ -10,7 +10,6 @@ import androidx.lifecycle.lifecycleScope
 import android.net.Uri
 import dev.oldtown.android.OldTownApp
 import dev.oldtown.android.files.FileTransfers
-import dev.oldtown.android.files.shouldAutoDownload
 import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.notify.alertsOnArrival
@@ -18,6 +17,8 @@ import dev.oldtown.android.notify.isPrimary
 import dev.oldtown.android.notify.processInForeground
 import dev.oldtown.android.notify.shouldNotify
 import dev.oldtown.android.share.Shortcuts
+import dev.oldtown.android.ui.autoDownloads
+import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.Event
@@ -72,7 +73,8 @@ class RelayService : LifecycleService() {
                 lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel) }
             }
             ACTION_DOWNLOAD -> intent.getStringExtra(EXTRA_MSG_ID)?.let { msgId ->
-                lifecycleScope.launch(Dispatchers.IO) { download(msgId, userAsked = true) }
+                val blobIds = intent.getStringArrayListExtra(EXTRA_BLOB_IDS).orEmpty()
+                lifecycleScope.launch(Dispatchers.IO) { download(msgId, userAsked = true, blobIds) }
             }
         }
         return START_STICKY
@@ -88,7 +90,7 @@ class RelayService : LifecycleService() {
         FileTransfers.sendPost(this, c, text, uris, channel)
     }
 
-    private suspend fun download(msgId: String, userAsked: Boolean) {
+    private suspend fun download(msgId: String, userAsked: Boolean, blobIds: List<String> = emptyList()) {
         val c = try {
             RelayHub.client(this)
         } catch (e: OtException) {
@@ -98,8 +100,15 @@ class RelayService : LifecycleService() {
         val item = RelayHub.state.value.history.firstOrNull { it.msgId == msgId }
             ?: history(RelayHub.store(this)).firstOrNull { it.msgId == msgId }
             ?: return
-        val saved = FileTransfers.download(this, c, item) ?: return
-        if (userAsked || shouldNotify(Foreground.mainVisible, processInForeground())) {
+        val post = item.files.isNotEmpty()
+        val saved = if (post) {
+            val wanted = blobIds.ifEmpty { toDownload(item, System.currentTimeMillis()).map { it.blobId } }
+            FileTransfers.downloadBlobs(this, c, msgId, wanted)
+        } else {
+            FileTransfers.download(this, c, item)
+        } ?: return
+        val background = shouldNotify(Foreground.mainVisible, processInForeground())
+        if (if (post) !userAsked && background else userAsked || background) {
             Notifications.showMessage(this, saved)
         }
     }
@@ -112,9 +121,10 @@ class RelayService : LifecycleService() {
     private fun onMessage(item: Received) {
         RelayHub.prepend(item)
         val alerted = alerts(item)
-        val file = item.file
-        if (file != null && shouldAutoDownload(file.size, FileTransfers.isUnmetered(this), alerted)) {
-            lifecycleScope.launch(Dispatchers.IO) { download(item.msgId, userAsked = false) }
+        val auto = autoDownloads(item, FileTransfers.isUnmetered(this), alerted)
+        if (auto.isNotEmpty()) {
+            val blobIds = if (item.files.isEmpty()) emptyList() else auto.map { it.blobId }
+            lifecycleScope.launch(Dispatchers.IO) { download(item.msgId, userAsked = false, blobIds) }
         } else if (alerted && shouldNotify(Foreground.mainVisible, processInForeground())) {
             Notifications.showMessage(this, item)
         }
@@ -280,11 +290,12 @@ class RelayService : LifecycleService() {
         const val ACTION_DOWNLOAD = "dev.oldtown.android.action.DOWNLOAD"
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_MSG_ID = "msg_id"
+        const val EXTRA_BLOB_IDS = "blob_ids"
         const val EXTRA_TEXT = "text"
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"
-        private val FEATURES = listOf("read-v1")
+        private val FEATURES = listOf("read-v1", "post-v1")
         private const val SHUTDOWN_TIMEOUT_MS = 3_000L
     }
 }

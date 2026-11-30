@@ -233,10 +233,6 @@ data class LastLine(val attachment: Attachment, val text: String)
 
 fun isMine(item: Received): Boolean = item.outgoing || (item.fromUser == null && item.toUser != null)
 
-private fun FileItem.isPhoto() = mime.startsWith("image/")
-
-private fun FileItem.isVideo() = mime.startsWith("video/")
-
 fun duration(ms: Long): String {
     val s = ms / 1000
     val (h, m, sec) = Triple(s / 3600, s / 60 % 60, s % 60)

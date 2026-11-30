@@ -23,6 +23,11 @@ object OtIcons {
             }
         }.build()
 
+    private fun filled(name: String, d: String): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black))
+        }.build()
+
     private fun circle(cx: Float, cy: Float, r: Float) =
         "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
 
@@ -216,4 +221,7 @@ object OtIcons {
         "M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z",
         "M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8",
     )
+    val Play = filled("play", "M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z")
+    val Clock = icon("clock", circle(12f, 12f, 10f), "M12 6v6l4 2")
+    val File = icon("file", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4")
 }

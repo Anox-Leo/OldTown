@@ -248,10 +248,11 @@ object RelayHub {
         ContextCompat.startForegroundService(context, intent)
     }
 
-    fun download(context: Context, msgId: String) {
+    fun download(context: Context, msgId: String, blobIds: List<String> = emptyList()) {
         val intent = Intent(context, RelayService::class.java)
             .setAction(RelayService.ACTION_DOWNLOAD)
             .putExtra(RelayService.EXTRA_MSG_ID, msgId)
+            .putStringArrayListExtra(RelayService.EXTRA_BLOB_IDS, ArrayList(blobIds))
         ContextCompat.startForegroundService(context, intent)
     }
 
