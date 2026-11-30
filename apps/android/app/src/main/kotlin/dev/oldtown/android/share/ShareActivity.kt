@@ -49,7 +49,7 @@ import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.Divider
 import dev.oldtown.android.ui.DeviceKind
-import dev.oldtown.android.ui.initials
+import dev.oldtown.android.ui.initial
 import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.OtCard
@@ -309,7 +309,7 @@ private fun Recipients(
                     t.kind,
                     t.color,
                     Modifier.testTag("recipient-person"),
-                    initials = initials(t.name),
+                    initials = initial(t.name),
                 ) { onPick(t.channel, t.name) }
             }
         }

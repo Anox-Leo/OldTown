@@ -24,7 +24,7 @@ import {
   type BandEntry,
   band,
   countLabel,
-  initials,
+  initial,
   lastLine,
   listDate,
   personRows,
@@ -402,7 +402,7 @@ export class HomeComponent {
   }
 
   protected initialsOf(name: string): string {
-    return initials(name);
+    return initial(name);
   }
 
   protected date(item: Item): string {

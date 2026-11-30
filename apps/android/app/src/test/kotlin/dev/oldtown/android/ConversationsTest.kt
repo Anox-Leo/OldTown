@@ -18,7 +18,7 @@ import dev.oldtown.android.ui.avatarColor
 import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.deviceKind
 import dev.oldtown.android.ui.inChannel
-import dev.oldtown.android.ui.initials
+import dev.oldtown.android.ui.initial
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.parseChannel
 import dev.oldtown.android.ui.readUntil
@@ -183,11 +183,16 @@ class ConversationsTest {
     }
 
     @Test
-    fun initialsOfAName() {
-        assertEquals("AL", initials("Alice"))
-        assertEquals("JP", initials("Jean-Paul"))
-        assertEquals("MC", initials("Marie Claire Dupont"))
-        assertEquals("ÉL", initials("élise"))
+    fun firstLetterOfTheFirstName() {
+        assertEquals("A", initial("Alice"))
+        assertEquals("J", initial("Jean-Paul"))
+        assertEquals("M", initial("Marie Claire Dupont"))
+        assertEquals("É", initial("élise"))
+        assertEquals("É", initial("E\u0301lise"))
+        assertEquals("B", initial("  .bob"))
+        assertEquals("\uD83D\uDE42", initial("\uD83D\uDE42 Zoé"))
+        assertEquals("", initial(""))
+        assertEquals("", initial("  - "))
     }
 
     @Test

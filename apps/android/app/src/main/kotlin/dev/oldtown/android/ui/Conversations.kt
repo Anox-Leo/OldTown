@@ -6,6 +6,7 @@ import dev.oldtown.core.Member
 import dev.oldtown.core.PersonItem
 import dev.oldtown.core.Received
 import java.text.Collator
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -109,15 +110,10 @@ fun avatarColor(id: String): Long {
 
 private val WORDS = Regex("""[\s\-_.]+""")
 
-fun initials(name: String): String {
-    val trimmed = name.trim()
-    val words = trimmed.split(WORDS).filter { it.isNotEmpty() }
-    val letters = if (words.size > 1) words[0].firstCodePoints(1) + words[1].firstCodePoints(1) else trimmed.firstCodePoints(2)
-    return letters.uppercase(Locale.FRENCH)
+fun initial(name: String): String {
+    val first = Normalizer.normalize(name, Normalizer.Form.NFC).split(WORDS).firstOrNull { it.isNotEmpty() } ?: return ""
+    return first.substring(0, first.offsetByCodePoints(0, 1)).uppercase(Locale.FRENCH)
 }
-
-private fun String.firstCodePoints(n: Int): String =
-    substring(0, offsetByCodePoints(0, minOf(n, codePointCount(0, length))))
 
 private val collator: Collator = Collator.getInstance(Locale.FRENCH)
 private val byName: Comparator<String> = Comparator { a, b -> collator.compare(a, b) }

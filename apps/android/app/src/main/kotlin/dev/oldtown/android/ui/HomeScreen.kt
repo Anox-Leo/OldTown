@@ -231,7 +231,7 @@ private fun PersonRowItem(row: PersonRow, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).testTag("person-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(DeviceKind.PERSON, row.color, initials = initials(row.name))
+        Avatar(DeviceKind.PERSON, row.color, initials = initial(row.name))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

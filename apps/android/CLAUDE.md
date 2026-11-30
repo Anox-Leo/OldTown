@@ -100,7 +100,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `ui/PostRules.kt`. Vignettes d'aperçu par
   `ContentResolver.loadThumbnail`, remplaçables dans les captures
   (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
-  (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
+  (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initial`,
   `shareTargets`, et pour l'accueil `band`, `personRows`, `unread` par
   canal avec `openedKey`, `countLabel`, `lastLine`, `listDate`), testées
   sous JVM avec les mêmes cas que `people.spec.ts` : une règle qui change
