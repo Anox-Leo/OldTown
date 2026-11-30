@@ -68,7 +68,19 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   au-dessus du champ (carrés avec ×, `PendingStrip`, 32 au plus, gardées à
   la rotation) ; texte et pièces partent en un seul `post` (note 0081,
   action `SEND_POST` du service, `FileTransfers.sendPost`). Règles pures
-  dans `ui/Attachments.kt`. Vignettes d'aperçu par
+  dans `ui/Attachments.kt`. Le trombone ferme le clavier et ouvre la
+  galerie maison (`ui/GallerySheet`, note 0080 ; un second appui la
+  ferme) : feuille à la hauteur du dernier clavier (35 % à défaut,
+  `SystemState.keyboardHeight`), agrandie à 85 % au défilement (crans
+  par `AnchoredDraggable`, retour haptique), « Récents » en trois colonnes
+  (MediaStore par pages de 60, `files/MediaLibrary`, remplaçable par
+  `LocalMediaLibrary`), case « appareil photo » (photo rangée dans
+  `Pictures/OldTown`), barre « Photos » (sélecteur du système) et
+  « Documents », ✓ qui rouvre le clavier. Une case cochée est une pièce en
+  attente : la galerie et la bande partagent le même état. Accès partiel
+  d'Android 14 : une case « + » pour en choisir d'autres ; refusé : un
+  bouton qui redemande, puis ouvre les réglages. Règles pures dans
+  `ui/Gallery.kt`. Vignettes d'aperçu par
   `ContentResolver.loadThumbnail`, remplaçables dans les captures
   (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
   (`channelOf`, `conversationOf`, `inChannel`, `deviceKind`, `avatarColor`, `initials`,
@@ -115,7 +127,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
-  ou le trombone d'une conversation (sélecteur `OpenMultipleDocuments`) ;
+  ou le trombone d'une conversation (galerie maison, sélecteurs du
+  système) ;
   les transferts tournent dans `RelayService` (actions `SEND_FILES`,
   `DOWNLOAD`), qui garde l'accès aux URI
   partagées et survit aux écrans ; `files/` : `UriSource` (lecture à un

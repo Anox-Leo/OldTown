@@ -1,7 +1,5 @@
 package dev.oldtown.android.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,9 +9,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.net.toUri
-import dev.oldtown.android.files.describe
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -47,7 +44,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import dev.oldtown.android.files.FileTransfers
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
@@ -62,25 +58,22 @@ private val FIELD_MIN = 56.dp
 private val SEND = 44.dp
 
 @Composable
-fun Composer(hub: HubState, channel: String, initialAttachments: List<PendingFile> = emptyList()) {
+fun Composer(
+    hub: HubState,
+    channel: String,
+    attached: List<PendingFile>,
+    onAttached: (List<PendingFile>) -> Unit,
+    galleryOpen: Boolean,
+    onClip: () -> Unit,
+    focus: FocusRequester,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var text by rememberSaveable(channel) { mutableStateOf("") }
-    var attached by rememberSaveable(channel, stateSaver = PendingSaver) { mutableStateOf(initialAttachments) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val ready = hub.group != null
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        FileTransfers.keepAccess(context, uris)
-        scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                uris.map { describe(context, it) }.map { PendingFile(it.uri.toString(), it.name, it.mime, it.size) }
-            }
-            attached = addPending(attached, added)
-        }
-    }
     val sendText: (String) -> Unit = { body ->
         notice = if (hub.connection is Connection.Connected) null else "Hors ligne : envoi au retour de la connexion."
         scope.launch {
@@ -103,7 +96,7 @@ fun Composer(hub: HubState, channel: String, initialAttachments: List<PendingFil
         val body = text
         val files = attached
         text = ""
-        attached = emptyList()
+        onAttached(emptyList())
         if (files.isEmpty()) {
             sendText(body)
         } else {
@@ -125,7 +118,7 @@ fun Composer(hub: HubState, channel: String, initialAttachments: List<PendingFil
             )
         }
         if (attached.isNotEmpty()) {
-            PendingStrip(attached, onRemove = { attached = removePending(attached, it.uri) })
+            PendingStrip(attached, onRemove = { onAttached(removePending(attached, it.uri)) })
         }
         ComposerField(
             text = text,
@@ -135,17 +128,18 @@ fun Composer(hub: HubState, channel: String, initialAttachments: List<PendingFil
             },
             canSend = ready && (text.isNotBlank() || attached.isNotEmpty()),
             clipEnabled = ready,
-            clipOn = false,
+            clipOn = galleryOpen,
             onClip = {
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                pickFiles.launch(arrayOf("*/*"))
+                onClip()
             },
             onSend = send,
+            focus = focus,
         )
     }
 }
 
-private val PendingSaver = Saver<List<PendingFile>, ArrayList<String>>(
+val PendingSaver = Saver<List<PendingFile>, ArrayList<String>>(
     save = { ArrayList(pendingToStrings(it)) },
     restore = { pendingFromStrings(it) },
 )
@@ -231,6 +225,7 @@ fun ComposerField(
     clipOn: Boolean,
     onClip: () -> Unit,
     onSend: () -> Unit,
+    focus: FocusRequester = remember { FocusRequester() },
 ) {
     val c = Ot.colors
     val shape = RoundedCornerShape(OtTokens.Radius.sheet)
@@ -271,7 +266,7 @@ fun ComposerField(
             textStyle = style,
             maxLines = 6,
             cursorBrush = SolidColor(c.primary),
-            modifier = Modifier.weight(1f).heightIn(min = SEND).testTag("message-field"),
+            modifier = Modifier.weight(1f).heightIn(min = SEND).focusRequester(focus).testTag("message-field"),
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = SEND).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) Text("Message", style = style.copy(color = c.muted))
