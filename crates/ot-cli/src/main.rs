@@ -1262,7 +1262,8 @@ async fn group_rotate(home: &Home, exclude: Vec<String>) -> Result<()> {
 
 fn print_qr(text: &str) -> Result<()> {
     use qrcode::render::unicode::Dense1x2;
-    let code = qrcode::QrCode::new(text.as_bytes()).context("texte trop long pour un QR")?;
+    let code = qrcode::QrCode::new(text.as_bytes())
+        .map_err(|e| anyhow!("texte trop long pour un QR : {e}"))?;
     let image = code
         .render::<Dense1x2>()
         .dark_color(Dense1x2::Light)

@@ -33,6 +33,7 @@ exceptions = [
     { crate = "uniffi_macros", allow = ["MPL-2.0"] },
     { crate = "uniffi_meta", allow = ["MPL-2.0"] },
     { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    { crate = "uniffi_parse_rs", allow = ["MPL-2.0"] },
 ]
 
 [bans]
