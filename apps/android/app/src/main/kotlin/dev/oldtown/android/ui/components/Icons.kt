@@ -205,4 +205,15 @@ object OtIcons {
     val Cli = icon("cli", "m4 17 6-6-6-6", "M12 19h8")
     val Plus = icon("plus", "M5 12h14", "M12 5v14")
     val X = icon("x", "M18 6 6 18", "m6 6 12 12")
+    val Camera = icon(
+        "camera",
+        "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
+        circle(12f, 13f, 3f),
+    )
+    val Files = icon(
+        "files",
+        "M20 7h-3a2 2 0 0 1-2-2V2",
+        "M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z",
+        "M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8",
+    )
 }

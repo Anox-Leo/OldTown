@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 
 object SystemState {
     private const val PERMISSIONS_ASKED = "permissions_asked_v1"
+    private const val KEYBOARD_HEIGHT = "keyboard_height_px"
 
     fun firstLaunch(context: Context): Boolean {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -37,5 +38,19 @@ object SystemState {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
         )
+    }
+
+    fun openAppSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
+        )
+    }
+
+    fun keyboardHeight(context: Context): Int =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(KEYBOARD_HEIGHT, 0)
+
+    fun rememberKeyboardHeight(context: Context, px: Int) {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (prefs.getInt(KEYBOARD_HEIGHT, 0) != px) prefs.edit { putInt(KEYBOARD_HEIGHT, px) }
     }
 }

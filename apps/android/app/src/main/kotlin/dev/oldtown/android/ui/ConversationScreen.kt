@@ -1,6 +1,22 @@
 package dev.oldtown.android.ui
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -97,6 +113,8 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
 }
 
 private val SWIPE_BACK = 96.dp
+private const val KEYBOARD_SETTLE_MS = 400L
+private const val KEYBOARD_WAIT_MS = 600L
 
 @Composable
 fun ConversationScreen(
@@ -105,7 +123,10 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onOpened: suspend (channel: String) -> Unit,
     initialAttachments: List<PendingFile> = emptyList(),
+    initialGallery: GalleryStop = GalleryStop.HIDDEN,
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val me = hub.device?.deviceId
     val header = headerOf(hub, channel)
     val visible = remember(hub.history, me, channel) {
@@ -122,78 +143,156 @@ fun ConversationScreen(
             Log.w("OldTown", "non-lus non rangés : ${e.message}")
         }
     }
-    val swipe = with(LocalDensity.current) { SWIPE_BACK.toPx() }
+    val swipe = with(density) { SWIPE_BACK.toPx() }
     var dragged by remember { mutableFloatStateOf(0f) }
 
-    Column(
-        Modifier.fillMaxSize().pointerInput(onBack) {
-            detectHorizontalDragGestures(
-                onDragStart = { dragged = 0f },
-                onDragEnd = { if (dragged > swipe) onBack() },
-                onDragCancel = { dragged = 0f },
-            ) { _, amount -> dragged += amount }
-        },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OtTokens.Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GhostIcon(OtIcons.Back, "Retour", onBack)
-            Spacer(Modifier.width(OtTokens.Space.xs))
-            Avatar(header.kind, header.color, size = 36.dp, initials = header.initials)
-            Spacer(Modifier.width(OtTokens.Space.sm))
-            Text(
-                header.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Ot.colors.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("conversation-title"),
-            )
-        }
-
-        val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().testTag("messages"),
-            state = list,
-            reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.sm),
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
-        ) {
-            items(uploads, key = { "up:" + it.id }) { UploadBubble(it) }
-            visible.forEachIndexed { i, item ->
-                item(key = item.msgId) {
-                    MessageBubble(
-                        item,
-                        progress = hub.transfers.firstOrNull { !it.upload && it.id == item.msgId && it.error == null },
-                        onOpen = { selected = item },
-                    )
-                }
-                days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
-            }
-            if (visible.isEmpty() && uploads.isEmpty()) {
-                item {
-                    Text(
-                        "Aucun message avec ${header.name}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Ot.colors.muted,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+    var attached by rememberSaveable(channel, stateSaver = PendingSaver) { mutableStateOf(initialAttachments) }
+    var galleryOpen by rememberSaveable(channel) { mutableStateOf(initialGallery != GalleryStop.HIDDEN) }
+    val gallery = remember(galleryOpen) {
+        GalleryState(if (initialGallery == GalleryStop.HIGH) GalleryStop.HIGH else GalleryStop.HIDDEN)
+    }
+    var reserved by remember { mutableFloatStateOf(0f) }
+    var snapOpen by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val ime = WindowInsets.ime
+    val nav = WindowInsets.navigationBars
+    val imeAbove: () -> Int = { (ime.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0) }
+    var keyboardPx by remember { mutableIntStateOf(SystemState.keyboardHeight(context)) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { imeAbove() }.collectLatest { px ->
+            if (px > 0) {
+                delay(KEYBOARD_SETTLE_MS)
+                keyboardPx = px
+                SystemState.rememberKeyboardHeight(context, px)
             }
         }
+    }
+    LaunchedEffect(reserved) {
+        if (reserved > 0f) {
+            delay(KEYBOARD_WAIT_MS)
+            reserved = 0f
+        }
+    }
+    val closeGallery: () -> Unit = { galleryOpen = false }
+    val openGallery: () -> Unit = {
+        snapOpen = imeAbove() > 0
+        focusManager.clearFocus()
+        keyboard?.hide()
+        galleryOpen = true
+    }
+    BackHandler(galleryOpen, closeGallery)
 
-        if (header.readOnly) {
-            Text(
-                "Un service écrit sans lire les réponses.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.muted,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                textAlign = TextAlign.Center,
+    val screenPx = (LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density) - nav.getBottom(density))
+        .coerceAtLeast(0).toFloat()
+    val heights = remember(screenPx, keyboardPx) { sheetHeights(screenPx, keyboardPx.takeIf { it > 0 }?.toFloat()) }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().pointerInput(onBack) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = { if (dragged > swipe) onBack() },
+                    onDragCancel = { dragged = 0f },
+                ) { _, amount -> dragged += amount }
+            },
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OtTokens.Space.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GhostIcon(OtIcons.Back, "Retour", onBack)
+                Spacer(Modifier.width(OtTokens.Space.xs))
+                Avatar(header.kind, header.color, size = 36.dp, initials = header.initials)
+                Spacer(Modifier.width(OtTokens.Space.sm))
+                Text(
+                    header.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Ot.colors.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("conversation-title"),
+                )
+            }
+
+            val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().testTag("messages"),
+                state = list,
+                reverseLayout = true,
+                contentPadding = PaddingValues(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.sm),
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+            ) {
+                items(uploads, key = { "up:" + it.id }) { UploadBubble(it) }
+                visible.forEachIndexed { i, item ->
+                    item(key = item.msgId) {
+                        MessageBubble(
+                            item,
+                            progress = hub.transfers.firstOrNull { !it.upload && it.id == item.msgId && it.error == null },
+                            onOpen = { selected = item },
+                        )
+                    }
+                    days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
+                }
+                if (visible.isEmpty() && uploads.isEmpty()) {
+                    item {
+                        Text(
+                            "Aucun message avec ${header.name}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ot.colors.muted,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+
+            if (header.readOnly) {
+                Text(
+                    "Un service écrit sans lire les réponses.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ot.colors.muted,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Composer(
+                    hub,
+                    channel,
+                    attached = attached,
+                    onAttached = { attached = it },
+                    galleryOpen = galleryOpen,
+                    onClip = { if (galleryOpen) closeGallery() else openGallery() },
+                    focus = focus,
+                )
+                Spacer(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        val sheet = if (galleryOpen) minOf(heights.low, gallery.height) else reserved
+                        val h = (sheet - imeAbove()).roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, h))
+                        layout(placeable.width, h) { placeable.place(0, 0) }
+                    },
+                )
+            }
+        }
+        if (galleryOpen && !header.readOnly) {
+            GallerySheet(
+                state = gallery,
+                low = heights.low,
+                high = heights.high,
+                snapOpen = snapOpen,
+                imeAbove = imeAbove,
+                attached = attached,
+                onAttached = { attached = it },
+                onConfirm = {
+                    reserved = heights.low
+                    galleryOpen = false
+                    focus.requestFocus()
+                    keyboard?.show()
+                },
+                onClose = closeGallery,
             )
-        } else {
-            Composer(hub, channel, initialAttachments)
         }
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }) }

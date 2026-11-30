@@ -11,7 +11,10 @@ import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.oldtown.android.ui.AddDeviceScreen
+import dev.oldtown.android.files.LocalMediaLibrary
 import dev.oldtown.android.ui.ConversationScreen
+import dev.oldtown.android.ui.GalleryStop
+import dev.oldtown.android.ui.MediaAccess
 import dev.oldtown.android.ui.HomeScreen
 import dev.oldtown.android.ui.ItemSheet
 import dev.oldtown.android.ui.LocalPresence
@@ -82,6 +85,48 @@ class ScreensCaptureTest(private val theme: String) {
     fun conversationWithAttachments() = capture("conversation-pieces") {
         CompositionLocalProvider(LocalThumbnails provides FakeThumbnails) {
             ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {}, initialAttachments = Sample.attachments)
+        }
+    }
+
+    @Test
+    fun galleryAtKeyboardHeight() = capture("galerie") {
+        CompositionLocalProvider(LocalThumbnails provides FakeThumbnails, LocalMediaLibrary provides FakeMedia(MediaAccess.FULL)) {
+            ConversationScreen(
+                Sample.hub,
+                Sample.bobChannel,
+                onBack = {},
+                onOpened = {},
+                initialAttachments = listOf(FakeMedia.item(0), FakeMedia.item(1)),
+                initialGallery = GalleryStop.LOW,
+            )
+        }
+    }
+
+    @Test
+    fun galleryRaised() = capture("galerie-haute") {
+        CompositionLocalProvider(LocalThumbnails provides FakeThumbnails, LocalMediaLibrary provides FakeMedia(MediaAccess.FULL)) {
+            ConversationScreen(
+                Sample.hub,
+                Sample.bobChannel,
+                onBack = {},
+                onOpened = {},
+                initialAttachments = listOf(FakeMedia.item(0), FakeMedia.item(1), FakeMedia.item(2)),
+                initialGallery = GalleryStop.HIGH,
+            )
+        }
+    }
+
+    @Test
+    fun galleryWithSomePhotos() = capture("galerie-partielle") {
+        CompositionLocalProvider(LocalThumbnails provides FakeThumbnails, LocalMediaLibrary provides FakeMedia(MediaAccess.PARTIAL, count = 4)) {
+            ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {}, initialGallery = GalleryStop.LOW)
+        }
+    }
+
+    @Test
+    fun galleryWithoutAccess() = capture("galerie-refusee") {
+        CompositionLocalProvider(LocalMediaLibrary provides FakeMedia(MediaAccess.NONE)) {
+            ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {}, initialGallery = GalleryStop.LOW)
         }
     }
 
