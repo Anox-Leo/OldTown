@@ -49,7 +49,9 @@ import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.Divider
 import dev.oldtown.android.ui.DeviceKind
+import dev.oldtown.android.ui.channelPhoto
 import dev.oldtown.android.ui.initial
+import dev.oldtown.android.ui.mePerson
 import dev.oldtown.android.ui.shareTargets
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.OtCard
@@ -61,6 +63,7 @@ import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonItem
+import dev.oldtown.core.ProfilePhotos
 import dev.oldtown.core.Received
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -208,7 +211,7 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                             modifier = Modifier.fillMaxWidth().testTag("share-caption"),
                         )
                     }
-                    Recipients(hub.group, hub.history, hub.device?.deviceId, hub.people, onPick = ::send)
+                    Recipients(hub.group, hub.history, hub.device?.deviceId, hub.people, hub.photos, onPick = ::send)
                 }
             }
         }
@@ -282,6 +285,7 @@ private fun Recipients(
     history: List<Received>,
     me: String?,
     people: List<PersonItem>,
+    photos: ProfilePhotos,
     onPick: (String, String) -> Unit,
 ) {
     if (group == null) {
@@ -310,6 +314,7 @@ private fun Recipients(
                     t.color,
                     Modifier.testTag("recipient-person"),
                     initials = initial(t.name),
+                    photo = channelPhoto(photos, t.channel, mePerson(people, me)?.userId),
                 ) { onPick(t.channel, t.name) }
             }
         }
@@ -324,13 +329,14 @@ private fun RecipientRow(
     color: Long,
     modifier: Modifier = Modifier,
     initials: String = "",
+    photo: ByteArray? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(kind, color, size = 36.dp, initials = initials)
+        Avatar(kind, color, size = 36.dp, initials = initials, photo = photo)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyMedium, color = Ot.colors.foreground)

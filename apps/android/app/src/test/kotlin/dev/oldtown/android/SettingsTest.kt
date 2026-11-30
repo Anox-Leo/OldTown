@@ -6,6 +6,7 @@ import dev.oldtown.android.ui.SettingsSection.CONNECTION
 import dev.oldtown.android.ui.SettingsSection.DIRECTORY
 import dev.oldtown.android.ui.SettingsSection.HISTORY
 import dev.oldtown.android.ui.SettingsSection.PHONE
+import dev.oldtown.android.ui.SettingsSection.PHOTO
 import dev.oldtown.android.ui.SettingsSection.SERVICES
 import dev.oldtown.android.ui.SettingsSection.THIS_DEVICE
 import dev.oldtown.android.ui.SettingsSection.VERSION
@@ -22,14 +23,14 @@ import org.junit.Test
 class SettingsTest {
     @Test
     fun aNonAdminHasNoRelayNorThisDeviceNorVersion() {
-        assertEquals(listOf(PHONE, SERVICES, APPEARANCE, HISTORY), settingsSections(admin = false, services = true))
-        assertEquals(listOf(PHONE, APPEARANCE, HISTORY), settingsSections(admin = false, services = false))
+        assertEquals(listOf(PHOTO, PHONE, SERVICES, APPEARANCE, HISTORY), settingsSections(admin = false, services = true))
+        assertEquals(listOf(PHOTO, PHONE, APPEARANCE, HISTORY), settingsSections(admin = false, services = false))
     }
 
     @Test
     fun theAdminKeepsEverythingPlusDirectoryAndAdministration() {
         assertEquals(
-            listOf(CONNECTION, THIS_DEVICE, DIRECTORY, PHONE, SERVICES, APPEARANCE, HISTORY, ADMINISTRATION, VERSION),
+            listOf(PHOTO, CONNECTION, THIS_DEVICE, DIRECTORY, PHONE, SERVICES, APPEARANCE, HISTORY, ADMINISTRATION, VERSION),
             settingsSections(admin = true, services = true),
         )
     }

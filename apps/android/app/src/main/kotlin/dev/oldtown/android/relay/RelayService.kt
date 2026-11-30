@@ -222,7 +222,7 @@ class RelayService : LifecycleService() {
                     RelayHub.applyRead(event.userId, event.untilMs)
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
                 }
-                is Event.Profile -> Unit
+                is Event.Profile -> RelayHub.applyProfile(event.userId, event.photo)
             }
             render()
         }
@@ -232,6 +232,7 @@ class RelayService : LifecycleService() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 RelayHub.setPeople(client.people())
+                RelayHub.reloadPhotos(this@RelayService)
             } catch (e: OtException) {
                 Log.w(TAG, "annuaire illisible : ${e.message}")
             }
@@ -296,7 +297,7 @@ class RelayService : LifecycleService() {
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"
-        private val FEATURES = listOf("read-v1", "post-v1")
+        private val FEATURES = listOf("read-v1", "post-v1", "profile-v1")
         private const val SHUTDOWN_TIMEOUT_MS = 3_000L
     }
 }

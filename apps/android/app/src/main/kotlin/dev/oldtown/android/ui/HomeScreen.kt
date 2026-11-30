@@ -131,7 +131,9 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             items(rows, key = { "p:" + it.channel }) { row ->
-                PersonRowItem(row) { open(Screen.Conversation(row.channel)) }
+                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId)) {
+                    open(Screen.Conversation(row.channel))
+                }
             }
         }
     }
@@ -224,14 +226,14 @@ private fun Attachment.icon(): ImageVector? = when (this) {
 }
 
 @Composable
-private fun PersonRowItem(row: PersonRow, onClick: () -> Unit) {
+private fun PersonRowItem(row: PersonRow, photo: ByteArray?, onClick: () -> Unit) {
     val c = Ot.colors
     val unread = row.unread > 0
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).testTag("person-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(DeviceKind.PERSON, row.color, initials = initial(row.name))
+        Avatar(DeviceKind.PERSON, row.color, initials = initial(row.name), photo = photo)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

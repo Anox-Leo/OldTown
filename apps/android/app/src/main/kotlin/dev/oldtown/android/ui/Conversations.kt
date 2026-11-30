@@ -4,6 +4,7 @@ import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.FileItem
 import dev.oldtown.core.Member
 import dev.oldtown.core.PersonItem
+import dev.oldtown.core.ProfilePhotos
 import dev.oldtown.core.Received
 import java.text.Collator
 import java.text.Normalizer
@@ -122,6 +123,15 @@ private fun latest(items: Iterable<Received>): Received? = items.maxByOrNull { i
 
 fun mePerson(people: List<PersonItem>, myDevice: String?): PersonItem? =
     people.firstOrNull { p -> p.devices.any { it.deviceId == myDevice } }
+
+fun photoOf(photos: ProfilePhotos, user: String?, me: String?): ByteArray? = when (user) {
+    null -> null
+    me -> photos.mine
+    else -> photos.people[user]
+}
+
+fun channelPhoto(photos: ProfilePhotos, channel: String, me: String?): ByteArray? =
+    photoOf(photos, (parseChannel(channel) as? ChannelTarget.Person)?.user, me)
 
 data class ShareTarget(
     val channel: String,
