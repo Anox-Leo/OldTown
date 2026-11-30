@@ -21,7 +21,7 @@ import {
   band,
   countLabel,
   deviceKind,
-  initials,
+  initial,
   lastLine,
   listDate,
   myDevices,
@@ -379,11 +379,16 @@ describe('accueil (E1, mêmes cas qu’Android)', () => {
     expect(deviceKind()).toBe('unknown');
   });
 
-  it('initiales', () => {
-    expect(initials('Alice')).toBe('AL');
-    expect(initials('Jean-Paul')).toBe('JP');
-    expect(initials('Marie Claire Dupont')).toBe('MC');
-    expect(initials('élise')).toBe('ÉL');
+  it('première lettre du prénom', () => {
+    expect(initial('Alice')).toBe('A');
+    expect(initial('Jean-Paul')).toBe('J');
+    expect(initial('Marie Claire Dupont')).toBe('M');
+    expect(initial('élise')).toBe('É');
+    expect(initial('E\u0301lise')).toBe('É');
+    expect(initial('  .bob')).toBe('B');
+    expect(initial('\u{1F642} Zoé')).toBe('\u{1F642}');
+    expect(initial('')).toBe('');
+    expect(initial('  - ')).toBe('');
   });
 });
 

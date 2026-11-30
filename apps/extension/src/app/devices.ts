@@ -30,15 +30,12 @@ export function avatarColor(id: string): string {
   return AVATAR_COLORS[(h >>> 0) % AVATAR_COLORS.length] ?? AVATAR_COLORS[0];
 }
 
-export function initials(name: string): string {
-  const words = name
-    .trim()
+export function initial(name: string): string {
+  const first = name
+    .normalize('NFC')
     .split(/[\s\-_.]+/u)
-    .filter(Boolean);
-  const letters = (words.length > 1 ? [words[0], words[1]] : [name.trim()]).map((w) =>
-    [...(w ?? '')].slice(0, words.length > 1 ? 1 : 2).join(''),
-  );
-  return letters.join('').toLocaleUpperCase('fr');
+    .find(Boolean);
+  return ([...(first ?? '')][0] ?? '').toLocaleUpperCase('fr');
 }
 
 function latest(items: Iterable<Item>): Item | undefined {

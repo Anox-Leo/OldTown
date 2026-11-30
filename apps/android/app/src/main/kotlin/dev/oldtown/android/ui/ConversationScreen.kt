@@ -107,7 +107,7 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
         if (person?.isService == true) {
             Header(name, DeviceKind.SERVICE, avatarColor(t.user), readOnly = true)
         } else {
-            Header(name, DeviceKind.PERSON, avatarColor(t.user), initials = initials(name))
+            Header(name, DeviceKind.PERSON, avatarColor(t.user), initials = initial(name))
         }
     }
 }

@@ -37,7 +37,7 @@ import {
 } from '../shared/post';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
-import { avatarColor, deviceKind, initials } from './devices';
+import { avatarColor, deviceKind, initial } from './devices';
 import { IconComponent } from './icon';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
@@ -715,7 +715,7 @@ export class ChatComponent {
     const t = this.target();
     return avatarColor(t.user ? (t.device ?? t.user) : this.channel());
   });
-  protected readonly avatarInitials = computed(() => initials(this.person()?.name ?? ''));
+  protected readonly avatarInitials = computed(() => initial(this.person()?.name ?? ''));
   protected readonly subtitle = computed(() => {
     const p = this.person();
     if (p) {
