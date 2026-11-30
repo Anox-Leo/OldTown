@@ -134,6 +134,18 @@ fun ConversationScreen(
     }
     val uploads = hub.transfers.filter { it.upload && conversationOf(it.channel) == conversationOf(channel) }
     var selected by remember { mutableStateOf<Received?>(null) }
+    var viewer by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val download: (Received, List<FileView>) -> Unit = { item, views ->
+        RelayHub.download(context, item.msgId, if (item.files.isEmpty()) emptyList() else views.map { it.file.blobId })
+    }
+    val openView: (Received, FileView) -> Unit = { item, view ->
+        val saved = view.file.savedUri
+        when {
+            view.file.isPhoto() -> viewer = item.msgId to viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId }
+            saved != null -> openFile(context, saved, view.file.mime)
+            view.state == FileState.AVAILABLE -> download(item, listOf(view))
+        }
+    }
     val list = rememberLazyListState()
     LaunchedEffect(visible.firstOrNull()?.msgId, uploads.size) { list.scrollToItem(0) }
     LaunchedEffect(channel, visible.firstOrNull()?.msgId) {
@@ -229,8 +241,10 @@ fun ConversationScreen(
                     item(key = item.msgId) {
                         MessageBubble(
                             item,
-                            progress = hub.transfers.firstOrNull { !it.upload && it.id == item.msgId && it.error == null },
+                            transfers = hub.transfers,
                             onOpen = { selected = item },
+                            onFile = { view -> openView(item, view) },
+                            onDownload = { views -> download(item, views) },
                         )
                     }
                     days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
@@ -296,6 +310,15 @@ fun ConversationScreen(
         }
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }) }
+    viewer?.let { (msgId, index) ->
+        val item = visible.firstOrNull { it.msgId == msgId }
+        if (item == null) {
+            viewer = null
+        } else {
+            val photos = viewsOf(item, hub.transfers, System.currentTimeMillis()).filter { it.file.isPhoto() }
+            PhotoViewer(photos, index, onDownload = { download(item, listOf(it)) }, onDismiss = { viewer = null })
+        }
+    }
 }
 
 @Composable
@@ -335,72 +358,80 @@ private fun BubbleTime(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MessageBubble(item: Received, progress: Transfer?, onOpen: () -> Unit) {
+private fun TimeOver(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = Ot.colors.onAvatar,
+        modifier = Modifier
+            .clip(RoundedCornerShape(OtTokens.Radius.pill))
+            .background(Ot.colors.backdrop)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
+private fun MessageBubble(
+    item: Received,
+    transfers: List<Transfer>,
+    onOpen: () -> Unit,
+    onFile: (FileView) -> Unit,
+    onDownload: (List<FileView>) -> Unit,
+) {
     val out = item.outgoing
     val c = Ot.colors
     val shape = bubbleShape(out)
-    val clickable = !(out && (item.file != null || item.files.isNotEmpty()))
+    val now = System.currentTimeMillis()
+    val views = viewsOf(item, transfers, now)
+    val text = if (item.file != null) "" else item.body
+    val time = shortTime(item.createdAtMs) + if (item.pending) " · envoi…" else ""
+    val link = item.kind == ContentKind.LINK
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(textDecoration = if (link) TextDecoration.Underline else null)
     BubbleRow(out) {
+        if (views.isEmpty()) {
+            Column(
+                Modifier
+                    .clip(shape)
+                    .background(if (out) c.bubbleOut else c.groupedCard)
+                    .clickable(onClick = onOpen)
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                    .testTag("bubble"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(text, style = textStyle, color = if (link) c.primaryText else c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
+                BubbleTime(time, Modifier.align(Alignment.End))
+            }
+            return@BubbleRow
+        }
+        val layout = postLayout(views.map { it.file })
+        val over = text.isEmpty() && layout.documents.isEmpty()
         Column(
             Modifier
                 .clip(shape)
                 .background(if (out) c.bubbleOut else c.groupedCard)
-                .then(if (clickable) Modifier.clickable(onClick = onOpen) else Modifier)
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                .padding(OtTokens.Space.xs)
+                .width(POST_WIDTH)
                 .testTag("bubble"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val fg = c.foreground
-            val files = item.files.ifEmpty { listOfNotNull(item.file) }
-            for (file in files) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(OtIcons.Paperclip, null, tint = fg, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        file.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val state = when {
-                    out -> ""
-                    file.savedUri != null -> " · enregistré"
-                    isExpired(item.createdAtMs, System.currentTimeMillis()) -> " · expiré"
-                    else -> ""
-                }
-                Text(
-                    humanSize(file.size.toLong()) + state,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = fg.copy(alpha = 0.75f),
-                )
+            PostContent(views, onFile, onDownload = { onDownload(listOf(it)) }, timeOver = if (over) ({ TimeOver(time) }) else null)
+            if (!out && offersDownloadAll(item, now)) {
+                DownloadAll { onDownload(views.filter { it.state == FileState.AVAILABLE }) }
             }
-            if (progress != null) {
-                LinearProgressIndicator(
-                    progress = { if (progress.total > 0) progress.done.toFloat() / progress.total else 0f },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    color = c.primary,
-                    trackColor = c.border,
-                )
-            }
-            val text = if (item.file != null) "" else item.body
             if (text.isNotEmpty()) {
-                val link = item.kind == ContentKind.LINK
                 Text(
                     text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        textDecoration = if (link) TextDecoration.Underline else null,
-                    ),
-                    color = if (link) c.primaryText else fg,
+                    style = textStyle,
+                    color = if (link) c.primaryText else c.foreground,
                     maxLines = 12,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(OtTokens.Radius.control))
+                        .clickable(onClick = onOpen)
+                        .padding(start = OtTokens.Space.sm, end = OtTokens.Space.sm, top = 4.dp),
                 )
             }
-            BubbleTime(
-                shortTime(item.createdAtMs) + if (item.pending) " · envoi…" else "",
-                Modifier.align(Alignment.End),
-            )
+            if (!over) BubbleTime(time, Modifier.align(Alignment.End).padding(end = OtTokens.Space.sm, bottom = 2.dp))
         }
     }
 }

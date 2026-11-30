@@ -13,6 +13,9 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.oldtown.android.ui.AddDeviceScreen
 import dev.oldtown.android.files.LocalMediaLibrary
 import dev.oldtown.android.ui.ConversationScreen
+import dev.oldtown.android.ui.LocalPostThumbs
+import dev.oldtown.android.ui.PhotoViewer
+import dev.oldtown.android.ui.viewsOf
 import dev.oldtown.android.ui.GalleryStop
 import dev.oldtown.android.ui.MediaAccess
 import dev.oldtown.android.ui.HomeScreen
@@ -127,6 +130,28 @@ class ScreensCaptureTest(private val theme: String) {
     fun galleryWithoutAccess() = capture("galerie-refusee") {
         CompositionLocalProvider(LocalMediaLibrary provides FakeMedia(MediaAccess.NONE)) {
             ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {}, initialGallery = GalleryStop.LOW)
+        }
+    }
+
+    @Test
+    fun postMosaics() = capture("envois-mosaiques") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.mosaics, Sample.davidChannel, onBack = {}, onOpened = {})
+        }
+    }
+
+    @Test
+    fun postDocuments() = capture("envois-fichiers") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.documents, Sample.davidChannel, onBack = {}, onOpened = {})
+        }
+    }
+
+    @Test
+    fun photoViewer() = captureScreen("visionneuse") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            val item = Sample.mosaics.history.first { it.msgId == "dm2" }
+            PhotoViewer(viewsOf(item, emptyList(), System.currentTimeMillis()), start = 1, onDownload = {}, onDismiss = {})
         }
     }
 

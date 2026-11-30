@@ -196,6 +196,48 @@ object Sample {
         opened = mapOf(BOB to ago(10), CAROLE to ago(400), EMMA to ago(0), LAPTOP to ago(0), BILAN to ago(0)),
     )
 
+    private val thumb = ByteArray(1)
+
+    private fun shot(n: Int, saved: Boolean, withThumb: Boolean = true) = FileItem(
+        blobId = "blob-s$n",
+        name = "IMG_30$n.jpg",
+        mime = "image/jpeg",
+        size = 2_100_000u,
+        savedUri = if (saved) "content://media/external/images/media/$n" else null,
+        thumb = if (withThumb) thumb else null,
+    )
+
+    private fun david(id: String, minutesAgo: Long, body: String, files: List<FileItem>, outgoing: Boolean = false) =
+        if (outgoing) {
+            text(id, minutesAgo, body, PHONE, "Téléphone", outgoing = true, toUser = DAVID, to = listOf("d-$DAVID"), files = files)
+        } else {
+            text(id, minutesAgo, body, "d-$DAVID", "Téléphone", fromUser = DAVID, to = listOf(PHONE), files = files)
+        }
+
+    val davidChannel = userChannel(DAVID)
+
+    val mosaics = hub.copy(
+        history = listOf(
+            david("dm3", 5, "", listOf(shot(1, true), FileItem("blob-v1", "VID_301.mp4", "video/mp4", 9_000_000u, null, thumb, 75_000u)), outgoing = true),
+            david("dm2", 40, "Les photos du chantier", (1..7).map { shot(10 + it, saved = false, withThumb = it <= 4) }),
+            david("dm1", 90, "Les voilà !", (4..6).map { shot(it, saved = true) }),
+        ),
+    )
+
+    val documents = hub.copy(
+        history = listOf(
+            david("df4", 3_100, "", listOf(FileItem("blob-x", "Notice du four.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 1_200_000u, null))),
+            david("df3", 30, "", listOf(FileItem("blob-z", "Factures-2026.zip", "application/zip", 13_000_000u, null))),
+            david(
+                "df2",
+                60,
+                "Voilà le devis, dis-moi ce que tu en penses.",
+                listOf(FileItem("blob-pdf", "Devis cuisine.pdf", "application/pdf", 188_000u, null, thumb)),
+            ),
+            david("df1", 120, "", listOf(FileItem("blob-v2", "VID_302.mp4", "video/mp4", 18_000_000u, "content://media/external/video/media/2", thumb, 42_000u))),
+        ),
+    )
+
     val admin = hub.copy(people = people.map { if (it.userId == ALICE) it.copy(isAdmin = true) else it })
 
     val allRead = hub.copy(opened = (listOf(BOB, CAROLE, CODES, DAVID, EMMA, BILAN, LAPTOP, DESKTOP)).associateWith { now })

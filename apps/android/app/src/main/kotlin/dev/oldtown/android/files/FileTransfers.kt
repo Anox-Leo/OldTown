@@ -12,6 +12,7 @@ import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.ui.ChannelTarget
+import dev.oldtown.android.ui.blobTransferId
 import dev.oldtown.android.ui.PendingFile
 import dev.oldtown.android.ui.PostProgress
 import dev.oldtown.android.ui.postLabel
@@ -140,6 +141,33 @@ object FileTransfers {
             failed(context, start, e.message)
             null
         }
+    }
+
+    suspend fun downloadBlobs(context: Context, client: OtClient, msgId: String, blobIds: List<String>): Received? {
+        var last: Received? = null
+        for (blobId in blobIds) {
+            val item = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: return last
+            val file = item.files.firstOrNull { it.blobId == blobId } ?: continue
+            if (file.savedUri != null) continue
+            val id = blobTransferId(msgId, blobId)
+            val start = Transfer(id, file.name, upload = false, done = 0, total = file.size.toLong())
+            RelayHub.setTransfer(start)
+            try {
+                val sink = DownloadSink.create(context, file.name, file.mime)
+                val saved = client.downloadBlob(msgId, blobId, sink, Progress(context, start))
+                RelayHub.removeTransfer(id)
+                Notifications.transferEnd(context, id)
+                val current = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: item
+                val updated = current.copy(files = current.files.map { if (it.blobId == blobId) saved else it })
+                RelayHub.replace(updated)
+                last = updated
+            } catch (e: OtException) {
+                failed(context, start, e.message)
+            } catch (e: IOException) {
+                failed(context, start, e.message)
+            }
+        }
+        return last
     }
 
     private fun failed(context: Context, transfer: Transfer, message: String?) {
