@@ -34,7 +34,9 @@ val rustAbis: List<String> = (localProps.getProperty("oldtown.abis") ?: "arm64-v
 
 android {
     namespace = "dev.oldtown.android"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
