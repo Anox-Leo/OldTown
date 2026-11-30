@@ -35,17 +35,18 @@ import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
-import dev.oldtown.android.ui.components.Banner
+import dev.oldtown.android.ui.components.BriefHost
+import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.admin.AddServiceScreen
 import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
-import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+
+private const val PERSON_JOINED_MS = 12_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,14 +105,27 @@ private fun App() {
     val context = LocalContext.current
     val hub by RelayHub.state.collectAsStateWithLifecycle()
     val stack = remember { mutableStateListOf<Screen>() }
-    var notice by remember { mutableStateOf<Notice?>(null) }
+    val briefs = rememberBriefState()
     val invite by MainActivity.openInvite.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         RelayHub.reload(context)
         RelayHub.ensureStarted(context)
     }
-    LaunchedEffect(Unit) { RelayHub.notices.collect { notice = it } }
+    LaunchedEffect(Unit) {
+        RelayHub.notices.collect { n ->
+            val admin = RelayHub.state.value.isAdmin
+            when (n) {
+                is Notice.PairingCompleted -> briefs.say("${n.name} fait partie de vos appareils.")
+                is Notice.PersonJoined -> if (admin) {
+                    briefs.say("${n.name} a rejoint OldTown. Empreinte à comparer de vive voix : ${n.fingerprint}", PERSON_JOINED_MS)
+                } else {
+                    briefs.say("${n.name} a rejoint OldTown.")
+                }
+                Notice.Joined -> briefs.say("Vous avez rejoint OldTown.")
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         MainActivity.openChannel.collect { channel ->
             if (channel == null) return@collect
@@ -120,15 +134,9 @@ private fun App() {
             MainActivity.openChannel.value = null
         }
     }
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(if (notice is Notice.PersonJoined) 12_000 else 4_000)
-            notice = null
-        }
-    }
     LaunchedEffect(invite, hub.loaded, hub.device) {
         if (invite != null && hub.loaded && hub.device != null) {
-            notice = Notice.Problem("Ce téléphone est déjà dans OldTown : l'invitation se scanne sur un nouvel appareil.")
+            briefs.show(userError(ErrorKind.ALREADY_USING, ErrorContext(ErrorPlace.INVITE, admin = hub.isAdmin)))
             MainActivity.openInvite.value = null
         }
     }
@@ -176,20 +184,6 @@ private fun App() {
                 Screen.AddService -> AddServiceScreen(hub, onBack = pop)
             }
         }
-        notice?.let { n ->
-            Box(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-            ) {
-                when (n) {
-                    is Notice.PairingCompleted -> Banner("« ${n.name} » a rejoint le groupe.")
-                    is Notice.JoinFailed -> Banner("Appairage : ${n.message}", BannerKind.Danger)
-                    is Notice.Problem -> Banner(n.message, BannerKind.Warning)
-                    is Notice.PersonJoined -> Banner(
-                        "${n.name} a rejoint OldTown depuis « ${n.deviceName} ». Empreinte à comparer de vive voix : ${n.fingerprint}",
-                    )
-                    Notice.Joined -> Banner("Vous avez rejoint OldTown.")
-                }
-            }
-        }
+        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }

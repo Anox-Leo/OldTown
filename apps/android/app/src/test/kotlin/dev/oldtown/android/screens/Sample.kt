@@ -1,8 +1,12 @@
 package dev.oldtown.android.screens
 
 import dev.oldtown.android.relay.Connection
+import dev.oldtown.android.relay.DirectoryAlert
+import dev.oldtown.android.relay.Failure
 import dev.oldtown.android.relay.HubState
+import dev.oldtown.android.relay.PairingFailure
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.PendingFile
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.ContentKind
@@ -256,4 +260,70 @@ object Sample {
         PendingFile("content://media/external/video/3", "VID_2043.mp4", "video/mp4", 18_000_000, durationMs = 42_000),
         PendingFile("content://documents/4", "Devis cuisine.pdf", "application/pdf", 184_000),
     )
+
+    val outage = allRead.copy(
+        connection = Connection.Reconnecting("connexion à wss://relais.example:8443 : délai dépassé", 9),
+        offlineSince = ago(3),
+    )
+
+    val shortOutage = outage.copy(offlineSince = now - 20_000)
+
+    val outageAdmin = outage.copy(people = admin.people)
+
+    val revoked = allRead.copy(connection = Connection.AuthFailed(ErrorKind.DEVICE_REVOKED, "appareil inconnu ou révoqué"))
+
+    val userRevoked = allRead.copy(connection = Connection.AuthFailed(ErrorKind.USER_REVOKED, "personne révoquée"))
+
+    val lost = allRead.copy(lostItems = 2)
+
+    val adminTrouble = admin.copy(
+        lostItems = 1,
+        storageError = "historique est corrompu : fin de fichier inattendue",
+        alerts = listOf(DirectoryAlert.Rejected(CAROLE, "certificat refusé : signature invalide"), DirectoryAlert.KeysChanged(BOB)),
+    )
+
+    val pairingFailed = hub.copy(
+        group = null,
+        pairingFailure = PairingFailure.Join(Failure(ErrorKind.PAIRING_FAILED, "roster refusé : époque inconnue")),
+    )
+
+    val fileErrors = documents.copy(
+        history = listOf(david("dp1", 1, "Je te réponds dès que la connexion revient.", emptyList(), outgoing = true).copy(pending = true)) +
+            documents.history,
+        transfers = listOf(
+            Transfer(
+                "post:1",
+                "3 photos",
+                upload = true,
+                done = 400,
+                total = 1_000,
+                error = Failure(ErrorKind.INTERRUPTED, "transfert : relais injoignable : connexion refusée"),
+                channel = davidChannel,
+                text = "Les photos de samedi",
+            ),
+            Transfer("post:2", "IMG_2050.jpg", upload = true, done = 0, total = 1_000, error = Failure(ErrorKind.OFFLINE), channel = davidChannel),
+            Transfer(
+                "df3/blob-z",
+                "Factures-2026.zip",
+                upload = false,
+                done = 0,
+                total = 13_000_000,
+                error = Failure(ErrorKind.FILE_CORRUPT, "transfert : morceau 3 altéré"),
+                msgId = "df3",
+                blobIds = listOf("blob-z"),
+            ),
+            Transfer(
+                "df2/blob-pdf",
+                "Devis cuisine.pdf",
+                upload = false,
+                done = 0,
+                total = 188_000,
+                error = Failure(ErrorKind.FILE_EXPIRED, "fichier expiré : il n'est plus sur le relais"),
+                msgId = "df2",
+                blobIds = listOf("blob-pdf"),
+            ),
+        ),
+    )
+
+    val fileErrorsAdmin = fileErrors.copy(people = admin.people)
 }

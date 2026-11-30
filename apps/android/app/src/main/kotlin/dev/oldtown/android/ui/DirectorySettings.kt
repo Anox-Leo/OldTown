@@ -19,6 +19,8 @@ import dev.oldtown.android.relay.DirectoryAlert
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.ButtonKind
+import dev.oldtown.android.ui.components.ErrorDetails
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.OtButton
 import dev.oldtown.android.ui.components.SectionLabel
 import dev.oldtown.android.ui.theme.Mono
@@ -27,13 +29,13 @@ import dev.oldtown.core.OtException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
-suspend fun attempt(block: suspend () -> Unit): String? = try {
+suspend fun attempt(context: ErrorContext, block: suspend () -> Unit): UserError? = try {
     block()
     null
 } catch (e: OtException) {
-    e.message ?: "échec"
-} catch (_: TimeoutCancellationException) {
-    "le service ne répond pas"
+    userError(e, context)
+} catch (e: TimeoutCancellationException) {
+    userError(ErrorKind.UNAVAILABLE, context, e.message)
 }
 
 fun nameOf(hub: HubState, user: String): String = hub.people.firstOrNull { it.userId == user }?.name ?: user
@@ -43,7 +45,15 @@ fun DirectorySettings(hub: HubState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
+    val publish: () -> Unit = {
+        busy = true
+        error = null
+        scope.launch {
+            error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { RelayHub.publishDirectory(context) }
+            busy = false
+        }
+    }
 
     SectionLabel("Annuaire")
     SettingsCard(padding = true) {
@@ -65,14 +75,7 @@ fun DirectorySettings(hub: HubState) {
                 Spacer(Modifier.height(12.dp))
                 OtButton(
                     "Publier l'annuaire",
-                    {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            error = attempt { RelayHub.publishDirectory(context) }
-                            busy = false
-                        }
-                    },
+                    publish,
                     Modifier.fillMaxWidth().testTag("publish-directory"),
                     loading = busy,
                 )
@@ -85,7 +88,7 @@ fun DirectorySettings(hub: HubState) {
                             DirectoryAlert.Fork ->
                                 "Le relais publie pour vous un autre groupe que le vôtre : n'ajoutez ni ne retirez " +
                                     "d'appareil avant d'avoir vérifié."
-                            is DirectoryAlert.Rejected -> "Objet refusé pour ${nameOf(hub, a.userId)} : ${a.reason}."
+                            is DirectoryAlert.Rejected -> "Objet refusé pour ${nameOf(hub, a.userId)}."
                             is DirectoryAlert.KeysChanged ->
                                 "Les clés de ${nameOf(hub, a.userId)} ont changé (nouvel appareil après une réinvitation ?) : " +
                                     "à vérifier de vive voix."
@@ -94,6 +97,7 @@ fun DirectorySettings(hub: HubState) {
                         color = Ot.colors.dangerForeground,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (a is DirectoryAlert.Rejected) ErrorDetails(a.reason)
                     Spacer(Modifier.height(8.dp))
                 }
                 OtButton("Effacer les alertes", { RelayHub.dismissAlerts() }, kind = ButtonKind.Secondary)
@@ -101,7 +105,7 @@ fun DirectorySettings(hub: HubState) {
         }
         error?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
+            ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) publish() })
         }
     }
 }

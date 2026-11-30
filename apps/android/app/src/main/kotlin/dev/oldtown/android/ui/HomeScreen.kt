@@ -54,9 +54,11 @@ import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
-import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.notify.isPrimary
+import dev.oldtown.android.relay.PairingFailure
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.Banner
+import dev.oldtown.android.ui.components.ErrorBanner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.Logo
@@ -81,6 +83,7 @@ fun connectionLabel(hub: HubState): Pair<String, Color> {
             if (conn.failures >= Notifications.UNREACHABLE_AFTER) "Injoignable" to c.dangerForeground
             else "Reconnexion…" to c.warningForeground
         is Connection.AuthFailed -> "Refusé" to c.dangerForeground
+        is Connection.StartFailed -> "Arrêté" to c.dangerForeground
         Connection.Connecting -> "Connexion…" to c.muted
         Connection.Stopped -> "Arrêté" to c.muted
     }
@@ -111,11 +114,23 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             Logo(26.dp)
             Spacer(Modifier.weight(1f))
             GhostIcon(OtIcons.Devices, "Mes appareils", { open(Screen.MyDevices) })
-            GhostIcon(OtIcons.Settings, "Réglages", { open(Screen.Settings) })
+            Box {
+                GhostIcon(OtIcons.Settings, "Réglages", { open(Screen.Settings) })
+                if (settingsDot(hub)) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-8).dp, y = 8.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Ot.colors.primary)
+                            .testTag("settings-dot"),
+                    )
+                }
+            }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Alerts(hub, notifications, battery)
-            if (hub.transfers.isNotEmpty()) Transfers(hub.transfers)
         }
         if (entries.isNotEmpty()) {
             Band(entries, presence) { open(Screen.Conversation(it)) }
@@ -312,85 +327,48 @@ private suspend fun loadPresence(context: Context): Map<String, Boolean>? = try 
     null
 }
 
+fun settingsDot(hub: HubState): Boolean =
+    hub.isAdmin && (hub.alerts.isNotEmpty() || hub.lostItems > 0 || hub.storageError != null)
+
 @Composable
 private fun Alerts(hub: HubState, notifications: Boolean, battery: Boolean) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val primary = isPrimary(hub.me, hub.device?.deviceId) || SystemState.askedThisRun
+    val here = ErrorContext(ErrorPlace.CONNECTION, admin = hub.isAdmin, primary = primary)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val conn = hub.connection
-        if (hub.group == null && hub.invitePending) {
-            Banner(
-                "Invitation envoyée : l'appareil de l'admin qui vous a invité doit être en ligne pour vous accueillir.",
-                BannerKind.Warning,
-            )
-        } else if (hub.group == null) {
-            Banner(
-                "Appairage en cours : le parrain doit être en ligne pour envoyer le groupe à ce téléphone.",
-                BannerKind.Warning,
-            )
+        if (hub.group == null) {
+            val failure = hub.pairingFailure
+            if (failure != null) {
+                val place = if (failure is PairingFailure.Invite) ErrorPlace.INVITE else ErrorPlace.JOIN
+                ErrorBanner(
+                    userError(failure.failure.kind, here.copy(place = place), failure.failure.detail),
+                    onAction = { if (it == ErrorAction.RESTART) scope.launch { RelayHub.forget(context) } },
+                    modifier = Modifier.testTag("pairing-failed"),
+                )
+            } else if (hub.invitePending) {
+                Banner("Presque prêt : la personne qui vous a invité doit ouvrir OldTown pour vous accueillir.")
+            } else {
+                Banner("Presque prêt : ouvrez OldTown sur votre autre appareil.")
+            }
         }
-        if (hub.alerts.isNotEmpty()) {
-            val n = hub.alerts.size
-            Banner(
-                "Annuaire : $n alerte" + (if (n > 1) "s" else "") + ", voir les réglages.",
-                BannerKind.Danger,
-            )
-        }
-        if (conn is Connection.AuthFailed) {
-            Banner("Le relais refuse ce téléphone (révoqué ?) : ${conn.message}", BannerKind.Danger)
-        }
-        if (conn is Connection.Reconnecting && conn.failures >= Notifications.UNREACHABLE_AFTER) {
-            Banner(
-                "Relais injoignable. Tailscale est-il connecté sur ce téléphone ?",
-                BannerKind.Danger,
-                "Réessayer",
-            ) { RelayHub.restart(context) }
+        ConnectionBanner(hub)
+        if (hub.lostItems > 0) {
+            val lost = userError(ErrorKind.LOST_ITEMS, here.copy(count = hub.lostItems))
+            if (lost.display == ErrorDisplay.BANNER) {
+                ErrorBanner(lost, onAction = { RelayHub.dismissLost(context) }, modifier = Modifier.testTag("lost-items"))
+            }
         }
         if (!notifications) {
-            Banner("Notifications désactivées : rien ne s'affichera à la réception.", BannerKind.Warning, "Activer") {
-                SystemState.openNotificationSettings(context)
-            }
+            val off = userError(ErrorKind.NOTIFICATIONS_OFF, here)
+            if (off.text != null) ErrorBanner(off, onAction = { SystemState.openNotificationSettings(context) })
         }
         if (!battery) {
-            Banner("Optimisation de batterie active : les messages peuvent attendre le réveil.", BannerKind.Info, "Corriger") {
-                SystemState.requestBatteryExemption(context)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Transfers(transfers: List<Transfer>) {
-    Column(
-        Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (t in transfers) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    (if (t.upload) "↑ " else "↓ ") + t.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ot.colors.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    if (t.total > 0) "${t.done * 100 / t.total} %" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Ot.colors.muted,
-                )
-            }
-            if (t.error != null) {
-                Text(t.error, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
-            } else {
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { if (t.total > 0) t.done.toFloat() / t.total else 0f },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(OtShapes.pill),
-                    color = Ot.colors.primary,
-                    trackColor = Ot.colors.screen,
-                    drawStopIndicator = {},
-                    gapSize = 0.dp,
-                )
+            val restricted = userError(ErrorKind.BATTERY_RESTRICTED, here)
+            if (restricted.text != null) {
+                Banner(restricted.text, BannerKind.Info, ErrorAction.BATTERY_SETTINGS.label) {
+                    SystemState.requestBatteryExemption(context)
+                }
             }
         }
     }

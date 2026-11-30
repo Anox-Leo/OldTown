@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.oldtown.android.OldTownApp
+import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.secrets.KeystoreSecretStore
 import dev.oldtown.android.ui.ChannelTarget
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.kind
 import dev.oldtown.android.ui.mePerson
 import dev.oldtown.android.ui.parseChannel
 import dev.oldtown.android.ui.recipientsOf
@@ -18,6 +22,7 @@ import dev.oldtown.core.PersonItem
 import dev.oldtown.core.ProfilePhotos
 import dev.oldtown.core.Received
 import dev.oldtown.core.deviceState
+import dev.oldtown.core.forgetDevice
 import dev.oldtown.core.groupSnapshot
 import dev.oldtown.core.history
 import dev.oldtown.core.profilePhotos
@@ -31,23 +36,34 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+data class Failure(val kind: ErrorKind, val detail: String? = null)
+
+fun OtException.failure(): Failure = Failure(kind, message)
 
 sealed interface Connection {
     data object Stopped : Connection
     data object Connecting : Connection
     data class Connected(val pending: ULong) : Connection
     data class Reconnecting(val reason: String, val failures: Int) : Connection
-    data class AuthFailed(val message: String) : Connection
+    data class AuthFailed(val kind: ErrorKind, val message: String) : Connection
+    data class StartFailed(val failure: Failure) : Connection
 }
 
 sealed interface Notice {
     data class PairingCompleted(val name: String) : Notice
-    data class JoinFailed(val message: String) : Notice
-    data class Problem(val message: String) : Notice
     data class PersonJoined(val name: String, val deviceName: String, val fingerprint: String) : Notice
     data object Joined : Notice
+}
+
+sealed interface PairingFailure {
+    val failure: Failure
+
+    data class Join(override val failure: Failure) : PairingFailure
+    data class Invite(override val failure: Failure) : PairingFailure
 }
 
 sealed interface DirectoryAlert {
@@ -62,9 +78,14 @@ data class Transfer(
     val upload: Boolean,
     val done: Long,
     val total: Long,
-    val error: String? = null,
+    val error: Failure? = null,
     val channel: String = "",
     val text: String? = null,
+    val uris: List<String> = emptyList(),
+    val msgId: String = "",
+    val blobIds: List<String> = emptyList(),
+    val attempts: Int = 0,
+    val auto: Boolean = false,
 )
 
 data class HubState(
@@ -80,6 +101,10 @@ data class HubState(
     val alerts: List<DirectoryAlert> = emptyList(),
     val invitePending: Boolean = false,
     val photos: ProfilePhotos = NO_PHOTOS,
+    val offlineSince: Long? = null,
+    val pairingFailure: PairingFailure? = null,
+    val lostItems: Int = 0,
+    val storageError: String? = null,
 ) {
     val me: PersonItem? get() = mePerson(people, device?.deviceId)
 
@@ -107,9 +132,13 @@ object RelayHub {
         val openedAt = if (device != null) dev.oldtown.core.opened(store) else emptyMap()
         val pending = device != null && dev.oldtown.core.invitePending(store)
         val photos = if (device != null) profilePhotos(store) else NO_PHOTOS
+        val lost = LostItems.count(context)
         _state.update {
             val known = device != null
             it.copy(
+                lostItems = lost,
+                pairingFailure = if (known) it.pairingFailure else null,
+                storageError = if (known) it.storageError else null,
                 device = device,
                 group = group,
                 history = items,
@@ -213,8 +242,37 @@ object RelayHub {
         _state.update { it.copy(connection = Connection.Stopped) }
     }
 
-    internal fun setConnection(connection: Connection) =
-        _state.update { it.copy(connection = connection) }
+    internal fun setConnection(connection: Connection, now: Long = System.currentTimeMillis()) =
+        _state.update { it.copy(connection = connection, offlineSince = offlineSince(connection, it.offlineSince, now)) }
+
+    fun reconnect(context: Context) {
+        val c = _client.value
+        if (c == null) restart(context) else c.reconnectNow()
+    }
+
+    suspend fun forget(context: Context) {
+        stop(context)
+        withContext(Dispatchers.IO) { forgetDevice(store(context)) }
+        LostItems.clear(context)
+        _state.update { it.copy(lostItems = 0, pairingFailure = null, storageError = null, transfers = emptyList()) }
+        reload(context)
+    }
+
+    internal fun setPairingFailure(failure: PairingFailure?) = _state.update { it.copy(pairingFailure = failure) }
+
+    internal fun setStorageError(detail: String?) = _state.update { it.copy(storageError = detail) }
+
+    fun dismissStorageError() = setStorageError(null)
+
+    internal fun addLost(context: Context) {
+        val n = LostItems.add(context)
+        _state.update { it.copy(lostItems = n) }
+    }
+
+    fun dismissLost(context: Context) {
+        LostItems.clear(context)
+        _state.update { it.copy(lostItems = 0) }
+    }
 
     internal fun setGroup(group: Group?) = _state.update { it.copy(group = group) }
 
@@ -262,7 +320,7 @@ object RelayHub {
         s.copy(transfers = s.transfers.filterNot { it.id == id })
     }
 
-    fun sendPost(context: Context, text: String, uris: List<android.net.Uri>, channel: String) {
+    fun sendPost(context: Context, text: String, uris: List<android.net.Uri>, channel: String, id: String? = null) {
         if (uris.isEmpty()) return
         val clip = android.content.ClipData.newRawUri(null, uris.first())
         for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
@@ -271,14 +329,47 @@ object RelayHub {
             .putExtra(RelayService.EXTRA_CHANNEL, channel)
             .putExtra(RelayService.EXTRA_TEXT, text)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (id != null) intent.putExtra(RelayService.EXTRA_TRANSFER_ID, id)
         intent.clipData = clip
         ContextCompat.startForegroundService(context, intent)
     }
 
-    fun download(context: Context, msgId: String, blobIds: List<String> = emptyList()) {
+    fun transfer(id: String): Transfer? = _state.value.transfers.firstOrNull { it.id == id }
+
+    fun retryTransfer(context: Context, id: String, attempts: Int = 0) {
+        val t = transfer(id) ?: return Notifications.transferEnd(context, id)
+        Notifications.transferEnd(context, id)
+        setTransfer(t.copy(error = null, done = 0, attempts = attempts))
+        if (t.upload) {
+            sendPost(context, t.text.orEmpty(), t.uris.map { android.net.Uri.parse(it) }, t.channel, id)
+        } else {
+            download(context, t.msgId, t.blobIds, auto = t.auto && attempts > 0)
+        }
+    }
+
+    fun cancelTransfer(context: Context, id: String) {
+        val t = transfer(id)
+        removeTransfer(id)
+        Notifications.transferEnd(context, id)
+        if (t == null || !t.upload) return
+        val client = _client.value
+        OldTownApp.scope.launch {
+            for (uri in t.uris) {
+                try {
+                    client?.cancelUpload(uri)
+                } catch (e: OtException) {
+                    Log.w(TAG, "envoi non annulé : ${e.kind.wire}")
+                }
+                dev.oldtown.android.files.FileTransfers.release(context, android.net.Uri.parse(uri))
+            }
+        }
+    }
+
+    fun download(context: Context, msgId: String, blobIds: List<String> = emptyList(), auto: Boolean = false) {
         val intent = Intent(context, RelayService::class.java)
             .setAction(RelayService.ACTION_DOWNLOAD)
             .putExtra(RelayService.EXTRA_MSG_ID, msgId)
+            .putExtra(RelayService.EXTRA_AUTO, auto)
             .putStringArrayListExtra(RelayService.EXTRA_BLOB_IDS, ArrayList(blobIds))
         ContextCompat.startForegroundService(context, intent)
     }

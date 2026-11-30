@@ -72,6 +72,9 @@ import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.ui.components.Avatar
+import dev.oldtown.android.ui.components.BriefHost
+import dev.oldtown.android.ui.components.ErrorState
+import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.OtTextField
@@ -145,12 +148,27 @@ fun ConversationScreen(
     val download: (Received, List<FileView>) -> Unit = { item, views ->
         RelayHub.download(context, item.msgId, if (item.files.isEmpty()) emptyList() else views.map { it.file.blobId })
     }
+    val briefs = rememberBriefState()
+    val noApp: (String, String) -> Unit = { saved, mime ->
+        briefs.show(
+            userError(ErrorKind.NO_APP, ErrorContext(ErrorPlace.OPEN_FILE, admin = hub.isAdmin)),
+            onAction = { if (it == ErrorAction.SHARE) context.startActivity(FileTransfers.shareIntent(saved, mime)) },
+        )
+    }
     val openView: (Received, FileView) -> Unit = { item, view ->
         val saved = view.file.savedUri
         when {
             view.file.isPhoto() -> viewer = item.msgId to viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId }
-            saved != null -> openFile(context, saved, view.file.mime)
-            view.state == FileState.AVAILABLE -> download(item, listOf(view))
+            saved != null -> if (!openFile(context, saved, view.file.mime)) noApp(saved, view.file.mime)
+            view.state == FileState.AVAILABLE && view.failure == null -> download(item, listOf(view))
+        }
+    }
+    val onFailed: (Received, ErrorAction) -> Unit = { item, action ->
+        val ids = failedViews(viewsOf(item, hub.transfers, System.currentTimeMillis())).map { transferIdOf(item, it) }
+        when (action) {
+            ErrorAction.RETRY -> ids.forEach { RelayHub.retryTransfer(context, it) }
+            ErrorAction.CANCEL -> ids.forEach { RelayHub.cancelTransfer(context, it) }
+            else -> Unit
         }
     }
     val list = rememberLazyListState()
@@ -159,7 +177,7 @@ fun ConversationScreen(
         try {
             onOpened(channel)
         } catch (e: OtException) {
-            Log.w("OldTown", "non-lus non rangés : ${e.message}")
+            Log.w("OldTown", "non-lus non rangés : ${e.kind.wire}")
         }
     }
     val swipe = with(density) { SWIPE_BACK.toPx() }
@@ -234,6 +252,7 @@ fun ConversationScreen(
                     modifier = Modifier.weight(1f).testTag("conversation-title"),
                 )
             }
+            ConnectionBanner(hub, Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
 
             val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
             LazyColumn(
@@ -243,15 +262,25 @@ fun ConversationScreen(
                 contentPadding = PaddingValues(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.sm),
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
             ) {
-                items(uploads, key = { "up:" + it.id }) { UploadBubble(it) }
+                items(uploads, key = { "up:" + it.id }) { t ->
+                    UploadBubble(t, uploadError(t, hub.isAdmin, header.name)) { action ->
+                        when (action) {
+                            ErrorAction.RETRY -> RelayHub.retryTransfer(context, t.id)
+                            ErrorAction.CANCEL -> RelayHub.cancelTransfer(context, t.id)
+                            else -> Unit
+                        }
+                    }
+                }
                 visible.forEachIndexed { i, item ->
                     item(key = item.msgId) {
                         MessageBubble(
                             item,
                             transfers = hub.transfers,
+                            admin = hub.isAdmin,
                             onOpen = { selected = item },
                             onFile = { view -> openView(item, view) },
                             onDownload = { views -> download(item, views) },
+                            onFailed = { action -> onFailed(item, action) },
                         )
                     }
                     days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
@@ -271,7 +300,7 @@ fun ConversationScreen(
 
             if (header.readOnly) {
                 Text(
-                    "Un service écrit sans lire les réponses.",
+                    "Ce service ne lit pas les réponses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ot.colors.muted,
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -281,6 +310,8 @@ fun ConversationScreen(
                 Composer(
                     hub,
                     channel,
+                    name = header.name,
+                    briefs = briefs,
                     attached = attached,
                     onAttached = { attached = it },
                     galleryOpen = galleryOpen,
@@ -315,8 +346,9 @@ fun ConversationScreen(
                 onClose = closeGallery,
             )
         }
+        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
-    selected?.let { ItemSheet(it, onDismiss = { selected = null }) }
+    selected?.let { ItemSheet(it, onDismiss = { selected = null }, onNoApp = noApp) }
     viewer?.let { (msgId, index) ->
         val item = visible.firstOrNull { it.msgId == msgId }
         if (item == null) {
@@ -355,13 +387,15 @@ private fun BubbleRow(out: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BubbleTime(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = Ot.colors.muted,
-        modifier = modifier,
-    )
+private fun BubbleTime(text: String, modifier: Modifier = Modifier, pending: Boolean = false) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(text + if (pending) " · " else "", style = MaterialTheme.typography.labelSmall, color = Ot.colors.muted)
+        if (pending) {
+            Icon(OtIcons.Clock, null, tint = Ot.colors.muted, modifier = Modifier.size(11.dp))
+            Spacer(Modifier.width(3.dp))
+            Text("en attente", style = MaterialTheme.typography.labelSmall, color = Ot.colors.muted, modifier = Modifier.testTag("pending"))
+        }
+    }
 }
 
 @Composable
@@ -381,9 +415,11 @@ private fun TimeOver(text: String) {
 private fun MessageBubble(
     item: Received,
     transfers: List<Transfer>,
+    admin: Boolean,
     onOpen: () -> Unit,
     onFile: (FileView) -> Unit,
     onDownload: (List<FileView>) -> Unit,
+    onFailed: (ErrorAction) -> Unit,
 ) {
     val out = item.outgoing
     val c = Ot.colors
@@ -391,7 +427,7 @@ private fun MessageBubble(
     val now = System.currentTimeMillis()
     val views = viewsOf(item, transfers, now)
     val text = if (item.file != null) "" else item.body
-    val time = shortTime(item.createdAtMs) + if (item.pending) " · envoi…" else ""
+    val time = shortTime(item.createdAtMs)
     val link = item.kind == ContentKind.LINK
     val textStyle = MaterialTheme.typography.bodyMedium.copy(textDecoration = if (link) TextDecoration.Underline else null)
     BubbleRow(out) {
@@ -406,7 +442,7 @@ private fun MessageBubble(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(text, style = textStyle, color = if (link) c.primaryText else c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
-                BubbleTime(time, Modifier.align(Alignment.End))
+                BubbleTime(time, Modifier.align(Alignment.End), pending = item.pending)
             }
             return@BubbleRow
         }
@@ -422,6 +458,14 @@ private fun MessageBubble(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             PostContent(views, onFile, onDownload = { onDownload(listOf(it)) }, timeOver = if (over) ({ TimeOver(time) }) else null)
+            failedViews(views).firstOrNull()?.let { view ->
+                val failure = view.failure ?: return@let
+                ErrorState(
+                    userError(failure.kind, ErrorContext(ErrorPlace.DOWNLOAD, admin = admin), failure.detail),
+                    onAction = onFailed,
+                    modifier = Modifier.padding(horizontal = OtTokens.Space.sm).testTag("file-error"),
+                )
+            }
             if (!out && offersDownloadAll(item, now)) {
                 DownloadAll { onDownload(views.filter { it.state == FileState.AVAILABLE }) }
             }
@@ -438,20 +482,28 @@ private fun MessageBubble(
                         .padding(start = OtTokens.Space.sm, end = OtTokens.Space.sm, top = 4.dp),
                 )
             }
-            if (!over) BubbleTime(time, Modifier.align(Alignment.End).padding(end = OtTokens.Space.sm, bottom = 2.dp))
+            if (!over) {
+                BubbleTime(time, Modifier.align(Alignment.End).padding(end = OtTokens.Space.sm, bottom = 2.dp), pending = item.pending)
+            }
         }
     }
 }
 
+fun uploadError(t: Transfer, admin: Boolean, name: String): UserError? {
+    val failure = t.error ?: return null
+    return userError(failure.kind, ErrorContext(ErrorPlace.SEND_FILE, admin = admin, name = name), failure.detail)
+}
+
 @Composable
-private fun UploadBubble(t: Transfer) {
+private fun UploadBubble(t: Transfer, error: UserError?, onAction: (ErrorAction) -> Unit) {
     val c = Ot.colors
     BubbleRow(out = true) {
         Column(
             Modifier
                 .clip(bubbleShape(true))
                 .background(c.bubbleOut)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("upload"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,8 +514,8 @@ private fun UploadBubble(t: Transfer) {
             t.text?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
             }
-            if (t.error != null) {
-                Text(t.error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
+            if (error != null) {
+                ErrorState(error, onAction, Modifier.testTag("upload-error"))
             } else {
                 Text(
                     if (t.total > 0) "${t.done * 100 / t.total} %" else "…",

@@ -30,7 +30,12 @@ import androidx.compose.ui.unit.dp
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.Screen
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.UserError
 import dev.oldtown.android.ui.attempt
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.ButtonKind
@@ -51,12 +56,12 @@ import dev.oldtown.core.PersonInvite
 import kotlinx.coroutines.launch
 
 @Composable
-private fun rememberUsers(hub: HubState): Triple<List<AdminUserItem>?, String?, suspend () -> Unit> {
+private fun rememberUsers(hub: HubState): Triple<List<AdminUserItem>?, UserError?, suspend () -> Unit> {
     val context = LocalContext.current
     var users by remember { mutableStateOf<List<AdminUserItem>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
     val load: suspend () -> Unit = {
-        error = attempt { users = RelayHub.client(context).users() }
+        error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { users = RelayHub.client(context).users() }
     }
     LaunchedEffect(hub.people) { load() }
     return Triple(users, error, load)
@@ -92,7 +97,7 @@ fun AdminScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                 OtButton("Inviter", { open(Screen.Invite) }, Modifier.weight(1f).testTag("admin-invite"), icon = OtIcons.Plus)
                 OtButton("Service", { open(Screen.AddService) }, kind = ButtonKind.Secondary, icon = OtIcons.Scan)
             }
-            error?.let { Banner(it, BannerKind.Danger) }
+            error?.let { ErrorState(it, onAction = { scope.launch { load() } }) }
             val list = users ?: return@Column
             val (services, people) = list.partition { it.role == "service" }
             val (gone, present) = people.partition { it.state == "revoked" }
@@ -129,7 +134,8 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val (users, loadError, load) = rememberUsers(hub)
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
+    var last by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var newName by remember { mutableStateOf("") }
     var reinvited by remember { mutableStateOf<PersonInvite?>(null) }
@@ -139,8 +145,9 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
     fun act(block: suspend () -> Unit) {
         busy = true
         error = null
+        last = block
         scope.launch {
-            error = attempt(block) ?: attempt { load() }
+            error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true), block) ?: attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { load() }
             busy = false
         }
     }
@@ -151,7 +158,12 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            (error ?: loadError)?.let { Banner(it, BannerKind.Danger) }
+            (error ?: loadError)?.let {
+                ErrorState(it, onAction = { action ->
+                    val block = last
+                    if (action == ErrorAction.RETRY) if (block != null && error != null) act(block) else scope.launch { load() }
+                })
+            }
             if (u == null) return@Column
             val all = users.orEmpty()
             val service = u.role == "service"

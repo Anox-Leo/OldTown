@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.oldtown.android.relay.Failure
 import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.theme.Ot
@@ -79,17 +80,28 @@ private const val MIN_RATIO = 0.75f
 private const val MAX_RATIO = 1.6f
 private const val VIDEO_RATIO = 16f / 9f
 
-data class FileView(val file: FileItem, val state: FileState, val transfer: Transfer?)
+data class FileView(val file: FileItem, val state: FileState, val transfer: Transfer?, val failure: Failure? = null) {
+    val idle: Boolean get() = transfer == null && failure == null
+}
 
 fun viewsOf(item: Received, transfers: List<Transfer>, nowMs: Long): List<FileView> =
     filesOf(item).map { file ->
         val id = if (item.files.isEmpty()) item.msgId else blobTransferId(item.msgId, file.blobId)
+        val t = transfers.firstOrNull { !it.upload && it.id == id }
+        val state = fileState(file, item.outgoing, item.createdAtMs, nowMs)
+        val expired = t?.error?.kind == ErrorKind.FILE_EXPIRED && state == FileState.AVAILABLE
         FileView(
             file,
-            fileState(file, item.outgoing, item.createdAtMs, nowMs),
-            transfers.firstOrNull { !it.upload && it.error == null && it.id == id },
+            if (expired) FileState.EXPIRED else state,
+            t?.takeIf { it.error == null },
+            t?.error?.takeIf { !expired && state == FileState.AVAILABLE },
         )
     }
+
+fun failedViews(views: List<FileView>): List<FileView> = views.filter { it.failure != null }
+
+fun transferIdOf(item: Received, view: FileView): String =
+    if (item.files.isEmpty()) item.msgId else blobTransferId(item.msgId, view.file.blobId)
 
 @Composable
 fun PostContent(
@@ -180,7 +192,7 @@ private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (File
             }
             file.durationMs?.let { DurationPill(it.toLong(), Modifier.align(Alignment.BottomStart).padding(6.dp)) }
         }
-        if (view.state == FileState.AVAILABLE && view.transfer == null && more == 0) {
+        if (view.state == FileState.AVAILABLE && view.idle && more == 0) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp).clip(CircleShape).background(c.backdrop),
                 contentAlignment = Alignment.Center,
@@ -291,7 +303,7 @@ private fun DocumentRow(view: FileView, onFile: (FileView) -> Unit, onDownload: 
                 trackColor = c.border,
                 strokeWidth = 3.dp,
             )
-            view.state == FileState.AVAILABLE -> Box(
+            view.state == FileState.AVAILABLE && view.failure == null -> Box(
                 Modifier
                     .size(36.dp)
                     .clip(CircleShape)

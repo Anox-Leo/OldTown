@@ -17,7 +17,10 @@ import dev.oldtown.android.notify.isPrimary
 import dev.oldtown.android.notify.processInForeground
 import dev.oldtown.android.notify.shouldNotify
 import dev.oldtown.android.share.Shortcuts
+import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.autoDownloads
+import dev.oldtown.android.ui.errorKind
+import dev.oldtown.android.ui.kind
 import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.AdminRoot
@@ -70,42 +73,38 @@ class RelayService : LifecycleService() {
                 val uris = (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }
                 val channel = intent.getStringExtra(EXTRA_CHANNEL).orEmpty()
                 val text = intent.getStringExtra(EXTRA_TEXT)
-                lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel) }
+                val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
+                lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel, id) }
             }
             ACTION_DOWNLOAD -> intent.getStringExtra(EXTRA_MSG_ID)?.let { msgId ->
                 val blobIds = intent.getStringArrayListExtra(EXTRA_BLOB_IDS).orEmpty()
-                lifecycleScope.launch(Dispatchers.IO) { download(msgId, userAsked = true, blobIds) }
+                val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
+                lifecycleScope.launch(Dispatchers.IO) { download(msgId, userAsked = !auto, blobIds) }
             }
         }
         return START_STICKY
     }
 
-    private suspend fun sendPost(text: String?, uris: List<Uri>, channel: String) {
-        val c = try {
-            RelayHub.client(this)
-        } catch (e: OtException) {
-            RelayHub.notify(Notice.Problem(e.message ?: "envoi impossible"))
-            return
+    private suspend fun sendPost(text: String?, uris: List<Uri>, channel: String, id: String?) {
+        val client = suspend { RelayHub.client(this) }
+        if (id == null) {
+            FileTransfers.sendPost(this, client, text, uris, channel)
+        } else {
+            FileTransfers.sendPost(this, client, text, uris, channel, id)
         }
-        FileTransfers.sendPost(this, c, text, uris, channel)
     }
 
     private suspend fun download(msgId: String, userAsked: Boolean, blobIds: List<String> = emptyList()) {
-        val c = try {
-            RelayHub.client(this)
-        } catch (e: OtException) {
-            RelayHub.notify(Notice.Problem(e.message ?: "téléchargement impossible"))
-            return
-        }
+        val c = suspend { RelayHub.client(this) }
         val item = RelayHub.state.value.history.firstOrNull { it.msgId == msgId }
             ?: history(RelayHub.store(this)).firstOrNull { it.msgId == msgId }
             ?: return
         val post = item.files.isNotEmpty()
         val saved = if (post) {
             val wanted = blobIds.ifEmpty { toDownload(item, System.currentTimeMillis()).map { it.blobId } }
-            FileTransfers.downloadBlobs(this, c, msgId, wanted)
+            FileTransfers.downloadBlobs(this, c, msgId, wanted, auto = !userAsked)
         } else {
-            FileTransfers.download(this, c, item)
+            FileTransfers.download(this, c, item, auto = !userAsked)
         } ?: return
         val background = shouldNotify(Foreground.mainVisible, processInForeground())
         if (if (post) !userAsked && background else userAsked || background) {
@@ -145,8 +144,8 @@ class RelayService : LifecycleService() {
         val started = try {
             if (deviceState(store) == null) null else OtClient.start(store, FEATURES)
         } catch (e: OtException) {
-            Log.w(TAG, "client non démarré : ${e.message}")
-            RelayHub.notify(Notice.Problem(e.message ?: "client non démarré"))
+            Log.w(TAG, "client non démarré : ${e.kind.wire}")
+            RelayHub.setConnection(Connection.StartFailed(e.failure()))
             null
         }
         if (started == null) {
@@ -174,7 +173,15 @@ class RelayService : LifecycleService() {
                     failures += 1
                     RelayHub.setConnection(Connection.Reconnecting(event.reason, failures))
                 }
-                is Event.AuthFailed -> RelayHub.setConnection(Connection.AuthFailed(event.message))
+                is Event.AuthFailed -> {
+                    val kind = errorKind(event.kind)
+                    if (kind == ErrorKind.OFFLINE) {
+                        failures += 1
+                        RelayHub.setConnection(Connection.Reconnecting(event.message, failures))
+                    } else {
+                        RelayHub.setConnection(Connection.AuthFailed(kind, event.message))
+                    }
+                }
                 is Event.Message -> {
                     loadPeopleOnce(started)
                     onMessage(event.received)
@@ -187,18 +194,19 @@ class RelayService : LifecycleService() {
                     checkRoot(started)
                 }
                 is Event.PairingCompleted -> RelayHub.notify(Notice.PairingCompleted(event.name))
-                is Event.JoinFailed -> RelayHub.notify(Notice.JoinFailed(event.message))
-                is Event.Rejected -> Log.w(TAG, "message de ${event.fromName} rejeté : ${event.reason}")
-                is Event.StorageError -> RelayHub.notify(Notice.Problem(event.message))
+                is Event.JoinFailed ->
+                    RelayHub.setPairingFailure(PairingFailure.Join(Failure(errorKind(event.kind), event.message)))
+                is Event.Rejected -> {
+                    Log.w(TAG, "message de ${event.fromName} rejeté : ${event.reason}")
+                    RelayHub.addLost(this)
+                }
+                is Event.StorageError -> RelayHub.setStorageError(event.message)
                 is Event.DirectoryChanged -> refreshPeople(started)
                 is Event.DirectoryRejected -> {
                     Log.w(TAG, "annuaire : objet de ${event.userId} refusé : ${event.reason}")
                     RelayHub.addAlert(DirectoryAlert.Rejected(event.userId, event.reason))
                 }
-                is Event.DirectoryFork -> {
-                    RelayHub.addAlert(DirectoryAlert.Fork)
-                    RelayHub.notify(Notice.Problem("Le relais publie un autre groupe que le mien : voir les réglages."))
-                }
+                is Event.DirectoryFork -> RelayHub.addAlert(DirectoryAlert.Fork)
                 is Event.KeysChanged -> {
                     RelayHub.addAlert(DirectoryAlert.KeysChanged(event.userId))
                     refreshPeople(started)
@@ -207,17 +215,19 @@ class RelayService : LifecycleService() {
                     val joined = Notice.PersonJoined(event.name, event.deviceName, event.fingerprint)
                     RelayHub.notify(joined)
                     if (shouldNotify(Foreground.mainVisible, processInForeground())) {
-                        Notifications.showPersonJoined(this, joined)
+                        Notifications.showPersonJoined(this, joined, RelayHub.state.value.isAdmin)
                     }
                     refreshPeople(started)
                 }
                 is Event.Joined -> {
                     RelayHub.setInvitePending(false)
+                    RelayHub.setPairingFailure(null)
                     RelayHub.setGroup(started.group())
                     RelayHub.notify(Notice.Joined)
                     refreshPeople(started)
                 }
-                is Event.InviteFailed -> RelayHub.notify(Notice.Problem(event.reason))
+                is Event.InviteFailed ->
+                    RelayHub.setPairingFailure(PairingFailure.Invite(Failure(ErrorKind.INVITE_FAILED, event.reason)))
                 is Event.Read -> {
                     RelayHub.applyRead(event.userId, event.untilMs)
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
@@ -294,6 +304,8 @@ class RelayService : LifecycleService() {
         const val EXTRA_MSG_ID = "msg_id"
         const val EXTRA_BLOB_IDS = "blob_ids"
         const val EXTRA_TEXT = "text"
+        const val EXTRA_TRANSFER_ID = "transfer_id"
+        const val EXTRA_AUTO = "auto"
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"

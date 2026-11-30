@@ -46,8 +46,15 @@ import dev.oldtown.android.files.humanSize
 import dev.oldtown.android.notify.isWebLink
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.Banner
-import dev.oldtown.android.ui.components.BannerKind
-import dev.oldtown.android.ui.components.Divider
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorClass
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.MainActivity
+import dev.oldtown.android.ui.UserError
+import dev.oldtown.android.ui.components.ErrorState
+import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.DeviceKind
 import dev.oldtown.android.ui.channelPhoto
 import dev.oldtown.android.ui.initial
@@ -69,6 +76,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val SHARE_RETRIES = 2
 
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,7 +114,7 @@ private sealed interface SendState {
     data object Idle : SendState
     data class Sending(val to: String) : SendState
     data class Sent(val to: String) : SendState
-    data class Failed(val message: String) : SendState
+    data class Failed(val channel: String, val to: String, val error: UserError) : SendState
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,14 +147,21 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
         val text = (content as? SharedContent.Text)?.text ?: return
         state = SendState.Sending(label)
         scope.launch {
-            state = try {
-                RelayHub.send(context, text, channel)
-                SendState.Sent(label)
-            } catch (e: OtException) {
-                SendState.Failed(e.message ?: "envoi impossible")
-            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                SendState.Failed("le service ne répond pas")
+            val here = ErrorContext(ErrorPlace.SHARE_SHEET, admin = hub.isAdmin, name = label)
+            var failure: UserError? = null
+            for (attempt in 0..SHARE_RETRIES) {
+                failure = try {
+                    RelayHub.send(context, text, channel)
+                    null
+                } catch (e: OtException) {
+                    userError(e, here)
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    userError(ErrorKind.UNAVAILABLE, here, e.message)
+                }
+                if (failure?.errorClass != ErrorClass.PASSING) break
             }
+            val shown = failure?.let { if (it.errorClass == ErrorClass.PASSING) userError(ErrorKind.INTERRUPTED, here, it.detail) else it }
+            state = if (shown == null) SendState.Sent(label) else SendState.Failed(channel, label, shown)
             if (state is SendState.Sent) {
                 delay(700)
                 onDone()
@@ -190,7 +206,16 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                 is SharedContent.Text -> Preview(content.text)
             }
             if (hub.loaded && hub.device == null) {
-                Banner("Ce téléphone n'est pas encore appairé : ouvrir OldTown pour rejoindre un groupe.", BannerKind.Warning)
+                ErrorState(
+                    userError(ErrorKind.NOT_PAIRED, ErrorContext(ErrorPlace.SHARE_SHEET, admin = false)),
+                    onAction = {
+                        context.startActivity(
+                            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        onDone()
+                    },
+                    modifier = Modifier.testTag("share-not-paired"),
+                )
                 return@Column
             }
             when (val s = state) {
@@ -199,7 +224,17 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                     if (content is SharedContent.Files) "Envoi à ${s.to} lancé" else "Envoyé à ${s.to}",
                     done = true,
                 )
-                is SendState.Failed -> Banner(s.message, BannerKind.Danger, "Réessayer", { state = SendState.Idle })
+                is SendState.Failed -> ErrorState(
+                    s.error,
+                    onAction = { action ->
+                        when (action) {
+                            ErrorAction.RETRY -> send(s.channel, s.to)
+                            ErrorAction.CANCEL -> onDone()
+                            else -> state = SendState.Idle
+                        }
+                    },
+                    modifier = Modifier.testTag("share-error"),
+                )
                 SendState.Idle -> {
                     if (content is SharedContent.Files) {
                         OtTextField(
@@ -228,6 +263,7 @@ private fun FilesPreview(uris: List<String>) {
         }
     }
     val list = files ?: return
+    val unreadable = uris.size - list.size
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (f in list.take(MAX_PREVIEW)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,6 +285,12 @@ private fun FilesPreview(uris: List<String>) {
         }
         if (list.size > MAX_PREVIEW) {
             Text("et ${list.size - MAX_PREVIEW} autre(s)", style = MaterialTheme.typography.bodySmall, color = Ot.colors.muted)
+        }
+        if (unreadable > 0) {
+            ErrorState(
+                userError(ErrorKind.SHARED_UNREADABLE, ErrorContext(ErrorPlace.SHARE_SHEET, admin = false, count = unreadable)),
+                onAction = {},
+            )
         }
     }
 }
@@ -289,15 +331,14 @@ private fun Recipients(
     onPick: (String, String) -> Unit,
 ) {
     if (group == null) {
-        Banner("Groupe pas encore reçu : en attente du parrain.", BannerKind.Warning)
+        Banner("Presque prêt : ouvrez OldTown sur votre autre appareil.")
         return
     }
     val targets = remember(group, history, me, people) { shareTargets(group.members, history, me, people) }
     val (others, persons) = targets.partition { it.kind != DeviceKind.PERSON }
     if (others.isNotEmpty()) {
         OtCard(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            others.forEachIndexed { i, t ->
-                if (i > 0) Divider()
+            others.forEach { t ->
                 RecipientRow(t.name, null, t.kind, t.color, Modifier.testTag("recipient")) { onPick(t.channel, t.name) }
             }
         }
@@ -305,8 +346,7 @@ private fun Recipients(
     if (persons.isNotEmpty()) {
         Text("Personnes", style = MaterialTheme.typography.labelMedium, color = Ot.colors.muted)
         OtCard(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            persons.forEachIndexed { i, t ->
-                if (i > 0) Divider()
+            persons.forEach { t ->
                 RecipientRow(
                     t.name,
                     "ses appareils par défaut",

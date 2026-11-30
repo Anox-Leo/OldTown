@@ -170,7 +170,25 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `OtException` se lit par `e.kind`. Composants dans
   `ui/components/Errors.kt` : `ErrorBanner`, `ErrorState`, `BriefHost`
   (4 s), `ErrorDetails` pour l'admin. Un non-admin ne voit jamais
-  `e.message`.
+  `e.message` : il ne va que dans le `detail` d'une `Failure` (sorte et
+  texte), montré à l'admin sous « Détails ». Plus de `Notice.Problem` :
+  `RelayHub` porte la sorte sur la connexion (`AuthFailed`, `StartFailed`,
+  `offlineSince`), les transferts (`Transfer.error`), l'appairage
+  (`pairingFailure`), les messages perdus (`lostItems`, `Event.Rejected`)
+  et les erreurs d'enregistrement (`storageError`, admin). Bannière de
+  connexion (`ui/ConnectionBanner`, accueil et conversation) après
+  2 minutes de coupure (`isLongOutage`), ou aussitôt pour un refus ;
+  « Le réinstaller » demande une confirmation dans la bannière puis oublie
+  l'appareil (`RelayHub.forget`). Un transfert en échec reste sur sa bulle
+  (plus de carte dans l'accueil) : coupure réessayée seule trois fois
+  (`afterFailure`), puis « Réessayer » et « Annuler »
+  (`retryTransfer`, `cancelTransfer`), aussi en actions de la
+  notification ; un téléchargement d'office raté ne notifie pas, la bulle
+  garde « Télécharger ». Bannières notifications et batterie sur le
+  principal seulement, sauf la session du premier lancement.
+  Alertes de l'annuaire, messages perdus et erreurs d'enregistrement de
+  l'admin : dans Réglages, avec une pastille sur « Réglages ». Empreinte
+  d'une personne qui rejoint : admin seulement.
 - **UI** : thème « nuit » (sombre) et « parchemin » (clair) de la charte
   (`ui/theme`) : `Color.kt` et `Theme.kt` lisent `Tokens.kt`, les
   ressources XML lisent `res/values*/tokens.xml`, tous deux générés par

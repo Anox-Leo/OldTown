@@ -44,9 +44,17 @@ import dev.oldtown.android.ui.theme.OtShapes
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import zxingcpp.BarcodeReader
+import androidx.compose.ui.platform.testTag
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.SystemState
+import dev.oldtown.android.ui.components.ErrorState
+import dev.oldtown.android.ui.userError
 
 @Composable
-fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
+fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier, onTypeCode: (() -> Unit)? = null) {
     val context = LocalContext.current
     var granted by remember {
         mutableStateOf(
@@ -68,11 +76,17 @@ fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
         } else {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (asked) {
-                    Text(
-                        "Accès à la caméra refusé : saisir le code à la main, ou l'autoriser dans les réglages du téléphone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ot.colors.muted,
-                        textAlign = TextAlign.Center,
+                    val denied = userError(ErrorKind.CAMERA_DENIED, ErrorContext(ErrorPlace.JOIN, admin = false))
+                    ErrorState(
+                        denied.copy(actions = denied.actions.filter { it != ErrorAction.TYPE_CODE || onTypeCode != null }),
+                        onAction = { action ->
+                            when (action) {
+                                ErrorAction.CAMERA_SETTINGS -> SystemState.openAppSettings(context)
+                                ErrorAction.TYPE_CODE -> onTypeCode?.invoke()
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier.testTag("camera-denied"),
                     )
                 } else {
                     OtButton(

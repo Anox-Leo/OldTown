@@ -13,10 +13,15 @@ object SystemState {
     private const val PERMISSIONS_ASKED = "permissions_asked_v1"
     private const val KEYBOARD_HEIGHT = "keyboard_height_px"
 
+    @Volatile
+    var askedThisRun = false
+        private set
+
     fun firstLaunch(context: Context): Boolean {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         if (prefs.getBoolean(PERMISSIONS_ASKED, false)) return false
         prefs.edit { putBoolean(PERMISSIONS_ASKED, true) }
+        askedThisRun = true
         return true
     }
 

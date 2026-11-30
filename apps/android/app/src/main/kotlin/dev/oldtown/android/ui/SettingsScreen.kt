@@ -45,6 +45,10 @@ import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.Banner
+import dev.oldtown.android.ui.components.BriefHost
+import dev.oldtown.android.ui.components.ErrorDetails
+import dev.oldtown.android.ui.components.ErrorState
+import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.ButtonKind
 import dev.oldtown.android.ui.components.OtButton
@@ -60,13 +64,10 @@ import dev.oldtown.android.ui.theme.Mono
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.DeviceState
-import dev.oldtown.core.OtException
 import dev.oldtown.core.clearHistory
 import dev.oldtown.core.coreVersion
-import dev.oldtown.core.forgetDevice
 import dev.oldtown.core.setServerUrl
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,7 +80,7 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
     var battery by remember { mutableStateOf(true) }
     var clearing by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
-    var serviceError by remember { mutableStateOf<String?>(null) }
+    val briefs = rememberBriefState()
     LifecycleResumeEffect(Unit) {
         notifications = SystemState.notificationsAllowed(context)
         battery = SystemState.batteryExempt(context)
@@ -87,6 +88,7 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
     }
     val services = hub.people.filter { it.isService }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Réglages", onBack)
         Column(
@@ -102,6 +104,28 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
                         SettingsCard {
                             SettingRow("Nom", device.name)
                             SettingRow("Identifiant", device.deviceId, mono = true)
+                            if (hub.lostItems > 0) {
+                                SettingRow(
+                                    "Messages perdus",
+                                    lostCount(hub.lostItems),
+                                    icon = OtIcons.Alert,
+                                    warn = true,
+                                    action = ErrorAction.OK.label,
+                                    onClick = { RelayHub.dismissLost(context) },
+                                    modifier = Modifier.testTag("lost-count"),
+                                )
+                            }
+                            hub.storageError?.let { detail ->
+                                SettingRow(
+                                    "Enregistrement en échec",
+                                    null,
+                                    icon = OtIcons.Alert,
+                                    warn = true,
+                                    action = ErrorAction.OK.label,
+                                    onClick = { RelayHub.dismissStorageError() },
+                                )
+                                ErrorDetails(detail, Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp))
+                            }
                             SettingRow(
                                 "Oublier cet appareil",
                                 "Efface ses clés, son groupe et son historique",
@@ -147,23 +171,15 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
                                         checked = !svc.muted,
                                         onCheckedChange = { on ->
                                             scope.launch {
-                                                serviceError = try {
+                                                attempt(ErrorContext(ErrorPlace.SETTING, admin = hub.isAdmin)) {
                                                     RelayHub.client(context).muteService(svc.userId, !on)
                                                     RelayHub.refreshPeople(context)
-                                                    null
-                                                } catch (e: OtException) {
-                                                    if (hub.isAdmin) e.message else "Ça n'a pas marché. Réessayez."
-                                                } catch (_: TimeoutCancellationException) {
-                                                    "Ça n'a pas marché. Réessayez."
-                                                }
+                                                }?.let { briefs.show(it) }
                                             }
                                         },
                                     )
                                 }
                             }
-                        }
-                        serviceError?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
                         }
                     }
                     SettingsSection.APPEARANCE -> {
@@ -209,6 +225,8 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
             Spacer(Modifier.height(24.dp))
         }
     }
+    BriefHost(briefs, Modifier.align(Alignment.BottomCenter))
+    }
 
     if (forgetting) {
         Confirm(
@@ -220,9 +238,7 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
         ) {
             forgetting = false
             scope.launch {
-                RelayHub.stop(context)
-                withContext(Dispatchers.IO) { forgetDevice(RelayHub.store(context)) }
-                RelayHub.reload(context)
+                RelayHub.forget(context)
                 onForgotten()
             }
         }
@@ -245,12 +261,22 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
     }
 }
 
+fun connectionDetail(connection: Connection): String? = when (connection) {
+    is Connection.Reconnecting -> connection.reason
+    is Connection.AuthFailed -> connection.message
+    is Connection.StartFailed -> connection.failure.detail
+    else -> null
+}
+
+fun lostCount(n: Int): String = if (n > 1) "$n messages reçus non affichés" else "1 message reçu non affiché"
+
 @Composable
 private fun ConnectionSettings(hub: HubState, device: DeviceState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var url by remember(device.serverUrl) { mutableStateOf(device.serverUrl) }
-    var urlMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    var urlError by remember { mutableStateOf<UserError?>(null) }
     SectionLabel("Connexion")
     SettingsCard(padding = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -258,41 +284,34 @@ private fun ConnectionSettings(hub: HubState, device: DeviceState) {
             val (label, color) = connectionLabel(hub)
             StatusPill(label, color)
         }
-        val conn = hub.connection
-        if (conn is Connection.Reconnecting || conn is Connection.AuthFailed) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (conn is Connection.Reconnecting) conn.reason else (conn as Connection.AuthFailed).message,
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.muted,
-            )
+        connectionDetail(hub.connection)?.let {
+            Spacer(Modifier.height(6.dp))
+            ErrorDetails(it)
         }
         Spacer(Modifier.height(14.dp))
         Text("URL du relais", style = MaterialTheme.typography.labelMedium, color = Ot.colors.muted)
         Spacer(Modifier.height(6.dp))
-        OtTextField(url, { url = it.trim(); urlMessage = null }, "wss://relais:7878", mono = true)
+        OtTextField(url, { url = it.trim(); saved = false; urlError = null }, "wss://relais:7878", mono = true)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            urlMessage?.let { (ok, text) ->
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (ok) Ot.colors.success else Ot.colors.dangerForeground,
-                    modifier = Modifier.weight(1f),
-                )
-            } ?: Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) {
+                val error = urlError
+                if (error != null) {
+                    ErrorState(error, onAction = {})
+                } else if (saved) {
+                    Text("Enregistrée, reconnexion…", style = MaterialTheme.typography.bodySmall, color = Ot.colors.success)
+                }
+            }
             OtButton(
                 "Enregistrer",
                 {
                     scope.launch {
-                        urlMessage = try {
+                        urlError = attempt(ErrorContext(ErrorPlace.SETTING, admin = true)) {
                             withContext(Dispatchers.IO) { setServerUrl(RelayHub.store(context), url) }
                             RelayHub.reload(context)
                             RelayHub.restart(context)
-                            true to "Enregistrée, reconnexion…"
-                        } catch (e: OtException) {
-                            false to (e.message ?: "URL invalide")
                         }
+                        saved = urlError == null
                     }
                 },
                 kind = ButtonKind.Secondary,

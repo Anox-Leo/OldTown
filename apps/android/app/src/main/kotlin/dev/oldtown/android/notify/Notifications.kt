@@ -24,7 +24,12 @@ import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.RelayService
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.ErrorPlace
 import dev.oldtown.android.ui.MainActivity
+import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.NO_CHANNEL
 import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.notificationsToClear
@@ -105,6 +110,10 @@ object Notifications {
                 connection is Connection.Reconnecting && connection.failures >= UNREACHABLE_AFTER ->
                     R.string.status_unreachable
                 connection is Connection.Reconnecting -> R.string.status_reconnecting
+                connection is Connection.AuthFailed && connection.kind == ErrorKind.USER_REVOKED ->
+                    R.string.status_user_revoked
+                connection is Connection.AuthFailed && connection.kind == ErrorKind.UPDATE_REQUIRED ->
+                    R.string.status_update_required
                 connection is Connection.AuthFailed -> R.string.status_auth_failed
                 else -> R.string.status_starting
             },
@@ -140,24 +149,22 @@ object Notifications {
         return senderTitle(person.name, item.fromName)
     }
 
-    fun showPersonJoined(context: Context, joined: Notice.PersonJoined) {
+    fun showPersonJoined(context: Context, joined: Notice.PersonJoined, admin: Boolean) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        val text = context.getString(R.string.person_joined_text, joined.deviceName, joined.fingerprint)
-        NotificationManagerCompat.from(context).notify(
-            PERSON_JOINED_ID,
-            NotificationCompat.Builder(context, CHANNEL_PEOPLE)
-                .setSmallIcon(R.drawable.ic_stat_oldtown)
-                .setColor(context.getColor(R.color.ot_mark))
-                .setContentTitle(context.getString(R.string.person_joined_title, joined.name))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(openApp(context))
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
-                .build(),
-        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_PEOPLE)
+            .setSmallIcon(R.drawable.ic_stat_oldtown)
+            .setColor(context.getColor(R.color.ot_mark))
+            .setContentTitle(context.getString(R.string.person_joined_title, joined.name))
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+        if (admin) {
+            val text = context.getString(R.string.person_joined_text, joined.deviceName, joined.fingerprint)
+            builder.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        NotificationManagerCompat.from(context).notify(PERSON_JOINED_ID, builder.build())
     }
 
     fun showMessage(context: Context, item: Received) {
@@ -290,22 +297,52 @@ object Notifications {
         NotificationManagerCompat.from(context).cancel(transferId(id))
     }
 
+    private fun transferAction(context: Context, action: String, t: Transfer): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        transferId(t.id) + action.hashCode(),
+        Intent(context, ActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(ActionReceiver.EXTRA_TRANSFER_ID, t.id),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     fun transferFailed(context: Context, t: Transfer) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
+        val failure = t.error ?: return
+        val place = if (t.upload) ErrorPlace.SEND_FILE else ErrorPlace.DOWNLOAD
+        val error = userError(failure.kind, ErrorContext(place, admin = false))
+        val retry = ErrorAction.RETRY in error.actions
         val title = context.getString(if (t.upload) R.string.transfer_up_failed else R.string.transfer_down_failed, t.name)
-        NotificationManagerCompat.from(context).notify(
+        val text = if (retry) context.getString(R.string.transfer_retry_hint) else error.text.orEmpty()
+        val builder = NotificationCompat.Builder(context, CHANNEL_TRANSFERS)
+            .setSmallIcon(R.drawable.ic_stat_oldtown)
+            .setColor(context.getColor(R.color.ot_mark))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(if (retry) transferAction(context, ActionReceiver.ACTION_RETRY_TRANSFER, t) else openTransfer(context, t))
+        if (retry) {
+            builder.addAction(0, context.getString(R.string.action_retry), transferAction(context, ActionReceiver.ACTION_RETRY_TRANSFER, t))
+        }
+        if (ErrorAction.CANCEL in error.actions) {
+            builder.addAction(0, context.getString(R.string.action_cancel), transferAction(context, ActionReceiver.ACTION_CANCEL_TRANSFER, t))
+        }
+        NotificationManagerCompat.from(context).notify(transferId(t.id), builder.build())
+    }
+
+    private fun openTransfer(context: Context, t: Transfer): PendingIntent {
+        val item = RelayHub.state.value.history.firstOrNull { it.msgId == t.msgId }
+        val channel = if (t.upload) t.channel else item?.let { channelOf(it, RelayHub.state.value.device?.deviceId) }
+        if (channel.isNullOrEmpty() || channel == NO_CHANNEL) return openApp(context)
+        return PendingIntent.getActivity(
+            context,
             transferId(t.id),
-            NotificationCompat.Builder(context, CHANNEL_TRANSFERS)
-                .setSmallIcon(R.drawable.ic_stat_oldtown)
-                .setColor(context.getColor(R.color.ot_mark))
-                .setContentTitle(title)
-                .setContentText(t.error)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(t.error))
-                .setAutoCancel(true)
-                .setContentIntent(openApp(context))
-                .build(),
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_CHANNEL, channel),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
