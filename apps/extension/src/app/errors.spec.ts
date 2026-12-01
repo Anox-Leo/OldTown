@@ -12,7 +12,12 @@ function mount<T>(component: Type<T>, error: ReturnType<typeof userError>) {
 }
 
 const buttons = (el: HTMLElement) =>
-  [...el.querySelectorAll('button')].map((b) => b.textContent?.trim());
+  [...el.querySelectorAll('button')]
+    .filter((b) => b.getAttribute('aria-label') !== 'Fermer')
+    .map((b) => b.textContent?.trim());
+
+const closeButton = (el: HTMLElement) =>
+  el.querySelector<HTMLButtonElement>('button[aria-label="Fermer"]');
 
 describe('bannière', () => {
   it('une phrase et le bouton qui fait le geste', () => {
@@ -80,6 +85,70 @@ describe("état d'un objet", () => {
       userError('interrupted', { place: 'download', admin: false }),
     );
     expect(fixture.nativeElement.querySelector('.msg.quiet')).toBeNull();
+  });
+});
+
+describe('toute erreur se ferme', () => {
+  it('sans « Annuler » ni « OK », un × masque l’erreur et prévient', () => {
+    const fixture = mount(
+      ErrorStateComponent,
+      userError(
+        'file_expired',
+        { place: 'download', admin: true },
+        "fichier expiré : il n'est plus sur le relais",
+      ),
+    );
+    const el: HTMLElement = fixture.nativeElement;
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    closeButton(el)?.click();
+    fixture.detectChanges();
+    expect(closed).toBe(1);
+    expect(el.classList).toContain('hidden');
+  });
+
+  it('un état qui n’est pas une erreur peut refuser le ×', () => {
+    const fixture = mount(
+      ErrorStateComponent,
+      userError('file_expired', { place: 'download', admin: false }),
+    );
+    fixture.componentRef.setInput('closable', false);
+    fixture.detectChanges();
+    expect(closeButton(fixture.nativeElement)).toBeNull();
+  });
+
+  it('avec « Annuler », pas de ×', () => {
+    const fixture = mount(
+      ErrorStateComponent,
+      userError('interrupted', { place: 'send_file', admin: false }),
+    );
+    expect(closeButton(fixture.nativeElement)).toBeNull();
+  });
+
+  it('une bannière se ferme aussi, et revient pour une autre erreur', () => {
+    const fixture = mount(
+      ErrorBannerComponent,
+      userError('offline', { place: 'connection', admin: false, longOutage: true }),
+    );
+    const el: HTMLElement = fixture.nativeElement;
+    closeButton(el)?.click();
+    fixture.detectChanges();
+    expect(el.classList).toContain('hidden');
+    fixture.componentRef.setInput(
+      'error',
+      userError('device_revoked', { place: 'connection', admin: false, device: 'computer' }),
+    );
+    fixture.detectChanges();
+    expect(el.classList).not.toContain('hidden');
+  });
+
+  it('un message bref se ferme', () => {
+    const fixture = TestBed.createComponent(BriefComponent);
+    const briefs = TestBed.inject(BriefMessages);
+    briefs.show(userError('copy_failed', { place: 'copy', admin: false }));
+    fixture.detectChanges();
+    closeButton(fixture.nativeElement)?.click();
+    expect(briefs.current()).toBeUndefined();
   });
 });
 

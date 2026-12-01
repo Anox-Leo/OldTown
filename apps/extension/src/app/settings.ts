@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import type { StateView } from '../shared/api';
 import { type Theme, readTheme, saveTheme } from '../shared/theme';
+import type { UserError } from '../shared/user-error';
 import { AdminSettingsComponent } from './admin-settings';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
@@ -9,6 +10,7 @@ import { LOGO_BASELINE, LOGO_CAP_HEIGHT, LogoComponent } from './brand';
 import { avatarColor, initial } from './devices';
 import { IconComponent } from './icon';
 import { MyDevicesComponent } from './my-devices';
+import { ErrorStateComponent } from './errors';
 import { PhotoCropComponent } from './photo-crop';
 
 @Component({
@@ -17,6 +19,7 @@ import { PhotoCropComponent } from './photo-crop';
   imports: [
     AdminSettingsComponent,
     AvatarComponent,
+    ErrorStateComponent,
     IconComponent,
     LogoComponent,
     MyDevicesComponent,
@@ -75,8 +78,13 @@ import { PhotoCropComponent } from './photo-crop';
           </div>
         }
       </div>
-      @if (photoFailed()) {
-        <p class="small error" role="alert">Photo non enregistrée : réessayez.</p>
+      @if (photoError(); as e) {
+        <app-error-state
+          class="photo-error"
+          [error]="e"
+          (act)="retryPhoto()"
+          (closed)="photoError.set(undefined)"
+        />
       }
 
       <h2 class="label">Mes appareils</h2>
@@ -149,6 +157,9 @@ import { PhotoCropComponent } from './photo-crop';
       max-width: 560px;
       margin: 24px auto;
       padding: 0 16px 32px;
+    }
+    .photo-error {
+      margin: var(--space-xs) var(--space-sm) 0;
     }
     h1 {
       display: flex;
@@ -297,7 +308,8 @@ export class SettingsComponent {
 
   protected readonly cropping = signal<Blob | undefined>(undefined);
   protected readonly savingPhoto = signal(false);
-  protected readonly photoFailed = signal(false);
+  protected readonly photoError = signal<UserError | undefined>(undefined);
+  private lastPhoto: string | undefined;
   protected readonly myName = computed(
     () => this.state().people.find((p) => p.user === this.state().me)?.name ?? '',
   );
@@ -306,23 +318,28 @@ export class SettingsComponent {
   protected pick(picker: HTMLInputElement): void {
     const file = picker.files?.[0];
     picker.value = '';
-    this.photoFailed.set(false);
+    this.photoError.set(undefined);
     if (file) this.cropping.set(file);
   }
 
   protected async savePhoto(photo: string | undefined): Promise<void> {
     this.savingPhoto.set(true);
-    this.photoFailed.set(false);
+    this.photoError.set(undefined);
+    this.lastPhoto = photo;
     try {
       await this.bg.request(
         photo === undefined ? { type: 'set-photo' } : { type: 'set-photo', photo },
       );
       this.cropping.set(undefined);
-    } catch {
-      this.photoFailed.set(true);
+    } catch (e) {
+      this.photoError.set(this.bg.explain(e, { place: 'photo' }));
     } finally {
       this.savingPhoto.set(false);
     }
+  }
+
+  protected retryPhoto(): void {
+    void this.savePhoto(this.lastPhoto);
   }
 
   protected color(id: string): string {

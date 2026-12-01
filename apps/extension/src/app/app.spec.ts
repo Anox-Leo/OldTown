@@ -650,7 +650,9 @@ const settle = async (fixture: { detectChanges(): void; whenStable(): Promise<un
 };
 
 const labels = (el: Element | null | undefined) =>
-  [...(el?.querySelectorAll('button') ?? [])].map((b) => b.textContent?.trim());
+  [...(el?.querySelectorAll('button') ?? [])]
+    .filter((b) => b.getAttribute('aria-label') !== 'Fermer')
+    .map((b) => b.textContent?.trim());
 
 describe('erreurs de la popup (J4)', () => {
   it('coupure courte : rien ; longue : une bannière avec Réessayer, sans Tailscale', () => {
