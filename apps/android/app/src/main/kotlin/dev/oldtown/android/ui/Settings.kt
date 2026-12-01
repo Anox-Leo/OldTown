@@ -1,8 +1,9 @@
 package dev.oldtown.android.ui
 
-enum class SettingsSection { CONNECTION, THIS_DEVICE, DIRECTORY, PHONE, SERVICES, APPEARANCE, HISTORY, ADMINISTRATION, VERSION }
+enum class SettingsSection { PHOTO, CONNECTION, THIS_DEVICE, DIRECTORY, PHONE, SERVICES, APPEARANCE, HISTORY, ADMINISTRATION, VERSION }
 
 fun settingsSections(admin: Boolean, services: Boolean): List<SettingsSection> = buildList {
+    add(SettingsSection.PHOTO)
     if (admin) {
         add(SettingsSection.CONNECTION)
         add(SettingsSection.THIS_DEVICE)

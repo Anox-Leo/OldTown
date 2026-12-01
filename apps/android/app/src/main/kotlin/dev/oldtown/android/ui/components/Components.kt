@@ -1,6 +1,8 @@
 package dev.oldtown.android.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,13 +35,17 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -262,13 +268,28 @@ fun DeviceKind.icon(): ImageVector = when (this) {
 }
 
 @Composable
-fun Avatar(kind: DeviceKind, color: Long, size: Dp = 48.dp, online: Boolean = false, initials: String = "") {
+fun rememberPhoto(photo: ByteArray?): ImageBitmap? = remember(photo) {
+    photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+}
+
+@Composable
+fun Avatar(
+    kind: DeviceKind,
+    color: Long,
+    size: Dp = 48.dp,
+    online: Boolean = false,
+    initials: String = "",
+    photo: ByteArray? = null,
+) {
+    val image = if (kind == DeviceKind.PERSON) rememberPhoto(photo) else null
     Box(Modifier.size(size)) {
         Box(
             Modifier.fillMaxSize().clip(CircleShape).background(Color(color)),
             contentAlignment = Alignment.Center,
         ) {
-            if (kind == DeviceKind.PERSON) {
+            if (image != null) {
+                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else if (kind == DeviceKind.PERSON) {
                 Text(
                     initials,
                     style = MaterialTheme.typography.labelLarge.copy(

@@ -95,6 +95,7 @@ fun SettingsScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit = {
         ) {
             for (section in settingsSections(hub.isAdmin, services.isNotEmpty())) {
                 when (section) {
+                    SettingsSection.PHOTO -> MyPhoto(hub)
                     SettingsSection.CONNECTION -> ConnectionSettings(hub, device)
                     SettingsSection.THIS_DEVICE -> {
                         SectionLabel("Cet appareil")

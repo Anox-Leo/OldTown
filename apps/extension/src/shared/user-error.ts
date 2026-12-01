@@ -90,7 +90,8 @@ export type ErrorPlace =
   | 'admin'
   | 'copy'
   | 'open_file'
-  | 'receive';
+  | 'receive'
+  | 'photo';
 export type ThisDevice = 'phone' | 'tablet' | 'computer';
 
 export interface ErrorContext {
@@ -282,6 +283,13 @@ function failed(context: ErrorContext, cls: ErrorClass = 'retry'): Shown {
         text: 'Aucune application pour ouvrir ce fichier.',
         actions: ['share'],
       };
+    case 'photo':
+      return {
+        class: cls,
+        display: 'on_object',
+        text: 'Photo non enregistrée.',
+        actions: ['retry'],
+      };
     case 'connection':
     case 'receive':
       return NOTHING;
@@ -450,6 +458,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
           'on_object',
         );
       }
+      if (place === 'photo') return told(context, 'Image illisible.');
       return failed(context);
     case 'save_failed':
       if (place === 'download' || place === 'auto_download') {

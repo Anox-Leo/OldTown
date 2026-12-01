@@ -15,10 +15,12 @@ import dev.oldtown.core.Group
 import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonItem
+import dev.oldtown.core.ProfilePhotos
 import dev.oldtown.core.Received
 import dev.oldtown.core.deviceState
 import dev.oldtown.core.groupSnapshot
 import dev.oldtown.core.history
+import dev.oldtown.core.profilePhotos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,11 +79,14 @@ data class HubState(
     val rootMissing: String? = null,
     val alerts: List<DirectoryAlert> = emptyList(),
     val invitePending: Boolean = false,
+    val photos: ProfilePhotos = NO_PHOTOS,
 ) {
     val me: PersonItem? get() = mePerson(people, device?.deviceId)
 
     val isAdmin: Boolean get() = me?.isAdmin == true || rootMissing != null
 }
+
+val NO_PHOTOS = ProfilePhotos(null, emptyMap())
 
 object RelayHub {
     private val _state = MutableStateFlow(HubState())
@@ -101,6 +106,7 @@ object RelayHub {
         val items = if (device != null) history(store) else emptyList()
         val openedAt = if (device != null) dev.oldtown.core.opened(store) else emptyMap()
         val pending = device != null && dev.oldtown.core.invitePending(store)
+        val photos = if (device != null) profilePhotos(store) else NO_PHOTOS
         _state.update {
             val known = device != null
             it.copy(
@@ -110,6 +116,7 @@ object RelayHub {
                 loaded = true,
                 opened = openedAt,
                 invitePending = pending,
+                photos = photos,
                 people = if (known) it.people else emptyList(),
                 rootMissing = if (known) it.rootMissing else null,
                 alerts = if (known) it.alerts else emptyList(),
@@ -165,6 +172,26 @@ object RelayHub {
 
     internal fun applyRead(user: String, until: Long) = _state.update { s ->
         s.copy(opened = s.opened + (user to maxOf(s.opened[user] ?: 0L, until)))
+    }
+
+    suspend fun setPhoto(context: Context, photo: ByteArray?) {
+        client(context).setProfilePhoto(photo)
+        applyProfile(null, photo)
+    }
+
+    suspend fun reloadPhotos(context: Context) {
+        val photos = withContext(Dispatchers.IO) { profilePhotos(store(context)) }
+        _state.update { it.copy(photos = photos) }
+    }
+
+    internal fun applyProfile(user: String?, photo: ByteArray?) = _state.update { s ->
+        val p = s.photos
+        val next = when {
+            user == null -> p.copy(mine = photo)
+            photo == null -> p.copy(people = p.people - user)
+            else -> p.copy(people = p.people + (user to photo))
+        }
+        s.copy(photos = next)
     }
 
     suspend fun publishDirectory(context: Context) {

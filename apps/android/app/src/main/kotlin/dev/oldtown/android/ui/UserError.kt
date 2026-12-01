@@ -98,6 +98,7 @@ enum class ErrorPlace(val wire: String) {
     COPY("copy"),
     OPEN_FILE("open_file"),
     RECEIVE("receive"),
+    PHOTO("photo"),
 }
 
 enum class ThisDevice(val wire: String) { PHONE("phone"), TABLET("tablet"), COMPUTER("computer") }
@@ -236,6 +237,7 @@ private fun failed(context: ErrorContext, cls: ErrorClass = ErrorClass.RETRY): U
         ErrorPlace.COPY -> UserError(cls, ErrorDisplay.BRIEF, "Copie impossible.")
         ErrorPlace.OPEN_FILE ->
             UserError(cls, ErrorDisplay.BRIEF, "Aucune application pour ouvrir ce fichier.", listOf(ErrorAction.SHARE))
+        ErrorPlace.PHOTO -> onObject(cls, "Photo non enregistrée.", ErrorAction.RETRY)
         ErrorPlace.CONNECTION, ErrorPlace.RECEIVE -> NOTHING
     }
 }
@@ -318,10 +320,11 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
             onObject(ErrorClass.SILENT, "Cet appareil fait déjà partie de vos appareils.", ErrorAction.RESCAN)
         ErrorKind.FILE_EXPIRED -> onObject(ErrorClass.SILENT, "Fichier expiré")
         ErrorKind.INTERRUPTED, ErrorKind.FILE_CORRUPT -> failed(context)
-        ErrorKind.FILE_UNREADABLE -> if (place == ErrorPlace.SEND_FILE) {
-            gesture("Ce fichier n'est plus accessible : partagez-le de nouveau.", listOf(ErrorAction.CANCEL), ErrorDisplay.ON_OBJECT)
-        } else {
-            failed(context)
+        ErrorKind.FILE_UNREADABLE -> when (place) {
+            ErrorPlace.SEND_FILE ->
+                gesture("Ce fichier n'est plus accessible : partagez-le de nouveau.", listOf(ErrorAction.CANCEL), ErrorDisplay.ON_OBJECT)
+            ErrorPlace.PHOTO -> told(context, "Image illisible.")
+            else -> failed(context)
         }
         ErrorKind.SAVE_FAILED -> if (place == ErrorPlace.DOWNLOAD || place == ErrorPlace.AUTO_DOWNLOAD) {
             onObject(ErrorClass.RETRY, "Fichier non enregistré : vérifiez l'espace libre.", ErrorAction.RETRY)

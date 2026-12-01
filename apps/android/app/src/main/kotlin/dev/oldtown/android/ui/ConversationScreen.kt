@@ -89,6 +89,7 @@ private data class Header(
     val color: Long,
     val initials: String = "",
     val readOnly: Boolean = false,
+    val photo: ByteArray? = null,
 )
 
 private fun headerOf(hub: HubState, channel: String): Header = when (val t = parseChannel(channel)) {
@@ -107,7 +108,13 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
         if (person?.isService == true) {
             Header(name, DeviceKind.SERVICE, avatarColor(t.user), readOnly = true)
         } else {
-            Header(name, DeviceKind.PERSON, avatarColor(t.user), initials = initial(name))
+            Header(
+                name,
+                DeviceKind.PERSON,
+                avatarColor(t.user),
+                initials = initial(name),
+                photo = photoOf(hub.photos, t.user, hub.me?.userId),
+            )
         }
     }
 }
@@ -216,7 +223,7 @@ fun ConversationScreen(
             ) {
                 GhostIcon(OtIcons.Back, "Retour", onBack)
                 Spacer(Modifier.width(OtTokens.Space.xs))
-                Avatar(header.kind, header.color, size = 36.dp, initials = header.initials)
+                Avatar(header.kind, header.color, size = 36.dp, initials = header.initials, photo = header.photo)
                 Spacer(Modifier.width(OtTokens.Space.sm))
                 Text(
                     header.name,

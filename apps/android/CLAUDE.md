@@ -128,7 +128,16 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `AppearanceStore`, préférence locale), historique ; l'admin a en plus
   connexion (URL du relais), cet appareil (avec « Oublier cet
   appareil », effacement sur place), annuaire (`DirectorySettings`),
-  administration et version. Administration dans
+  administration et version ; « Ma photo » en tête, pour tous.
+  Photo de profil (note 0082, `profile-v1` annoncé) : sélecteur photo du
+  système, décodée à 1024 px sur le petit côté (`files/ProfilePhoto`),
+  recadrage carré par glisser et pincer (`ui/PhotoCrop`, règles pures
+  `ui/Crop.kt`, mêmes cas que `crop.spec.ts`), WebP 256 px de 32 Kio au
+  plus, envoyée par `setProfilePhoto` ; « Retirer » sans confirmation.
+  Les photos (`profilePhotos`, `HubState.photos`, mises à jour par
+  `Event.Profile` et à chaque lecture de l'annuaire) remplacent la lettre
+  de l'avatar d'une personne (`photoOf`, `channelPhoto`) : accueil,
+  en-tête de la conversation, feuille de partage. Administration dans
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
   appareil de service). Appairage sans terminal (note 0084) :
   l'accueil d'un nouvel appareil (`ui/OnboardingScreen`) demande la

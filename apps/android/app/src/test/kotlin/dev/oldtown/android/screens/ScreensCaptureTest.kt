@@ -2,10 +2,13 @@ package dev.oldtown.android.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -25,6 +28,12 @@ import dev.oldtown.android.ui.LocalThumbnails
 import dev.oldtown.android.ui.MyDevicesScreen
 import dev.oldtown.android.ui.OnboardingScreen
 import dev.oldtown.android.ui.SettingsScreen
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.MyPhoto
+import dev.oldtown.android.ui.PhotoCrop
+import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.android.ui.theme.Ot
 import org.junit.Rule
@@ -193,6 +202,41 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun settings() = capture("reglages") {
         SettingsScreen(Sample.hub, onBack = {})
+    }
+
+    @Test
+    fun settingsWithMyPhoto() = capture("reglages-photo") {
+        SettingsScreen(Sample.hub.copy(photos = SamplePhotos.photos), onBack = {})
+    }
+
+    @Test
+    fun myPhotoNotSaved() = capture("photo-erreur") {
+        Column(Modifier.padding(16.dp)) {
+            MyPhoto(
+                Sample.hub.copy(photos = SamplePhotos.photos),
+                initialError = userError(ErrorKind.INTERNAL, ErrorContext(ErrorPlace.PHOTO, admin = false)),
+            )
+        }
+    }
+
+    @Test
+    fun photoCrop() = capture("recadrage") {
+        PhotoCrop(
+            SamplePhotos.portrait(1200, 900, 0xFFE8B76A.toInt(), 0xFF7A5A2E.toInt(), 0xFF8D5524.toInt(), 0xFF2E6B4F.toInt()),
+            busy = false,
+            onCancel = {},
+            onSave = {},
+        )
+    }
+
+    @Test
+    fun homeWithPhotos() = capture("accueil-photos") {
+        HomeScreen(Sample.hub.copy(photos = SamplePhotos.photos), open = {})
+    }
+
+    @Test
+    fun conversationWithPhoto() = capture("conversation-photo") {
+        ConversationScreen(Sample.hub.copy(photos = SamplePhotos.photos), Sample.bobChannel, onBack = {}, onOpened = {})
     }
 
     companion object {

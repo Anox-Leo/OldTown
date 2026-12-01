@@ -18,9 +18,11 @@ import dev.oldtown.android.ui.avatarColor
 import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.deviceKind
 import dev.oldtown.android.ui.inChannel
+import dev.oldtown.android.ui.channelPhoto
 import dev.oldtown.android.ui.initial
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.parseChannel
+import dev.oldtown.android.ui.photoOf
 import dev.oldtown.android.ui.readUntil
 import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.android.ui.shareTargets
@@ -31,6 +33,7 @@ import dev.oldtown.core.FileItem
 import dev.oldtown.core.Member
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
+import dev.oldtown.core.ProfilePhotos
 import dev.oldtown.core.Received
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -193,6 +196,22 @@ class ConversationsTest {
         assertEquals("\uD83D\uDE42", initial("\uD83D\uDE42 Zoé"))
         assertEquals("", initial(""))
         assertEquals("", initial("  - "))
+    }
+
+    @Test
+    fun thePhotoOfAPersonOrMine() {
+        val mine = byteArrayOf(1)
+        val bob = byteArrayOf(2)
+        val photos = ProfilePhotos(mine, mapOf("usr_bob" to bob))
+        assertEquals(mine, photoOf(photos, "usr_me", "usr_me"))
+        assertEquals(bob, photoOf(photos, "usr_bob", "usr_me"))
+        assertNull(photoOf(photos, "usr_carol", "usr_me"))
+        assertNull(photoOf(photos, null, "usr_me"))
+        assertNull(photoOf(ProfilePhotos(null, emptyMap()), "usr_me", "usr_me"))
+        assertEquals(bob, photoOf(photos, "usr_bob", null))
+        assertEquals(bob, channelPhoto(photos, "user:usr_bob", "usr_me"))
+        assertEquals(bob, channelPhoto(photos, "user:usr_bob/dev_x", "usr_me"))
+        assertNull(channelPhoto(photos, "dev_tablet", "usr_me"))
     }
 
     @Test

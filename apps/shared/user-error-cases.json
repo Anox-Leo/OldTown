@@ -1339,6 +1339,55 @@
         "display": "none",
         "actions": []
       }
+    },
+    {
+      "ref": "I3",
+      "kind": "internal",
+      "context": {
+        "place": "photo",
+        "admin": false
+      },
+      "detail": "chiffrement : x",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Photo non enregistrée.",
+        "actions": [
+          "retry"
+        ]
+      }
+    },
+    {
+      "ref": "I3",
+      "kind": "offline",
+      "context": {
+        "place": "photo",
+        "admin": true
+      },
+      "detail": "relais injoignable",
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "Photo non enregistrée.",
+        "actions": [
+          "retry"
+        ],
+        "detail": "relais injoignable"
+      }
+    },
+    {
+      "ref": "I3",
+      "kind": "file_unreadable",
+      "context": {
+        "place": "photo",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Image illisible.",
+        "actions": []
+      }
     }
   ]
 }
