@@ -63,14 +63,17 @@ fun rememberFileImage(file: FileItem): ImageBitmap? {
     val embedded = remember(file.blobId, file.thumb, thumbs) { thumbs.decode(file) }
     val saved = file.savedUri
     val local = rememberThumbnail(
-        if (saved != null && embedded == null) {
+        if (saved != null) {
             PendingFile(saved, file.name, file.mime, file.size.toLong())
         } else {
             PendingFile(file.blobId, file.name, "", 0)
         },
+        TILE_PX,
     )
-    return embedded ?: local
+    return local ?: embedded
 }
+
+private const val TILE_PX = 768
 
 private val MOSAIC = 268.dp
 val POST_WIDTH = MOSAIC
@@ -83,6 +86,10 @@ private const val VIDEO_RATIO = 16f / 9f
 data class FileView(val file: FileItem, val state: FileState, val transfer: Transfer?, val failure: Failure? = null) {
     val idle: Boolean get() = transfer == null && failure == null
 }
+
+fun canDownload(view: FileView): Boolean = view.state == FileState.AVAILABLE && view.idle
+
+fun downloadAllEnabled(views: List<FileView>): Boolean = views.none { it.transfer != null } && views.any(::canDownload)
 
 fun viewsOf(item: Received, transfers: List<Transfer>, nowMs: Long): List<FileView> =
     filesOf(item).map { file ->
@@ -173,7 +180,7 @@ private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (File
             .clip(RoundedCornerShape(OtTokens.Radius.control))
             .background(c.tile)
             .alpha(if (view.state == FileState.EXPIRED) 0.45f else 1f)
-            .clickable(enabled = view.state != FileState.EXPIRED, role = Role.Image) { onFile(view) }
+            .clickable(enabled = view.state != FileState.EXPIRED && view.transfer == null, role = Role.Image) { onFile(view) }
             .semantics { contentDescription = file.name }
             .testTag("tile"),
         contentAlignment = Alignment.Center,
@@ -303,7 +310,7 @@ private fun DocumentRow(view: FileView, onFile: (FileView) -> Unit, onDownload: 
                 trackColor = c.border,
                 strokeWidth = 3.dp,
             )
-            view.state == FileState.AVAILABLE && view.failure == null -> Box(
+            canDownload(view) -> Box(
                 Modifier
                     .size(36.dp)
                     .clip(CircleShape)
@@ -319,12 +326,13 @@ private fun DocumentRow(view: FileView, onFile: (FileView) -> Unit, onDownload: 
 }
 
 @Composable
-fun DownloadAll(onClick: () -> Unit) {
+fun DownloadAll(enabled: Boolean, onClick: () -> Unit) {
     val c = Ot.colors
     Row(
         Modifier
             .clip(RoundedCornerShape(OtTokens.Radius.control))
-            .clickable(role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = OtTokens.Space.sm, vertical = 6.dp)
             .testTag("download-all"),
         verticalAlignment = Alignment.CenterVertically,

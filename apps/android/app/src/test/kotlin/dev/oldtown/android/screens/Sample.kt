@@ -228,6 +228,13 @@ object Sample {
         ),
     )
 
+    val downloading = mosaics.copy(
+        transfers = listOf(
+            Transfer("dm2/blob-s11", "IMG_3011.jpg", upload = false, done = 840_000, total = 2_100_000, msgId = "dm2", blobIds = listOf("blob-s11")),
+            Transfer("dm2/blob-s12", "IMG_3012.jpg", upload = false, done = 0, total = 2_100_000, msgId = "dm2", blobIds = listOf("blob-s12")),
+        ),
+    )
+
     val documents = hub.copy(
         history = listOf(
             david("df4", 3_100, "", listOf(FileItem("blob-x", "Notice du four.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 1_200_000u, null))),

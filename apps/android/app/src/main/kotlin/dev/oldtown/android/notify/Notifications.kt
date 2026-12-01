@@ -33,6 +33,7 @@ import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.NO_CHANNEL
 import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.notificationsToClear
+import dev.oldtown.android.ui.postSummary
 import dev.oldtown.core.Received
 
 object Notifications {
@@ -176,13 +177,14 @@ object Notifications {
             return
         }
         val id = idOf(item.msgId)
-        val text = preview(item.body)
+        val post = item.files.isNotEmpty()
+        val text = if (post) preview(postSummary(item)) else preview(item.body)
         val builder = NotificationCompat.Builder(context, channelFor(item))
             .setSmallIcon(R.drawable.ic_stat_oldtown)
             .setColor(context.getColor(R.color.ot_mark))
             .setContentTitle(titleOf(item))
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(item.body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (post) postSummary(item) else item.body))
             .setWhen(item.createdAtMs)
             .setShowWhen(true)
             .setContentIntent(openConversation(context, item, id))
@@ -192,7 +194,7 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAllowSystemGeneratedContextualActions(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        for (action in actionsFor(item.kind, item.body)) {
+        for (action in if (post && item.body.isBlank()) emptyList() else actionsFor(item.kind, item.body)) {
             builder.addAction(0, context.getString(label(action)), pending(context, action, item, id))
         }
         val manager = NotificationManagerCompat.from(context)

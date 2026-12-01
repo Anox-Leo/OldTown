@@ -150,6 +150,13 @@ class ScreensCaptureTest(private val theme: String) {
     }
 
     @Test
+    fun postsBeingDownloaded() = capture("envois-en-cours") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.downloading, Sample.davidChannel, onBack = {}, onOpened = {})
+        }
+    }
+
+    @Test
     fun postDocuments() = capture("envois-fichiers") {
         CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
             ConversationScreen(Sample.documents, Sample.davidChannel, onBack = {}, onOpened = {})

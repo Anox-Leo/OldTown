@@ -89,7 +89,7 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
                         }
                         else -> Unit
                     }
-                })
+                }, onDismiss = { error = null })
             }
             when {
                 done != null -> {

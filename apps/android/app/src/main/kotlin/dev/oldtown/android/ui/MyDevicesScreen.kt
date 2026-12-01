@@ -214,6 +214,7 @@ private fun RowErrorState(row: RowError, onDismiss: () -> Unit) {
             onDismiss()
             if (action == ErrorAction.RETRY) row.retry()
         },
+        onDismiss = onDismiss,
         modifier = Modifier.padding(start = 64.dp, end = 16.dp, bottom = 10.dp).testTag("device-error"),
     )
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.runtime.mutableStateListOf
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -16,6 +17,16 @@ object SystemState {
     @Volatile
     var askedThisRun = false
         private set
+
+    val dismissed = mutableStateListOf<String>()
+
+    fun dismiss(key: String) {
+        if (key !in dismissed) dismissed.add(key)
+    }
+
+    fun forgetDismissed(prefix: String) {
+        dismissed.removeAll { it.startsWith(prefix) }
+    }
 
     fun firstLaunch(context: Context): Boolean {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

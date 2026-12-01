@@ -38,9 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -78,7 +76,6 @@ fun Composer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
     var text by rememberSaveable(channel) { mutableStateOf("") }
     var error by remember { mutableStateOf<UserError?>(null) }
     var waiting by rememberSaveable(channel) { mutableStateOf<String?>(null) }
@@ -138,7 +135,14 @@ fun Composer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                ErrorState(userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.SEND, admin = false)), onAction = {})
+                ErrorState(
+                    userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.SEND, admin = false)),
+                    onAction = {},
+                    onDismiss = {
+                        if (text.isEmpty()) text = body
+                        waiting = null
+                    },
+                )
             }
         }
         error?.let {
@@ -148,6 +152,7 @@ fun Composer(
                     error = null
                     if (action == ErrorAction.RETRY && text.isNotBlank()) send()
                 },
+                onDismiss = { error = null },
                 modifier = Modifier.padding(start = OtTokens.Space.sm).testTag("send-error"),
             )
         }
@@ -163,10 +168,7 @@ fun Composer(
             canSend = ready && (text.isNotBlank() || attached.isNotEmpty()),
             clipEnabled = ready,
             clipOn = galleryOpen,
-            onClip = {
-                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onClip()
-            },
+            onClip = onClip,
             onSend = send,
             focus = focus,
         )

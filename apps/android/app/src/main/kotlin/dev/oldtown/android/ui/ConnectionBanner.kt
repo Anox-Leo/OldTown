@@ -1,6 +1,7 @@
 package dev.oldtown.android.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -39,6 +40,8 @@ val REINSTALL_CONFIRM = UserError(
     listOf(ErrorAction.CANCEL, ErrorAction.REINSTALL),
 )
 
+private const val CONNECTION_KEY = "connection:"
+
 val REINSTALL_LABELS = mapOf(ErrorAction.REINSTALL to "Confirmer")
 
 @Composable
@@ -59,7 +62,11 @@ fun ConnectionBanner(hub: HubState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val longOutage = rememberLongOutage(hub.offlineSince)
-    val error = connectionError(hub.connection, longOutage, hub.isAdmin) ?: return
+    val error = connectionError(hub.connection, longOutage, hub.isAdmin)
+    LaunchedEffect(error == null) {
+        if (error == null) SystemState.forgetDismissed(CONNECTION_KEY)
+    }
+    if (error == null || CONNECTION_KEY + error.text in SystemState.dismissed) return
     var confirming by remember(error) { mutableStateOf(false) }
     val shown = if (confirming && ErrorAction.REINSTALL in error.actions) REINSTALL_CONFIRM else error
     ErrorBanner(
@@ -81,6 +88,7 @@ fun ConnectionBanner(hub: HubState, modifier: Modifier = Modifier) {
                 else -> Unit
             }
         },
+        onDismiss = { SystemState.dismiss(CONNECTION_KEY + error.text) },
         modifier = modifier.testTag("connection-banner"),
         labels = if (shown === REINSTALL_CONFIRM) REINSTALL_LABELS else emptyMap(),
     )

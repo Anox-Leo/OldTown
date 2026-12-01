@@ -111,7 +111,7 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                 AddStep.Choose -> {
                     WideButton("Montrer un QR code", OtIcons.QrCode, onClick = { error = null; step = AddStep.Show })
                     WideButton("Scanner le nouvel appareil", OtIcons.Scan, onClick = { error = null; step = AddStep.Scan })
-                    error?.let { Failure(it, onAction) }
+                    error?.let { Failure(it, onAction) { error = null } }
                 }
                 AddStep.Show -> ShowCode(
                     onJoined = { step = AddStep.Done(it) },
@@ -126,7 +126,7 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
-                    error?.let { Failure(it, onAction) }
+                    error?.let { Failure(it, onAction) { error = null } }
                     QrScanner(
                         onResult = { text ->
                             val here = ErrorContext(ErrorPlace.SPONSOR, admin = admin)
@@ -150,7 +150,7 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
-                    error?.let { Failure(it, onAction) }
+                    error?.let { Failure(it, onAction) { error = null } }
                     OtButton(
                         "Ajouter",
                         { sponsor(s.qr) },
@@ -177,8 +177,8 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Failure(error: UserError, onAction: (ErrorAction) -> Unit) {
-    ErrorState(error, onAction, Modifier.testTag("add-error"))
+private fun Failure(error: UserError, onAction: (ErrorAction) -> Unit, onDismiss: () -> Unit) {
+    ErrorState(error, onAction, onDismiss, Modifier.testTag("add-error"))
 }
 
 @Composable

@@ -67,14 +67,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -174,7 +172,7 @@ fun GallerySheet(
     val context = LocalContext.current
     val activity = LocalActivity.current
     val library = LocalMediaLibrary.current
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberHaptics()
     val scope = rememberCoroutineScope()
     val c = Ot.colors
     val drag = state.drag
@@ -203,7 +201,7 @@ fun GallerySheet(
                 if (value == GalleryStop.HIDDEN) {
                     close()
                 } else if (previous != GalleryStop.HIDDEN) {
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    haptic.perform(Haptic.TICK)
                 }
                 previous = value
             }
@@ -290,10 +288,10 @@ fun GallerySheet(
     }
     val toggle: (PendingFile) -> Unit = { file ->
         if (canCheck(current, file.uri)) {
-            haptic.performHapticFeedback(if (isChecked(current, file.uri)) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+            haptic.perform(Haptic.CLICK)
             onAttached(togglePending(current, file))
         } else {
-            haptic.performHapticFeedback(HapticFeedbackType.Reject)
+            haptic.perform(Haptic.REJECT)
         }
     }
 

@@ -86,6 +86,7 @@ fun QrScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier, onTypeC
                                 else -> Unit
                             }
                         },
+                        onDismiss = { asked = false },
                         modifier = Modifier.testTag("camera-denied"),
                     )
                 } else {

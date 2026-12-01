@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,20 @@ private fun ErrorActions(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+@Composable
+fun DismissButton(onDismiss: () -> Unit, tint: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(32.dp)
+            .clip(OtShapes.control)
+            .clickable(role = Role.Button, onClick = onDismiss)
+            .testTag("error-dismiss"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(OtIcons.X, contentDescription = "Fermer", tint = tint, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -102,6 +119,7 @@ fun ErrorDetails(detail: String, modifier: Modifier = Modifier, onOpen: (Boolean
 fun ErrorBanner(
     error: UserError,
     onAction: (ErrorAction) -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     labels: Map<ErrorAction, String> = emptyMap(),
 ) {
@@ -125,37 +143,57 @@ fun ErrorBanner(
                 Spacer(Modifier.width(10.dp))
                 ErrorActions(error.actions, c.warningForeground, onAction, labels)
             }
+            if (!error.closesItself()) DismissButton(onDismiss, c.warningForeground)
         }
         error.detail?.let { ErrorDetails(it) }
     }
 }
 
 @Composable
-fun ErrorState(error: UserError, onAction: (ErrorAction) -> Unit, modifier: Modifier = Modifier) {
+fun ErrorState(
+    error: UserError,
+    onAction: (ErrorAction) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = Ot.colors
     Column(modifier) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.Center,
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            error.text?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (error.isQuiet()) c.muted else c.dangerForeground,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                Modifier.weight(1f, fill = false),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.Center,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                error.text?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (error.isQuiet()) c.muted else c.dangerForeground,
+                    )
+                }
+                if (error.actions.isNotEmpty()) ErrorActions(error.actions, c.primaryText, onAction)
             }
-            if (error.actions.isNotEmpty()) ErrorActions(error.actions, c.primaryText, onAction)
+            if (!error.closesItself()) {
+                Spacer(Modifier.width(4.dp))
+                DismissButton(onDismiss, c.muted)
+            }
         }
         error.detail?.let { ErrorDetails(it) }
     }
 }
 
+fun UserError.closesItself(): Boolean = ErrorAction.CANCEL in actions || ErrorAction.OK in actions
+
 fun UserError.isQuiet(): Boolean =
     errorClass == ErrorClass.PASSING || (errorClass == ErrorClass.SILENT && actions.isEmpty())
 
-data class Brief(val error: UserError, val onAction: (ErrorAction) -> Unit = {}, val durationMs: Long = BRIEF_MS)
+data class Brief(
+    val error: UserError,
+    val onAction: (ErrorAction) -> Unit = {},
+    val durationMs: Long = BRIEF_MS,
+    val closable: Boolean = true,
+)
 
 @Stable
 class BriefState {
@@ -166,14 +204,17 @@ class BriefState {
 
     val generation: Long get() = shown
 
-    fun show(error: UserError, onAction: (ErrorAction) -> Unit = {}, durationMs: Long = BRIEF_MS) {
-        if (error.display == ErrorDisplay.NONE || error.text == null) return
-        shown += 1
-        current = Brief(error, onAction, durationMs)
-    }
+    fun show(error: UserError, onAction: (ErrorAction) -> Unit = {}, durationMs: Long = BRIEF_MS) =
+        post(Brief(error, onAction, durationMs))
 
     fun say(text: String, durationMs: Long = BRIEF_MS) =
-        show(UserError(ErrorClass.SILENT, ErrorDisplay.BRIEF, text), durationMs = durationMs)
+        post(Brief(UserError(ErrorClass.SILENT, ErrorDisplay.BRIEF, text), durationMs = durationMs, closable = false))
+
+    private fun post(brief: Brief) {
+        if (brief.error.display == ErrorDisplay.NONE || brief.error.text == null) return
+        shown += 1
+        current = brief
+    }
 
     fun dismiss() {
         current = null
@@ -218,6 +259,10 @@ fun BriefHost(state: BriefState, modifier: Modifier = Modifier) {
                 if (brief.error.actions.isNotEmpty()) {
                     Spacer(Modifier.width(10.dp))
                     ErrorActions(brief.error.actions, c.screen, state::act)
+                }
+                if (brief.closable && !brief.error.closesItself()) {
+                    Spacer(Modifier.width(4.dp))
+                    DismissButton(state::dismiss, c.screen)
                 }
             }
             brief.error.detail?.let { detail ->

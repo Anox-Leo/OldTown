@@ -159,8 +159,9 @@ fun ConversationScreen(
         val saved = view.file.savedUri
         when {
             view.file.isPhoto() -> viewer = item.msgId to viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId }
-            saved != null -> if (!openFile(context, saved, view.file.mime)) noApp(saved, view.file.mime)
-            view.state == FileState.AVAILABLE && view.failure == null -> download(item, listOf(view))
+            saved != null && (!item.outgoing || isReadable(context, saved)) ->
+                if (!openFile(context, saved, view.file.mime)) noApp(saved, view.file.mime)
+            canDownload(view) -> download(item, listOf(view))
         }
     }
     val onFailed: (Received, ErrorAction) -> Unit = { item, action ->
@@ -212,8 +213,13 @@ fun ConversationScreen(
             reserved = 0f
         }
     }
-    val closeGallery: () -> Unit = { galleryOpen = false }
+    val haptic = rememberHaptics()
+    val closeGallery: () -> Unit = {
+        haptic.perform(Haptic.CLICK)
+        galleryOpen = false
+    }
     val openGallery: () -> Unit = {
+        haptic.perform(Haptic.CLICK)
         snapOpen = imeAbove() > 0
         focusManager.clearFocus()
         keyboard?.hide()
@@ -263,7 +269,11 @@ fun ConversationScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
             ) {
                 items(uploads, key = { "up:" + it.id }) { t ->
-                    UploadBubble(t, uploadError(t, hub.isAdmin, header.name)) { action ->
+                    UploadBubble(
+                        t,
+                        uploadError(t, hub.isAdmin, header.name),
+                        onDismiss = { RelayHub.cancelTransfer(context, t.id) },
+                    ) { action ->
                         when (action) {
                             ErrorAction.RETRY -> RelayHub.retryTransfer(context, t.id)
                             ErrorAction.CANCEL -> RelayHub.cancelTransfer(context, t.id)
@@ -338,6 +348,7 @@ fun ConversationScreen(
                 attached = attached,
                 onAttached = { attached = it },
                 onConfirm = {
+                    haptic.perform(Haptic.CLICK)
                     reserved = heights.low
                     galleryOpen = false
                     focus.requestFocus()
@@ -463,11 +474,12 @@ private fun MessageBubble(
                 ErrorState(
                     userError(failure.kind, ErrorContext(ErrorPlace.DOWNLOAD, admin = admin), failure.detail),
                     onAction = onFailed,
+                    onDismiss = { onFailed(ErrorAction.CANCEL) },
                     modifier = Modifier.padding(horizontal = OtTokens.Space.sm).testTag("file-error"),
                 )
             }
             if (!out && offersDownloadAll(item, now)) {
-                DownloadAll { onDownload(views.filter { it.state == FileState.AVAILABLE }) }
+                DownloadAll(downloadAllEnabled(views)) { onDownload(views.filter(::canDownload)) }
             }
             if (text.isNotEmpty()) {
                 Text(
@@ -495,7 +507,7 @@ fun uploadError(t: Transfer, admin: Boolean, name: String): UserError? {
 }
 
 @Composable
-private fun UploadBubble(t: Transfer, error: UserError?, onAction: (ErrorAction) -> Unit) {
+private fun UploadBubble(t: Transfer, error: UserError?, onDismiss: () -> Unit, onAction: (ErrorAction) -> Unit) {
     val c = Ot.colors
     BubbleRow(out = true) {
         Column(
@@ -515,7 +527,7 @@ private fun UploadBubble(t: Transfer, error: UserError?, onAction: (ErrorAction)
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
             }
             if (error != null) {
-                ErrorState(error, onAction, Modifier.testTag("upload-error"))
+                ErrorState(error, onAction, onDismiss, Modifier.testTag("upload-error"))
             } else {
                 Text(
                     if (t.total > 0) "${t.done * 100 / t.total} %" else "…",

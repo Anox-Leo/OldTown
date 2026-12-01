@@ -170,7 +170,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                     KindChooser(kind) { kind = it }
                     SectionLabel("Son nom")
                     OtTextField(name, { name = it.take(64) }, "Pixel", modifier = Modifier.testTag("device-name"))
-                    error?.let { ErrorState(it, onAction, Modifier.testTag("join-error")) }
+                    error?.let { ErrorState(it, onAction, { error = null }, Modifier.testTag("join-error")) }
                     Spacer(Modifier.height(4.dp))
                     OtButton(
                         "Scanner le QR",
@@ -226,7 +226,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                         SectionLabel("Adresse")
                         OtTextField(server, { server = it.trim(); error = null }, "wss://…", mono = true)
                     }
-                    error?.let { ErrorState(it, onAction, Modifier.testTag("join-error")) }
+                    error?.let { ErrorState(it, onAction, { error = null }, Modifier.testTag("join-error")) }
                     OtButton(
                         "Rejoindre",
                         { joinWith(readCode(code, server) { classifyQr(it) }) },

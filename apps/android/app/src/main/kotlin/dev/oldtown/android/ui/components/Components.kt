@@ -347,6 +347,7 @@ fun Banner(
     kind: BannerKind = BannerKind.Info,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val c = Ot.colors
     val (bg, fg) = when (kind) {
@@ -376,6 +377,7 @@ fun Banner(
                 modifier = Modifier.clip(OtShapes.control).clickable(onClick = onAction).padding(6.dp),
             )
         }
+        if (onDismiss != null) DismissButton(onDismiss, fg)
     }
 }
 

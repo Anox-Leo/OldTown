@@ -47,6 +47,16 @@ fun relativeTime(ms: Long): String {
     }
 }
 
+internal fun isReadable(context: Context, uri: String): Boolean = try {
+    context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.use { true } ?: false
+} catch (_: SecurityException) {
+    false
+} catch (_: java.io.IOException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
+}
+
 internal fun openFile(context: Context, uri: String, mime: String): Boolean = try {
     context.startActivity(FileTransfers.openIntent(uri, mime))
     true

@@ -92,7 +92,7 @@ private fun ViewerPage(view: FileView, onDownload: (FileView) -> Unit) {
         if (image != null) {
             Image(image, contentDescription = view.file.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
-        if (full == null && view.state == FileState.AVAILABLE && view.transfer == null) {
+        if (full == null && canDownload(view)) {
             OtButton("Télécharger", { onDownload(view) }, kind = ButtonKind.Primary, icon = OtIcons.Download)
         }
     }

@@ -31,7 +31,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - **Notifications** : canal « Connexion » (permanente, discrète) et
   « Messages » ; actions choisies par `notify/actionsFor` (testée sans
   Android). « Copier » relit l'élément par son `msg_id` : le texte ne passe
-  pas par l'`Intent`. « Ouvrir » seulement pour `http(s)://`.
+  pas par l'`Intent`. « Ouvrir » seulement pour `http(s)://`. Un envoi
+  groupé dit son texte, sinon ce qu'il porte (« Photo », « 2 photos »,
+  « 3 fichiers », `postSummary`), sans « Copier » s'il n'a pas de texte.
   Seul mon appareil principal (`default` de mon profil, `isPrimary`)
   notifie et télécharge d'office ce qui vient d'une autre personne ou d'un
   service (`alertsOnArrival`, note 0079) ; les autres le comptent en
@@ -53,8 +55,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   rangés de même.
 - **Accueil et conversations** (notes 0033, 0078, 0079) : l'accueil
   (`ui/HomeScreen`) a un en-tête (logotype, « Mes appareils »,
-  « Réglages »), les alertes et transferts en tête, une bande
-  horizontale (`LazyRow`, une entrée = largeur utile / 3,6) de mes
+  « Réglages »), les alertes en tête, une bande horizontale (`LazyRow`,
+  ronds de 68 dp, le bord du premier aligné sur le titre « Messages »,
+  trois entrées et 60 % d'une quatrième : `bandPitch`, `bandShift`) de mes
   appareils hors CLI et des services (pictogramme commun, note 0085), puis
   « Messages » : une ligne par personne, jamais par appareil. Compteur de
   non-lus en pastille (« 99+ »), présence relue toutes les 15 s au premier
@@ -65,7 +68,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   d'appareil. Une notification ouvre la conversation de son canal
   (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`).
   Zone d'envoi (`ui/Composer`, note 0080) : un grand champ arrondi, le
-  trombone dedans à gauche (retour haptique), le bouton d'envoi seulement
+  trombone dedans à gauche, le bouton d'envoi seulement
   quand il y a quelque chose à envoyer. Les pièces choisies attendent
   au-dessus du champ (carrés avec ×, `PendingStrip`, 32 au plus, gardées à
   la rotation) ; texte et pièces partent en un seul `post` (note 0081,
@@ -82,7 +85,11 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   attente : la galerie et la bande partagent le même état. Accès partiel
   d'Android 14 : une case « + » pour en choisir d'autres ; refusé : un
   bouton qui redemande, puis ouvre les réglages. Règles pures dans
-  `ui/Gallery.kt`. Vignettes à l'envoi (`files/Thumbs`) pour les
+  `ui/Gallery.kt`. Retour haptique par le vibreur (`ui/Haptics`,
+  `VibrationEffect.createPredefined`, permission `VIBRATE`), pas par
+  `LocalHapticFeedback`, que coupe le réglage « Vibration au toucher » :
+  un clic à l'ouverture et à la fermeture de la galerie (trombone, ✓,
+  glisser vers le bas) et sur une case, un tic à chaque cran. Vignettes à l'envoi (`files/Thumbs`) pour les
   quatre premiers fichiers visuels (photo par `ImageDecoder`, image d'une
   vidéo par `MediaMetadataRetriever`, première page d'un PDF par
   `PdfRenderer`) : WebP de 256 px au plus sur le grand côté, qualité puis
@@ -96,7 +103,14 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (`ui/PhotoViewer`), sur une vidéo ou un document enregistré : l'appli du
   système, sinon le téléchargement. Chaque fichier d'un `post` se
   télécharge à part (`download_blob`, transfert `msgId/blobId`) ; « Tout
-  télécharger » dès deux fichiers à télécharger. Règles pures dans
+  télécharger » dès deux fichiers à télécharger. Un fichier n'a qu'un
+  transfert à la fois (`files/TransferClaims`, réclamé avant le départ ;
+  les suivants d'un « Tout télécharger » attendent, déjà montrés en cours) :
+  bouton, vignette et « Tout télécharger » sont inactifs pendant ce temps
+  (`canDownload`, `downloadAllEnabled`). Mes propres photos montrent
+  l'original (`saved_uri` d'un envoi = l'URI choisie, rangée par `ot-ffi`)
+  tant qu'il est lisible, la vignette reçue sinon ; la mosaïque charge
+  768 px. Règles pures dans
   `ui/PostRules.kt`. Vignettes d'aperçu par
   `ContentResolver.loadThumbnail`, remplaçables dans les captures
   (`LocalThumbnails`). Règles pures dans `ui/Conversations.kt`
@@ -169,7 +183,13 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   cas (`apps/shared/user-error-cases.json`, `UserErrorTest`). La sorte d'une
   `OtException` se lit par `e.kind`. Composants dans
   `ui/components/Errors.kt` : `ErrorBanner`, `ErrorState`, `BriefHost`
-  (4 s), `ErrorDetails` pour l'admin. Un non-admin ne voit jamais
+  (4 s), `ErrorDetails` pour l'admin. Toute erreur s'efface, admin
+  compris : `ErrorState` et `ErrorBanner` exigent un `onDismiss` et
+  montrent un « × » quand l'erreur n'a ni « Annuler » ni « OK »
+  (`closesItself`) ; une brève d'erreur en a un aussi, pas une
+  confirmation (`say`) ; une bannière fermée (connexion, notifications,
+  batterie) revient à la prochaine panne ou au prochain lancement
+  (`SystemState.dismissed`). Un non-admin ne voit jamais
   `e.message` : il ne va que dans le `detail` d'une `Failure` (sorte et
   texte), montré à l'admin sous « Détails ». Plus de `Notice.Problem` :
   `RelayHub` porte la sorte sur la connexion (`AuthFailed`, `StartFailed`,

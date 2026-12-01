@@ -1,10 +1,15 @@
 package dev.oldtown.android
 
 import dev.oldtown.android.files.FILE_TTL_MS
+import dev.oldtown.android.relay.Failure
+import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.FileIcon
 import dev.oldtown.android.ui.FileState
 import dev.oldtown.android.ui.autoDownloads
 import dev.oldtown.android.ui.blobTransferId
+import dev.oldtown.android.ui.canDownload
+import dev.oldtown.android.ui.downloadAllEnabled
 import dev.oldtown.android.ui.fileIcon
 import dev.oldtown.android.ui.fileMeta
 import dev.oldtown.android.ui.fileState
@@ -13,6 +18,7 @@ import dev.oldtown.android.ui.offersDownloadAll
 import dev.oldtown.android.ui.postLayout
 import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.viewerPhotos
+import dev.oldtown.android.ui.viewsOf
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.FileItem
 import dev.oldtown.core.Received
@@ -115,5 +121,34 @@ class PostRulesTest {
     @Test
     fun aBlobTransferIsNamedAfterTheMessageAndTheBlob() {
         assertEquals("m1/b1", blobTransferId("m1", "b1"))
+    }
+
+    @Test
+    fun aFileBeingDownloadedCannotBeDownloadedAgain() {
+        val item = post(listOf(file("a"), file("b"), file("c")))
+        val running = Transfer("m1/a", "a.bin", upload = false, done = 10, total = 1_000, msgId = "m1", blobIds = listOf("a"))
+        val queued = Transfer("m1/b", "b.bin", upload = false, done = 0, total = 1_000, msgId = "m1", blobIds = listOf("b"))
+        val views = viewsOf(item, listOf(running, queued), now)
+        assertEquals(listOf(false, false, true), views.map(::canDownload))
+        assertFalse(downloadAllEnabled(views))
+        assertTrue(downloadAllEnabled(viewsOf(item, emptyList(), now)))
+    }
+
+    @Test
+    fun aFailedDownloadWaitsForRetryOrCancel() {
+        val item = post(listOf(file("a"), file("b")))
+        val failed = Transfer(
+            "m1/a",
+            "a.bin",
+            upload = false,
+            done = 0,
+            total = 1_000,
+            error = Failure(ErrorKind.INTERRUPTED),
+            msgId = "m1",
+            blobIds = listOf("a"),
+        )
+        val views = viewsOf(item, listOf(failed), now)
+        assertEquals(listOf(false, true), views.map(::canDownload))
+        assertTrue(downloadAllEnabled(views))
     }
 }

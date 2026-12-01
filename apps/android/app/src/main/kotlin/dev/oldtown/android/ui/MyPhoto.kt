@@ -133,6 +133,9 @@ fun MyPhoto(hub: HubState, initialError: UserError? = null) {
                 error = null
                 retry = null
                 if (action == ErrorAction.RETRY) again?.invoke()
+            }, onDismiss = {
+                error = null
+                retry = null
             })
         }
     }

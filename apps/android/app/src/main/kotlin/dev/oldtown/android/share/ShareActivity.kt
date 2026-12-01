@@ -214,6 +214,7 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                         )
                         onDone()
                     },
+                    onDismiss = onDone,
                     modifier = Modifier.testTag("share-not-paired"),
                 )
                 return@Column
@@ -233,6 +234,7 @@ private fun ShareSheet(content: SharedContent, direct: String?, onDone: () -> Un
                             else -> state = SendState.Idle
                         }
                     },
+                    onDismiss = { state = SendState.Idle },
                     modifier = Modifier.testTag("share-error"),
                 )
                 SendState.Idle -> {
@@ -263,7 +265,8 @@ private fun FilesPreview(uris: List<String>) {
         }
     }
     val list = files ?: return
-    val unreadable = uris.size - list.size
+    var unreadableSeen by remember { mutableStateOf(false) }
+    val unreadable = if (unreadableSeen) 0 else uris.size - list.size
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (f in list.take(MAX_PREVIEW)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -290,6 +293,7 @@ private fun FilesPreview(uris: List<String>) {
             ErrorState(
                 userError(ErrorKind.SHARED_UNREADABLE, ErrorContext(ErrorPlace.SHARE_SHEET, admin = false, count = unreadable)),
                 onAction = {},
+                onDismiss = { unreadableSeen = true },
             )
         }
     }

@@ -121,7 +121,7 @@ fun InviteScreen(hub: HubState, onBack: () -> Unit) {
                     }
                 }
             }
-            error?.let { ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) create() }) }
+            error?.let { ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) create() }, onDismiss = { error = null }) }
             OtButton(
                 "Créer l'invitation",
                 create,

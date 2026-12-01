@@ -39,6 +39,8 @@ import java.util.UUID
 object FileTransfers {
     private const val TAG = "OldTown"
 
+    private val claims = TransferClaims()
+
     fun isUnmetered(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -192,13 +194,18 @@ object FileTransfers {
     suspend fun download(context: Context, client: suspend () -> OtClient, item: Received, auto: Boolean): Received? {
         val file = item.file ?: return null
         if (file.savedUri != null) return item
-        val start = startOf(item.msgId, item.msgId, file, emptyList(), auto)
-        val saved = receive(context, client, start, file.mime) { c, sink ->
-            c.download(item.msgId, sink, Progress(context, start))
-        } ?: return null
-        val updated = item.copy(file = saved)
-        RelayHub.replace(updated)
-        return updated
+        if (claims.claim(listOf(item.msgId)).isEmpty()) return null
+        try {
+            val start = startOf(item.msgId, item.msgId, file, emptyList(), auto)
+            val saved = receive(context, client, start, file.mime) { c, sink ->
+                c.download(item.msgId, sink, Progress(context, start))
+            } ?: return null
+            val updated = item.copy(file = saved)
+            RelayHub.replace(updated)
+            return updated
+        } finally {
+            claims.release(item.msgId)
+        }
     }
 
     suspend fun downloadBlobs(
@@ -208,19 +215,42 @@ object FileTransfers {
         blobIds: List<String>,
         auto: Boolean,
     ): Received? {
+        val first = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: return null
+        val wanted = first.files.filter { it.blobId in blobIds && it.savedUri == null }
+        val mine = claims.claim(wanted.map { blobTransferId(msgId, it.blobId) }).toSet()
+        val queued = wanted.filter { blobTransferId(msgId, it.blobId) in mine }
+        val waiting = queued.mapTo(mutableSetOf()) { blobTransferId(msgId, it.blobId) }
+        for (file in queued) RelayHub.setTransfer(startOf(blobTransferId(msgId, file.blobId), msgId, file, listOf(file.blobId), auto))
         var last: Received? = null
-        for (blobId in blobIds) {
-            val item = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: return last
-            val file = item.files.firstOrNull { it.blobId == blobId } ?: continue
-            if (file.savedUri != null) continue
-            val start = startOf(blobTransferId(msgId, blobId), msgId, file, listOf(blobId), auto)
-            val saved = receive(context, client, start, file.mime) { c, sink ->
-                c.downloadBlob(msgId, blobId, sink, Progress(context, start))
-            } ?: continue
-            val current = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: item
-            val updated = current.copy(files = current.files.map { if (it.blobId == blobId) saved else it })
-            RelayHub.replace(updated)
-            last = updated
+        try {
+            for (queuedFile in queued) {
+                val blobId = queuedFile.blobId
+                val id = blobTransferId(msgId, blobId)
+                waiting.remove(id)
+                try {
+                    val item = RelayHub.state.value.history.firstOrNull { it.msgId == msgId }
+                    val file = item?.files?.firstOrNull { it.blobId == blobId }
+                    if (item == null || file == null || file.savedUri != null) {
+                        RelayHub.removeTransfer(id)
+                        continue
+                    }
+                    val start = startOf(id, msgId, file, listOf(blobId), auto)
+                    val saved = receive(context, client, start, file.mime) { c, sink ->
+                        c.downloadBlob(msgId, blobId, sink, Progress(context, start))
+                    } ?: continue
+                    val current = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: item
+                    val updated = current.copy(files = current.files.map { if (it.blobId == blobId) saved else it })
+                    RelayHub.replace(updated)
+                    last = updated
+                } finally {
+                    claims.release(id)
+                }
+            }
+        } finally {
+            for (id in waiting) {
+                RelayHub.removeTransfer(id)
+                claims.release(id)
+            }
         }
         return last
     }

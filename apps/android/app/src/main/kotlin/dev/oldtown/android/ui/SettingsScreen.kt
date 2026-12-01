@@ -297,7 +297,7 @@ private fun ConnectionSettings(hub: HubState, device: DeviceState) {
             Box(Modifier.weight(1f)) {
                 val error = urlError
                 if (error != null) {
-                    ErrorState(error, onAction = {})
+                    ErrorState(error, onAction = {}, onDismiss = { urlError = null })
                 } else if (saved) {
                     Text("Enregistrée, reconnexion…", style = MaterialTheme.typography.bodySmall, color = Ot.colors.success)
                 }

@@ -105,7 +105,7 @@ fun DirectorySettings(hub: HubState) {
         }
         error?.let {
             Spacer(Modifier.height(8.dp))
-            ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) publish() })
+            ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) publish() }, onDismiss = { error = null })
         }
     }
 }

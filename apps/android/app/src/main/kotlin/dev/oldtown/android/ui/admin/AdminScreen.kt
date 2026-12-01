@@ -55,8 +55,15 @@ import dev.oldtown.core.AdminUserItem
 import dev.oldtown.core.PersonInvite
 import kotlinx.coroutines.launch
 
+private data class UsersLoad(
+    val users: List<AdminUserItem>?,
+    val error: UserError?,
+    val load: suspend () -> Unit,
+    val dismiss: () -> Unit,
+)
+
 @Composable
-private fun rememberUsers(hub: HubState): Triple<List<AdminUserItem>?, UserError?, suspend () -> Unit> {
+private fun rememberUsers(hub: HubState): UsersLoad {
     val context = LocalContext.current
     var users by remember { mutableStateOf<List<AdminUserItem>?>(null) }
     var error by remember { mutableStateOf<UserError?>(null) }
@@ -64,7 +71,7 @@ private fun rememberUsers(hub: HubState): Triple<List<AdminUserItem>?, UserError
         error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { users = RelayHub.client(context).users() }
     }
     LaunchedEffect(hub.people) { load() }
-    return Triple(users, error, load)
+    return UsersLoad(users, error, load) { error = null }
 }
 
 private fun stateLabel(u: AdminUserItem): String = when (u.state) {
@@ -80,7 +87,7 @@ private fun stateLabel(u: AdminUserItem): String = when (u.state) {
 @Composable
 fun AdminScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
     val scope = rememberCoroutineScope()
-    val (users, error, load) = rememberUsers(hub)
+    val (users, error, load, dismissError) = rememberUsers(hub)
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Administration", onBack) {
@@ -97,7 +104,7 @@ fun AdminScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                 OtButton("Inviter", { open(Screen.Invite) }, Modifier.weight(1f).testTag("admin-invite"), icon = OtIcons.Plus)
                 OtButton("Service", { open(Screen.AddService) }, kind = ButtonKind.Secondary, icon = OtIcons.Scan)
             }
-            error?.let { ErrorState(it, onAction = { scope.launch { load() } }) }
+            error?.let { ErrorState(it, onAction = { scope.launch { load() } }, onDismiss = dismissError) }
             val list = users ?: return@Column
             val (services, people) = list.partition { it.role == "service" }
             val (gone, present) = people.partition { it.state == "revoked" }
@@ -132,7 +139,7 @@ private enum class Confirm { Revoke, Rename }
 fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val (users, loadError, load) = rememberUsers(hub)
+    val (users, loadError, load, dismissLoad) = rememberUsers(hub)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<UserError?>(null) }
     var last by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
@@ -162,6 +169,9 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
                 ErrorState(it, onAction = { action ->
                     val block = last
                     if (action == ErrorAction.RETRY) if (block != null && error != null) act(block) else scope.launch { load() }
+                }, onDismiss = {
+                    error = null
+                    dismissLoad()
                 })
             }
             if (u == null) return@Column
