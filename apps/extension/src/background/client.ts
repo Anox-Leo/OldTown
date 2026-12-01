@@ -303,7 +303,7 @@ export class RelayClient {
   }
 
   private async emit(event: ClientEvent): Promise<void> {
-    const item = event.type === 'message' || event.type === 'file' || event.type === 'otp';
+    const item = carriesItem(event);
     const attempts = item ? EVENT_ATTEMPTS : 1;
     for (let attempt = 1; ; attempt++) {
       try {
@@ -526,11 +526,7 @@ export class RelayClient {
       if (out.sends.length > 0) await this.saveOutbox();
       const to = (env as { to?: string[] }).to ?? [];
       for (const event of out.events) {
-        await this.emit(
-          event.type === 'message' || event.type === 'file' || event.type === 'otp'
-            ? { ...event, to }
-            : event,
-        );
+        await this.emit(addressed(event, to));
       }
       this.remember(msgId);
       await this.deps.storage.saveSeen(this.seen);
@@ -554,4 +550,19 @@ export class RelayClient {
   private saveOutbox(): Promise<void> {
     return this.deps.storage.saveOutbox(this.outbox.map((o) => o.env));
   }
+}
+
+export function addressed(event: ClientEvent, to: string[]): ClientEvent {
+  return carriesItem(event) ? { ...event, to } : event;
+}
+
+function carriesItem(
+  event: ClientEvent,
+): event is Extract<ClientEvent, { type: 'message' | 'file' | 'otp' | 'post' }> {
+  return (
+    event.type === 'message' ||
+    event.type === 'file' ||
+    event.type === 'otp' ||
+    event.type === 'post'
+  );
 }
