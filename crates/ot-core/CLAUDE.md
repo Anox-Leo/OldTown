@@ -44,7 +44,9 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   reçues (`files.json`) et les dépôts en cours (`uploads.json`) dans le
   `Keyring`, clés comprises, et signe les requêtes HTTP ; `Secure` traite le
   corps `file` (offre rangée **avant** l'acquittement, puis `Event::File`
-  sans clé). Toute écriture de cet état passe par la tâche du client
+  sans clé). Une offre téléchargée reste, marquée `retrieved` et absente de
+  `files()`, pour un nouveau téléchargement tant que le relais garde le
+  fichier (`OT_BLOB_KEEP`). Toute écriture de cet état passe par la tâche du client
   (`Command::WithSecure`) : jamais d'accès concurrent. `transfer.rs` fait les
   transferts en parallèle (4), réessaie tant que le transfert progresse, et
   lit et écrit par `ChunkSource` et `ChunkSink`, fournis par l'appli et

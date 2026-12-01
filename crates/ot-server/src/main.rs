@@ -127,6 +127,11 @@ struct ServeArgs {
     #[arg(long, env = "OT_BLOB_TTL", default_value = "48h", value_parser = parse_duration)]
     blob_ttl: Duration,
     #[arg(
+        help = "Durée pendant laquelle un fichier retiré par tous ses destinataires reste téléchargeable"
+    )]
+    #[arg(long, env = "OT_BLOB_KEEP", default_value = "24h", value_parser = parse_duration)]
+    blob_keep: Duration,
+    #[arg(
         help = "Appareils actifs par membre (étape 10 ; l'admin et les services n'ont pas de limite propre)"
     )]
     #[arg(long, env = "OT_USER_MAX_DEVICES", default_value = "8")]
@@ -191,6 +196,7 @@ async fn main() -> Result<()> {
                 max_file_size,
                 blob_quota,
                 blob_ttl,
+                blob_keep,
                 user_max_devices,
                 user_blob_quota,
                 user_send_rate,
@@ -207,6 +213,7 @@ async fn main() -> Result<()> {
                 max_file_size,
                 blob_quota,
                 blob_ttl,
+                blob_keep,
                 limits: LimitsConfig { trusted_proxies: trusted_proxy, ..LimitsConfig::default() },
                 users: UserLimits {
                     max_devices: user_max_devices,

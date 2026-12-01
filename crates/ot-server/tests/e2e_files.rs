@@ -118,8 +118,11 @@ async fn file_roundtrip_while_messages_keep_flowing() {
     assert!(sink.finished.load(Ordering::SeqCst));
     assert_eq!(seen.load(Ordering::SeqCst), data.len() as u64);
 
-    assert_eq!(blob_dirs(&s.dir), 0);
     assert!(cb.files().await.unwrap().is_empty());
+    assert_eq!(blob_dirs(&s.dir), 1);
+    let again = Arc::new(MemSink::default());
+    transfer(cb.download(&info.blob_id, again.clone(), no_progress())).await.unwrap();
+    assert!(*again.data.lock().unwrap() == data);
     let mut events = Vec::new();
     while let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(50), ea.next()).await {
         events.push(ev);

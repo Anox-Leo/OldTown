@@ -605,7 +605,7 @@ impl Client {
             tracing::warn!(blob = %blob_id, error = %e, "fin du retrait non signalée au relais");
         }
         let blob = blob_id.clone();
-        self.with_secure(move |s| s.forget_file(&blob)).await?;
+        self.with_secure(move |s| s.file_retrieved(&blob)).await?;
         tracing::info!(blob = %blob_id, "fichier reçu");
         Ok(file.info())
     }

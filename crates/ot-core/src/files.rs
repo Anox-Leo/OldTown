@@ -108,6 +108,8 @@ pub struct StoredFile {
     pub sha256: [u8; 32],
     #[serde(default, skip_serializing_if = "Origin::is_mine")]
     pub origin: Origin,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retrieved: bool,
 }
 
 impl StoredFile {
@@ -204,6 +206,7 @@ pub(crate) fn stored_from_body(
         nonce,
         sha256,
         origin,
+        retrieved: false,
     })
 }
 
@@ -296,6 +299,7 @@ mod tests {
             nonce: [2; FILE_NONCE_LEN],
             sha256: [3; 32],
             origin: Origin::default(),
+            retrieved: false,
         }
     }
 

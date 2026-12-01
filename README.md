@@ -111,7 +111,9 @@ Clients will use `wss://<machine>.<tailnet>.ts.net:7878`.
 
 Relay settings (environment variables, all optional): `OT_TTL` (unread
 messages kept `7d`), `OT_MAX_FILE_SIZE` (`2G`), `OT_BLOB_QUOTA` (disk space
-for files in transit, `20G`), `OT_BLOB_TTL` (`48h`); per member of a
+for files in transit, `20G`), `OT_BLOB_TTL` (`48h`), `OT_BLOB_KEEP` (how
+long a file stays downloadable once every recipient has it, `24h`, outside
+the quotas); per member of a
 multi-person relay, `OT_USER_MAX_DEVICES` (`8`), and per member or service
 account, `OT_USER_BLOB_QUOTA` (`2G`), `OT_USER_SEND_RATE` (`120` sends or
 roster updates per minute), `OT_USER_PENDING_QUOTA` (undelivered messages,

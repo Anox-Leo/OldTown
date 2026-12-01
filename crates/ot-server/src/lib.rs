@@ -46,6 +46,7 @@ pub struct Config {
     pub max_file_size: u64,
     pub blob_quota: u64,
     pub blob_ttl: Duration,
+    pub blob_keep: Duration,
     pub limits: LimitsConfig,
     pub users: UserLimits,
 }
@@ -90,6 +91,7 @@ impl Default for Config {
             max_file_size: 2 << 30,
             blob_quota: 20 << 30,
             blob_ttl: Duration::from_secs(48 * 3600),
+            blob_keep: Duration::from_secs(24 * 3600),
             limits: LimitsConfig::default(),
             users: UserLimits::default(),
         }
@@ -186,6 +188,22 @@ impl Relay {
             let m = &self.inner.metrics;
             Metrics::inc(if reason == "done" { &m.blobs_done } else { &m.blobs_cancelled });
             tracing::info!(blob = %id, reason, "fichier supprimé");
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn retrieved_blob(
+        &self,
+        id: &ot_proto::BlobId,
+        now: i64,
+    ) -> store::Result<()> {
+        let keep = self.inner.config.blob_keep.as_millis() as i64;
+        if keep == 0 {
+            return self.remove_blob(id, "done").await;
+        }
+        if let Some(until) = self.inner.store.keep_blob(id, now, now + keep).await? {
+            Metrics::inc(&self.inner.metrics.blobs_done);
+            tracing::info!(blob = %id, until, "fichier retiré par tous, gardé");
         }
         Ok(())
     }

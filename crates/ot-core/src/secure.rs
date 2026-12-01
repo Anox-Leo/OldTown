@@ -1180,7 +1180,16 @@ impl Secure {
     pub fn files(&self) -> Result<Vec<FileInfo>, ClientError> {
         let mut files = self.keyring.load_files().map_err(keyring_err)?;
         prune_offers(&mut files, OffsetDateTime::now_utc());
-        Ok(files.iter().map(StoredFile::info).collect())
+        Ok(files.iter().filter(|f| !f.retrieved).map(StoredFile::info).collect())
+    }
+
+    pub fn file_retrieved(&self, blob_id: &BlobId) -> Result<(), ClientError> {
+        let mut files = self.keyring.load_files().map_err(keyring_err)?;
+        let Some(file) = files.iter_mut().find(|f| &f.blob_id == blob_id && !f.retrieved) else {
+            return Ok(());
+        };
+        file.retrieved = true;
+        self.keyring.save_files(&files).map_err(keyring_err)
     }
 
     pub fn forget_file(&self, blob_id: &BlobId) -> Result<(), ClientError> {
