@@ -43,8 +43,8 @@ android {
         applicationId = "dev.oldtown.android"
         minSdk = 33
         targetSdk = 37
-        versionCode = 10100
-        versionName = "1.1.0"
+        versionCode = 10200
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += rustAbis }
     }

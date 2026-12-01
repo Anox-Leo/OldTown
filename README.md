@@ -147,10 +147,12 @@ cd apps/android && ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On a group member, run `ot pair new --qr`; in the app, pick a name and scan
-the QR code (*Scanner le QR*). Accept notifications and the battery
-optimization exemption: the app keeps a connection to the relay to receive
-messages.
+On a group member, run `ot pair new --qr` (or, from a phone already set up,
+*Mes appareils* → *Ajouter un appareil*); in the app, say whether it is a
+phone or a tablet, pick a name and scan the QR code (*Scanner le QR*), or
+paste the copied code (*Saisir le code*). Accept notifications, photos and
+videos, and the battery optimization exemption: the app keeps a connection
+to the relay to receive messages.
 
 ### 4. Chrome or Brave extension
 
@@ -158,14 +160,15 @@ Build it (Node 24, Rust):
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install --locked wasm-bindgen-cli --version 0.2.129
+cargo install --locked wasm-bindgen-cli --version 0.2.130
 cd apps/extension && npm ci && npm run build      # output: dist/extension
 ```
 
 Open `chrome://extensions` (or `brave://extensions`), enable *Developer
 mode*, *Load unpacked*, pick `dist/extension`. In the popup, enter the relay
-URL and a name, then *Afficher un QR à scanner* (show a QR code); on the
-phone, *Groupe* → *Ajouter un appareil* (group → add a device) and scan it.
+URL, say whether the computer is a laptop or a desktop, pick a name, then
+*Afficher un QR à scanner* (show a QR code); on the phone, *Mes appareils*
+→ *Ajouter un appareil* (my devices → add a device) and scan it.
 
 ### 5. More computers with the command line
 
@@ -192,9 +195,8 @@ device; the others adopt it by themselves:
 
 Invite someone from an admin device:
 
-- **Android**: the `＋` at the bottom of the side bar, or settings →
-  *Administration* → *Inviter*: a QR code to scan in person, or a link to
-  send;
+- **Android**: settings → *Administration* → *Inviter*: a QR code to scan
+  in person, or a link to send;
 - **extension**: settings → *Ouvrir l'administration*;
 - **command line**:
 
@@ -250,11 +252,11 @@ do not share it.
 
 1. Install the Android app or the extension (sections 3 and 4, or the
    files your host gives you).
-2. **Android**: on the first screen, pick a name for the phone, then
-   *J'ai reçu une invitation* (I received an invitation): scan the QR code,
-   or paste the link. A link opened from a text message fills it in;
-   nothing is sent before you tap *Rejoindre*. **Extension**: *J'ai reçu
-   une invitation*, then paste the link.
+2. **Android**: on the first screen, say whether it is a phone or a
+   tablet and pick a name, then scan the QR code (*Scanner le QR*), or
+   paste the link (*Saisir le code*). A link opened from a text message
+   fills it in; nothing is sent before you tap *Rejoindre*. **Extension**:
+   *J'ai reçu une invitation*, then paste the link.
 3. Wait for the admin's device to welcome you (it must be online). The
    admin sees your device's name and a short fingerprint: compare it aloud
    if you can.
@@ -264,19 +266,36 @@ The admin sees who writes to you and when, never what.
 
 ## Everyday use
 
+- **Home** (Android app and extension popup): a strip of my devices and
+  services, then *Messages*, one line per person with the last message and
+  an unread count. A conversation with a person reaches all their
+  reachable devices; only their **main device** notifies and downloads
+  files by itself, the others count unread messages, and what is read on
+  one of my devices is read on all of them. Choose the main device in
+  *Mes appareils* (my devices), where devices are also renamed and
+  removed.
 - **Android**: *Share* from any app to OldTown (texts, links, photos,
-  files), to one of my devices or to another person; or the conversation
-  screen. Other people sit in a side bar, with their unread count; writing
-  to a person reaches all their reachable devices. Received
-  items come as notifications with *Copy* and *Open*.
+  files: several files go as one message, with an optional caption); or
+  the paperclip of a conversation, which opens a photo grid in place of
+  the keyboard (*Photos* and *Documents* for the system pickers). Photos
+  and videos show as a mosaic; tap to view or download, *Tout
+  télécharger* for all. Received items come as notifications with *Copy*
+  and *Open*. Settings → *Ma photo* sets a profile photo, sent encrypted
+  to the people you are linked to.
 - **Extension**: right-click a page, link, selection or image → *Envoyer à
   OldTown*; `Alt+Shift+S` sends the current tab, `Alt+Shift+V` the
-  clipboard; the popup lists conversations per device, and other people in a
-  side bar. Chrome must be running to receive; the relay keeps messages for 7 days.
+  clipboard, to the last conversation opened (otherwise to my main
+  device); in the popup, the paperclip or a drop adds several files to
+  one message. Chrome must be running to receive; the relay keeps messages
+  for 7 days.
+- **Errors** say what to do in plain words, on the message or line they
+  concern, with *Réessayer* (retry) where it helps; every error can be
+  closed. The admin also gets a *Détails* (details) with the technical
+  text.
 - **One-time codes** (optional): [otp-relay](tools/otp-relay/README.md)
   watches a mailbox over IMAP IDLE and publishes the codes it finds on a
   local Unix socket; `ot otp-bridge` reads them and sends each one,
-  encrypted, to chosen devices. The extension copies a
+  encrypted, to my devices or to a person (only the main device notifies). The extension copies a
   received code; it fills the page's code field by itself only when the
   sender is authenticated (DMARC), the active tab is on the sender's site
   (same registrable domain) and access to HTTPS pages was granted, in the
