@@ -150,7 +150,9 @@ interface Pending {
                 @if (postError(item); as pe) {
                   <app-error-state
                     [error]="pe.error"
+                    [closable]="!fileExpired(item, pe.file)"
                     (act)="onFileAction($event, item, pe.file)"
+                    (closed)="onFileAction('cancel', item, pe.file)"
                     (click)="$event.stopPropagation()"
                   />
                 }
@@ -158,6 +160,7 @@ interface Pending {
                   <app-error-state
                     [error]="$any(allFailed()).error"
                     (act)="onAllAction($event, item)"
+                    (closed)="allFailed.set(undefined)"
                     (click)="$event.stopPropagation()"
                   />
                 }
@@ -178,7 +181,9 @@ interface Pending {
                 @if (fileError(item, f); as e) {
                   <app-error-state
                     [error]="e"
+                    [closable]="!fileExpired(item, f)"
                     (act)="onFileAction($event, item, f)"
+                    (closed)="onFileAction('cancel', item, f)"
                     (click)="$event.stopPropagation()"
                   />
                 }
@@ -245,7 +250,11 @@ interface Pending {
                 <span class="name">{{ t.name }}</span>
               </span>
               @if (uploadError(t); as e) {
-                <app-error-state [error]="e" (act)="onUploadAction($event, t)" />
+                <app-error-state
+                  [error]="e"
+                  (act)="onUploadAction($event, t)"
+                  (closed)="onUploadAction('cancel', t)"
+                />
               } @else {
                 <span class="meta small">{{ percent(t) }} %</span>
                 <progress class="thin" [value]="t.done" [max]="t.total || 1"></progress>
@@ -261,7 +270,12 @@ interface Pending {
     } @else {
       <footer class="composer">
         @if (composerError(); as e) {
-          <app-error-state class="notice" [error]="e" (act)="onComposerAction($event)" />
+          <app-error-state
+            class="notice"
+            [error]="e"
+            (act)="onComposerAction($event)"
+            (closed)="composerError.set(undefined)"
+          />
         } @else if (notice(); as n) {
           <p class="small muted notice">{{ n }}</p>
         }
@@ -1025,6 +1039,10 @@ export class ChatComponent {
     if (!kind) return undefined;
     const error = userError(kind, context, f.error);
     return error.text || error.actions.length ? error : undefined;
+  }
+
+  protected fileExpired(item: Item, f: FileView): boolean {
+    return isExpired(f, item.createdAt) || storedKind(f.errorKind, f.error) === 'file_expired';
   }
 
   protected postError(item: Item): { file: FileView; error: UserError } | undefined {

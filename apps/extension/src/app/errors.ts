@@ -5,11 +5,53 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
 
 import { BRIEF_MS, type ErrorAction, type UserError, actionLabel } from '../shared/user-error';
+import { IconComponent } from './icon';
+
+export function closesItself(error: UserError): boolean {
+  return error.actions.includes('cancel') || error.actions.includes('ok');
+}
+
+@Component({
+  selector: 'app-error-close',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
+  template: `
+    <button type="button" title="Fermer" aria-label="Fermer" (click)="dismiss.emit()">
+      <app-icon name="x" [size]="16" />
+    </button>
+  `,
+  styles: `
+    :host {
+      display: inline-flex;
+      flex: none;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border: 0;
+      padding: 0;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--close-color, var(--muted));
+      cursor: pointer;
+    }
+    button:hover {
+      background: var(--hover);
+    }
+  `,
+})
+export class ErrorCloseComponent {
+  readonly dismiss = output<void>();
+}
 
 @Component({
   selector: 'app-error-details',
@@ -95,18 +137,24 @@ export class ErrorActionsComponent {
 @Component({
   selector: 'app-error-banner',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorActionsComponent, ErrorDetailsComponent],
+  imports: [ErrorActionsComponent, ErrorCloseComponent, ErrorDetailsComponent],
   template: `
     <div class="line">
       <span class="msg">{{ error().text }}</span>
       <app-error-actions [actions]="error().actions" [labels]="labels()" (act)="act.emit($event)" />
+      @if (!closesItself(error())) {
+        <app-error-close (dismiss)="close()" />
+      }
     </div>
     @if (error().detail; as d) {
       <app-error-details [detail]="d" />
     }
   `,
-  host: { role: 'alert' },
+  host: { role: 'alert', '[class.hidden]': 'hidden()' },
   styles: `
+    :host.hidden {
+      display: none;
+    }
     :host {
       display: block;
       padding: 10px 10px 10px 14px;
@@ -114,6 +162,7 @@ export class ErrorActionsComponent {
       background: var(--warning);
       font-size: var(--text-small);
       --action-color: var(--warning-fg);
+      --close-color: var(--warning-fg);
     }
     .line {
       display: flex;
@@ -131,32 +180,56 @@ export class ErrorBannerComponent {
   readonly error = input.required<UserError>();
   readonly labels = input<ActionLabels>({});
   readonly act = output<ErrorAction>();
+  readonly closed = output<void>();
+  protected readonly hidden = linkedSignal({ source: this.error, computation: () => false });
+  protected readonly closesItself = closesItself;
+
+  protected close(): void {
+    this.hidden.set(true);
+    this.closed.emit();
+  }
 }
 
 @Component({
   selector: 'app-error-state',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorActionsComponent, ErrorDetailsComponent],
+  imports: [ErrorActionsComponent, ErrorCloseComponent, ErrorDetailsComponent],
   template: `
-    <div class="line">
-      @if (error().text; as t) {
-        <span class="msg" [class.quiet]="quiet()">{{ t }}</span>
+    <div class="row">
+      <div class="line">
+        @if (error().text; as t) {
+          <span class="msg" [class.quiet]="quiet()">{{ t }}</span>
+        }
+        <app-error-actions [actions]="error().actions" (act)="act.emit($event)" />
+      </div>
+      @if (closable() && !closesItself(error())) {
+        <app-error-close (dismiss)="close()" />
       }
-      <app-error-actions [actions]="error().actions" (act)="act.emit($event)" />
     </div>
     @if (error().detail; as d) {
       <app-error-details [detail]="d" />
     }
   `,
+  host: { '[class.hidden]': 'hidden()' },
   styles: `
+    :host.hidden {
+      display: none;
+    }
     :host {
       display: block;
       font-size: var(--text-small);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
     }
     .line {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
+      flex: 1;
+      min-width: 0;
       gap: var(--space-xs) var(--space-sm);
     }
     .msg {
@@ -169,7 +242,17 @@ export class ErrorBannerComponent {
 })
 export class ErrorStateComponent {
   readonly error = input.required<UserError>();
+  readonly closable = input(true);
   readonly act = output<ErrorAction>();
+  readonly closed = output<void>();
+  protected readonly hidden = linkedSignal({ source: this.error, computation: () => false });
+  protected readonly closesItself = closesItself;
+
+  protected close(): void {
+    this.hidden.set(true);
+    this.closed.emit();
+  }
+
   protected readonly quiet = computed(() => {
     const e = this.error();
     return e.class === 'passing' || (e.class === 'silent' && e.actions.length === 0);
@@ -209,12 +292,15 @@ export class BriefMessages {
 @Component({
   selector: 'app-brief',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorActionsComponent],
+  imports: [ErrorActionsComponent, ErrorCloseComponent],
   template: `
     @if (briefs.current(); as b) {
       <div class="brief" role="status">
         <span class="msg">{{ b.error.text }}</span>
         <app-error-actions [actions]="b.error.actions" (act)="briefs.act($event)" />
+        @if (!closesItself(b.error)) {
+          <app-error-close (dismiss)="briefs.dismiss()" />
+        }
       </div>
     }
   `,
@@ -241,6 +327,7 @@ export class BriefMessages {
       font-size: var(--text-small);
       pointer-events: auto;
       --action-color: var(--screen);
+      --close-color: var(--screen);
     }
     .msg {
       flex: 1;
@@ -250,4 +337,5 @@ export class BriefMessages {
 })
 export class BriefComponent {
   protected readonly briefs = inject(BriefMessages);
+  protected readonly closesItself = closesItself;
 }
