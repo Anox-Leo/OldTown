@@ -547,11 +547,12 @@ impl Store {
         if recipients.is_empty() {
             return Err(StoreError::NoRecipient);
         }
-        let used: i64 =
-            sqlx::query_scalar("SELECT COALESCE(SUM(size), 0) FROM blobs WHERE expires_at > ?")
-                .bind(now)
-                .fetch_one(&mut *tx)
-                .await?;
+        let used: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size), 0) FROM blobs WHERE expires_at > ? AND retrieved_at IS NULL",
+        )
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?;
         if (used as u64).saturating_add(blob.size) > quota {
             return Err(StoreError::QuotaExceeded);
         }
@@ -559,7 +560,7 @@ impl Store {
         if role != Role::Admin {
             let mine: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(SUM(b.size), 0) FROM blobs b JOIN devices d ON d.id = b.owner_id
-                 WHERE d.user_id = ? AND b.expires_at > ?",
+                 WHERE d.user_id = ? AND b.expires_at > ? AND b.retrieved_at IS NULL",
             )
             .bind(user.as_str())
             .bind(now)
@@ -674,7 +675,7 @@ impl Store {
 
     pub async fn blob_done(&self, id: &BlobId, device: &DeviceId, now: i64) -> Result<bool> {
         let mut tx = self.begin_write().await?;
-        sqlx::query(
+        let first = sqlx::query(
             "UPDATE blob_recipients SET done_at = ?
              WHERE blob_id = ? AND device_id = ? AND done_at IS NULL",
         )
@@ -682,7 +683,9 @@ impl Store {
         .bind(id.as_str())
         .bind(device.as_str())
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
+            > 0;
         let waiting: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM blob_recipients r JOIN devices d ON d.id = r.device_id
              WHERE r.blob_id = ? AND r.done_at IS NULL AND d.revoked_at IS NULL",
@@ -691,7 +694,19 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(waiting == 0)
+        Ok(first && waiting == 0)
+    }
+
+    pub async fn keep_blob(&self, id: &BlobId, now: i64, until: i64) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "UPDATE blobs SET retrieved_at = ?, expires_at = MAX(expires_at, ?)
+             WHERE id = ? AND retrieved_at IS NULL RETURNING expires_at",
+        )
+        .bind(now)
+        .bind(until)
+        .bind(id.as_str())
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     pub async fn delete_blob(&self, id: &BlobId) -> Result<bool> {
@@ -706,9 +721,13 @@ impl Store {
         let mut tx = self.begin_write().await?;
         let ids: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM blobs b WHERE b.expires_at <= ?1
-                OR (b.completed_at IS NOT NULL AND NOT EXISTS (
-                    SELECT 1 FROM blob_recipients r JOIN devices d ON d.id = r.device_id
-                    WHERE r.blob_id = b.id AND r.done_at IS NULL AND d.revoked_at IS NULL))",
+                OR (b.completed_at IS NOT NULL AND b.retrieved_at IS NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM blob_recipients r JOIN devices d ON d.id = r.device_id
+                        WHERE r.blob_id = b.id AND r.done_at IS NULL AND d.revoked_at IS NULL)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM blob_recipients r
+                        WHERE r.blob_id = b.id AND r.done_at IS NOT NULL))",
         )
         .bind(now)
         .fetch_all(&mut *tx)

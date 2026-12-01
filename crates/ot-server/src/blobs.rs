@@ -382,8 +382,9 @@ async fn done(
             "fichier pas encore entièrement déposé",
         ));
     }
-    if inner.store.blob_done(&blob.id, &device, now_ms()).await? {
-        relay.remove_blob(&blob.id, "done").await?;
+    let now = now_ms();
+    if inner.store.blob_done(&blob.id, &device, now).await? {
+        relay.retrieved_blob(&blob.id, now).await?;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

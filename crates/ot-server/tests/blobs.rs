@@ -40,6 +40,23 @@ async fn setup() -> Setup {
     setup_with(|dir| Config { blob_dir: dir.to_owned(), ..test_config() }).await
 }
 
+async fn setup_without_keep() -> Setup {
+    setup_with(|dir| Config {
+        blob_dir: dir.to_owned(),
+        blob_keep: Duration::ZERO,
+        ..test_config()
+    })
+    .await
+}
+
+async fn get_chunk(s: &Setup, dev: &TestDevice, id: &BlobId, i: u32) -> HttpResponse {
+    signed(&s.server, dev, "GET", &format!("/v1/blobs/{id}/chunks/{i}"), b"").await
+}
+
+async fn done(s: &Setup, dev: &TestDevice, id: &BlobId) -> HttpResponse {
+    signed(&s.server, dev, "POST", &format!("/v1/blobs/{id}/done"), b"").await
+}
+
 fn create_body(to: &[&TestDevice]) -> Vec<u8> {
     let req = CreateBlob {
         size: SIZE,
@@ -75,8 +92,8 @@ fn chunk_files(s: &Setup, id: &BlobId) -> usize {
 }
 
 #[tokio::test]
-async fn upload_then_download_then_done_deletes_everything() {
-    let s = setup().await;
+async fn upload_then_download_then_done_deletes_everything_without_keep() {
+    let s = setup_without_keep().await;
     let id = create(&s, &s.mac, &[&s.phone]).await;
 
     assert_eq!(put(&s, &s.mac, &id, 1, &chunk(1)).await.status, 204);
@@ -102,13 +119,60 @@ async fn upload_then_download_then_done_deletes_everything() {
 
 #[tokio::test]
 async fn deleted_only_when_every_recipient_is_done() {
-    let s = setup().await;
+    let s = setup_without_keep().await;
     let id = create(&s, &s.mac, &[]).await;
     upload_all(&s, &id).await;
     let done = format!("/v1/blobs/{id}/done");
     assert_eq!(signed(&s.server, &s.phone, "POST", &done, b"").await.status, 204);
     assert_eq!(status(&s, &s.windows, &id).await.status, 200);
     assert_eq!(signed(&s.server, &s.windows, "POST", &done, b"").await.status, 204);
+    assert_eq!(chunk_files(&s, &id), 0);
+    s.server.stop().await;
+}
+
+#[tokio::test]
+async fn retrieved_file_stays_downloadable_outside_the_quotas() {
+    let s = setup_with(|dir| Config { blob_dir: dir.to_owned(), blob_quota: 100, ..test_config() })
+        .await;
+    let id = create(&s, &s.mac, &[&s.phone]).await;
+    upload_all(&s, &id).await;
+    let before: BlobStatus = status(&s, &s.phone, &id).await.json();
+    assert_eq!(done(&s, &s.phone, &id).await.status, 204);
+
+    let after: BlobStatus = status(&s, &s.phone, &id).await.json();
+    assert!(after.expires_at >= before.expires_at);
+    for i in 0..3 {
+        let res = get_chunk(&s, &s.phone, &id, i).await;
+        assert_eq!((res.status, res.body), (200, chunk(i)));
+    }
+    assert_eq!(done(&s, &s.phone, &id).await.status, 204);
+    s.server.relay.purge_once().await.unwrap();
+    assert_eq!(chunk_files(&s, &id), 3);
+    assert_eq!(get_chunk(&s, &s.windows, &id, 0).await.error(), HttpErrorCode::Forbidden);
+
+    let next = create(&s, &s.mac, &[&s.phone]).await;
+    assert_eq!(status(&s, &s.mac, &next).await.status, 200);
+    s.server.stop().await;
+}
+
+#[tokio::test]
+async fn retrieved_file_goes_once_kept_long_enough() {
+    let keep = Duration::from_secs(1);
+    let s = setup_with(|dir| Config {
+        blob_dir: dir.to_owned(),
+        blob_ttl: Duration::from_millis(500),
+        blob_keep: keep,
+        ..test_config()
+    })
+    .await;
+    let id = create(&s, &s.mac, &[&s.phone]).await;
+    upload_all(&s, &id).await;
+    assert_eq!(done(&s, &s.phone, &id).await.status, 204);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(get_chunk(&s, &s.phone, &id, 0).await.status, 200);
+    tokio::time::sleep(keep).await;
+    assert_eq!(status(&s, &s.phone, &id).await.error(), HttpErrorCode::NotFound);
+    s.server.relay.purge_once().await.unwrap();
     assert_eq!(chunk_files(&s, &id), 0);
     s.server.stop().await;
 }

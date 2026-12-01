@@ -24,8 +24,11 @@ journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
   `<blob_dir>/<blob_id>/`, écrit sous un nom temporaire, synchronisé puis
   renommé, et noté en base seulement après. Au démarrage, les `.tmp` et les
   dossiers inconnus de la base sont effacés (seulement les noms
-  `blob_<ULID>`). Suppression quand tous les destinataires actifs ont dit
-  `done`, à l'annulation, ou à l'expiration (purge).
+  `blob_<ULID>`). Quand tous les destinataires actifs ont dit `done`, le
+  blob reste téléchargeable `blob_keep` de plus (24 h, `retrieved_at`,
+  échéance repoussée, hors des quotas ; `0` : effacé aussitôt). Suppression
+  à l'annulation ou à l'expiration (purge), ou dès la fin du dépôt si tous
+  ses destinataires sont retirés sans l'avoir pris.
 - Personnes et réseau (`users.rs`, `session/people.rs`, étape 10) : chaque
   appareil appartient à une personne (`admin`, `member`, `service`) ; le
   routage (`store::route`, pour `send` comme pour les blobs) n'accepte qu'un
