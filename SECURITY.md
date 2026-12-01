@@ -21,7 +21,7 @@ vulnerability*), not a public issue.
 | A relay adding a device of its own | Make it appear in `ot devices` (flagged "outside the group"); it receives nothing readable and its messages are rejected. |
 | Anyone who can reach the relay | Open at most 16 unauthenticated connections per IP (256 in total), 10 s each; fail authentication, try pairing tokens (80 bits, 10 minutes, single use) or sign file requests badly 30 times in a row, then once every 10 s, before being refused. |
 | A device of my group | Read and write like my other devices, add a device, rotate the group key: a group serves one person. |
-| Another person on the same relay | Read and write in their own group; write to the people they are linked to and see their names, reachable devices and presence. Not read my group, invite, link or see anyone else: the relay refuses (`forbidden`, `not_allowed`). |
+| Another person on the same relay | Read and write in their own group; write to the people they are linked to and see their names, profile photos, reachable devices and presence. Not read my group, invite, link or see anyone else: the relay refuses (`forbidden`, `not_allowed`). |
 | A service | Write one way to the people it is linked to; anyone can mute it. It has no group key and reads nothing. |
 | The admin, who also hosts the relay | See everyone's metadata (who writes to whom, when, sizes), certify people, set links, revoke. Not read what other people write, unless they send it to the admin. Whoever runs a code bridge for someone reads that person's mailbox. |
 | A relay showing a false directory | Hide a directory update (a removed device keeps receiving while the relay delivers to it), or deliver a message from a certified person who is not linked. Not invent a person or a device, replace a certificate, shorten or fork a roster log: clients check every certificate and log entry against the admin's anchor, and report a fork of their own roster. |
@@ -57,6 +57,11 @@ vulnerability*), not a public issue.
   SHA-256, single use, 48 h.
 - One-time codes from another person are never copied or filled
   automatically, only from my own devices or a service.
+- Profile photos are end-to-end encrypted like messages, sent only to my
+  own devices and to the people I am linked to, and bounded in size. "Read"
+  markers travel only between my own devices, under my group key: other
+  people never learn when I read them. Renaming a device re-signs my
+  roster without rotating the group key.
 - Group key rotation that excludes a device; old keys kept 7 days, then
   forgotten. Secrets zeroized in memory, never logged.
 - Relay: Ed25519 challenge authentication with a domain prefix and
@@ -67,14 +72,18 @@ vulnerability*), not a public issue.
   hardened systemd unit and a shell-less container image.
 - Files: chunks encrypted under a per-file key (RustCrypto STREAM), SHA-256
   checked before a file becomes visible, signed HTTP requests (time window,
-  single-use nonce), size and total quota, deletion after delivery or 48 h,
-  received names sanitized.
+  single-use nonce), size and total quota, deletion 48 h after upload (or
+  24 h after the last recipient downloaded it, to allow a new download),
+  received names sanitized. A message with several files gives each file
+  its own key; its small thumbnails travel inside the encrypted message.
 - Android: secrets encrypted with AES-256-GCM by a non-exportable Keystore
   key, backups disabled, no cleartext traffic, only `http(s)` links opened.
 - Extension: keys generated and used in WebAssembly, stored encrypted;
   messages accepted only from the extension's own pages; strict CSP; host
   permissions requested origin by origin; received files decrypted on the
-  fly and shown sandboxed, never written to disk unless downloaded.
+  fly and shown sandboxed, never written to disk unless downloaded; *Save
+  as* on such a tab goes through the `downloads` permission, from a local
+  `blob:` copy.
 - One-time codes: otp-relay opens the mailbox read-only (`BODY.PEEK`, never
   marks mail read), keeps the app password in a `0600` file, masks codes in
   its logs and serves them on a `0600` Unix socket checked by peer UID; it
