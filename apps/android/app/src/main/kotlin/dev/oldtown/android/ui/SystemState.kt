@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.runtime.mutableStateListOf
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -13,10 +14,25 @@ object SystemState {
     private const val PERMISSIONS_ASKED = "permissions_asked_v1"
     private const val KEYBOARD_HEIGHT = "keyboard_height_px"
 
+    @Volatile
+    var askedThisRun = false
+        private set
+
+    val dismissed = mutableStateListOf<String>()
+
+    fun dismiss(key: String) {
+        if (key !in dismissed) dismissed.add(key)
+    }
+
+    fun forgetDismissed(prefix: String) {
+        dismissed.removeAll { it.startsWith(prefix) }
+    }
+
     fun firstLaunch(context: Context): Boolean {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         if (prefs.getBoolean(PERMISSIONS_ASKED, false)) return false
         prefs.edit { putBoolean(PERMISSIONS_ASKED, true) }
+        askedThisRun = true
         return true
     }
 

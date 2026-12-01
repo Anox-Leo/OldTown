@@ -52,14 +52,13 @@ import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.OtException
 import dev.oldtown.core.QrKind
 import dev.oldtown.core.classifyQr
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.core.join
 import dev.oldtown.core.joinInvite
 import kotlinx.coroutines.launch
 
 private enum class Step { Intro, Scan, Manual }
 
-private const val JOIN_FAILED = "L'ajout de ce téléphone n'a pas abouti. Recommencez avec un nouveau code."
-private const val INVITE_FAILED = "L'invitation n'a pas abouti. Demandez-en une nouvelle."
 
 @Composable
 fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
@@ -72,7 +71,9 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
     var code by rememberSaveable { mutableStateOf("") }
     var needsServer by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
+    var last by remember { mutableStateOf<CodeEntry?>(null) }
+    val here = ErrorContext(ErrorPlace.JOIN, admin = false)
 
     fun joinWith(entry: CodeEntry) {
         when (entry) {
@@ -81,13 +82,14 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                 return
             }
             CodeEntry.Invalid -> {
-                error = "Ce n'est pas un code OldTown."
+                error = userError(ErrorKind.BAD_CODE, here)
                 return
             }
             else -> Unit
         }
         busy = true
         error = null
+        last = entry
         step = Step.Intro
         scope.launch {
             try {
@@ -98,11 +100,23 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                 }
                 RelayHub.reload(context)
                 RelayHub.ensureStarted(context)
-            } catch (_: OtException) {
-                error = if (entry is CodeEntry.Invite) INVITE_FAILED else JOIN_FAILED
+            } catch (e: OtException) {
+                val place = if (entry is CodeEntry.Invite) ErrorPlace.INVITE else ErrorPlace.JOIN
+                error = userError(e, here.copy(place = place))
             } finally {
                 busy = false
             }
+        }
+    }
+
+    val onAction: (ErrorAction) -> Unit = { action ->
+        error = null
+        when (action) {
+            ErrorAction.RETRY, ErrorAction.RESTART -> last?.let(::joinWith)
+            ErrorAction.RESCAN -> step = Step.Scan
+            ErrorAction.TYPE_CODE -> step = Step.Manual
+            ErrorAction.CAMERA_SETTINGS -> SystemState.openAppSettings(context)
+            else -> Unit
         }
     }
 
@@ -119,15 +133,15 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
             is QrKind.Join -> joinWith(CodeEntry.Join(k.serverUrl, k.code))
             is QrKind.Invite -> joinWith(CodeEntry.Invite(k.serverUrl, k.code))
             is QrKind.Sponsor -> {
-                error = "Ce QR se scanne depuis un appareil déjà ajouté."
+                error = userError(ErrorKind.WRONG_QR, here)
                 step = Step.Intro
             }
             is QrKind.Invalid -> {
-                error = "Ce code n'est plus valable."
+                error = userError(ErrorKind.BAD_CODE, here, k.reason)
                 step = Step.Intro
             }
             QrKind.Unknown -> {
-                error = "Ce n'est pas un QR OldTown."
+                error = userError(ErrorKind.NOT_OLDTOWN_QR, here)
                 step = Step.Intro
             }
         }
@@ -156,7 +170,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                     KindChooser(kind) { kind = it }
                     SectionLabel("Son nom")
                     OtTextField(name, { name = it.take(64) }, "Pixel", modifier = Modifier.testTag("device-name"))
-                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground) }
+                    error?.let { ErrorState(it, onAction, { error = null }, Modifier.testTag("join-error")) }
                     Spacer(Modifier.height(4.dp))
                     OtButton(
                         "Scanner le QR",
@@ -186,7 +200,11 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
-                    QrScanner(onResult = ::scanned, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+                    QrScanner(
+                        onResult = ::scanned,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                        onTypeCode = { step = Step.Manual },
+                    )
                     OtButton("Saisir le code à la place", { step = Step.Manual }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary)
                 }
                 Step.Manual -> {
@@ -208,7 +226,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
                         SectionLabel("Adresse")
                         OtTextField(server, { server = it.trim(); error = null }, "wss://…", mono = true)
                     }
-                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground) }
+                    error?.let { ErrorState(it, onAction, { error = null }, Modifier.testTag("join-error")) }
                     OtButton(
                         "Rejoindre",
                         { joinWith(readCode(code, server) { classifyQr(it) }) },

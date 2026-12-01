@@ -47,13 +47,26 @@ fun relativeTime(ms: Long): String {
     }
 }
 
-internal fun openFile(context: Context, uri: String, mime: String) {
-    runCatching { context.startActivity(FileTransfers.openIntent(uri, mime)) }
+internal fun isReadable(context: Context, uri: String): Boolean = try {
+    context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.use { true } ?: false
+} catch (_: SecurityException) {
+    false
+} catch (_: java.io.IOException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
+}
+
+internal fun openFile(context: Context, uri: String, mime: String): Boolean = try {
+    context.startActivity(FileTransfers.openIntent(uri, mime))
+    true
+} catch (_: android.content.ActivityNotFoundException) {
+    false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ItemSheet(item: Received, onDismiss: () -> Unit) {
+internal fun ItemSheet(item: Received, onDismiss: () -> Unit, onNoApp: (String, String) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -71,7 +84,7 @@ internal fun ItemSheet(item: Received, onDismiss: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             val file = item.file
             if (file != null) {
-                FileSheetBody(item, file, onDismiss)
+                FileSheetBody(item, file, onDismiss, onNoApp)
                 return@Column
             }
             androidx.compose.foundation.text.selection.SelectionContainer {
@@ -105,7 +118,12 @@ internal fun ItemSheet(item: Received, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun FileSheetBody(item: Received, file: dev.oldtown.core.FileItem, onDismiss: () -> Unit) {
+private fun FileSheetBody(
+    item: Received,
+    file: dev.oldtown.core.FileItem,
+    onDismiss: () -> Unit,
+    onNoApp: (String, String) -> Unit,
+) {
     val context = LocalContext.current
     Text(file.name, style = MaterialTheme.typography.bodyLarge, color = Ot.colors.foreground)
     Text(
@@ -129,7 +147,7 @@ private fun FileSheetBody(item: Received, file: dev.oldtown.core.FileItem, onDis
                     onDismiss()
                 }, Modifier.weight(1f), icon = OtIcons.Download)
                 FileAction.OPEN -> OtButton("Ouvrir", {
-                    if (saved != null) openFile(context, saved, file.mime)
+                    if (saved != null && !openFile(context, saved, file.mime)) onNoApp(saved, file.mime)
                     onDismiss()
                 }, Modifier.weight(1f), icon = OtIcons.External)
                 FileAction.SHARE -> OtIconButton(OtIcons.Share2, "Partager", {

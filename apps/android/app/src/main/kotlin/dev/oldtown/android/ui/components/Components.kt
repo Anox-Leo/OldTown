@@ -347,19 +347,19 @@ fun Banner(
     kind: BannerKind = BannerKind.Info,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val c = Ot.colors
-    val (bg, border, fg) = when (kind) {
-        BannerKind.Info -> Triple(c.groupedCard, c.border, c.foreground)
-        BannerKind.Warning -> Triple(c.warning, c.warningBorder, c.warningForeground)
-        BannerKind.Danger -> Triple(c.danger, c.dangerBorder, c.dangerForeground)
+    val (bg, fg) = when (kind) {
+        BannerKind.Info -> c.groupedCard to c.foreground
+        BannerKind.Warning -> c.warning to c.warningForeground
+        BannerKind.Danger -> c.danger to c.dangerForeground
     }
     Row(
         Modifier
             .fillMaxWidth()
             .clip(OtShapes.control)
             .background(bg)
-            .border(1.dp, border, OtShapes.control)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -377,6 +377,7 @@ fun Banner(
                 modifier = Modifier.clip(OtShapes.control).clickable(onClick = onAction).padding(6.dp),
             )
         }
+        if (onDismiss != null) DismissButton(onDismiss, fg)
     }
 }
 

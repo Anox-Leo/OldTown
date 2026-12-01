@@ -44,6 +44,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,9 +55,11 @@ import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
-import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.notify.isPrimary
+import dev.oldtown.android.relay.PairingFailure
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.Banner
+import dev.oldtown.android.ui.components.ErrorBanner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.Logo
@@ -81,6 +84,7 @@ fun connectionLabel(hub: HubState): Pair<String, Color> {
             if (conn.failures >= Notifications.UNREACHABLE_AFTER) "Injoignable" to c.dangerForeground
             else "Reconnexion…" to c.warningForeground
         is Connection.AuthFailed -> "Refusé" to c.dangerForeground
+        is Connection.StartFailed -> "Arrêté" to c.dangerForeground
         Connection.Connecting -> "Connexion…" to c.muted
         Connection.Stopped -> "Arrêté" to c.muted
     }
@@ -111,11 +115,23 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             Logo(26.dp)
             Spacer(Modifier.weight(1f))
             GhostIcon(OtIcons.Devices, "Mes appareils", { open(Screen.MyDevices) })
-            GhostIcon(OtIcons.Settings, "Réglages", { open(Screen.Settings) })
+            Box {
+                GhostIcon(OtIcons.Settings, "Réglages", { open(Screen.Settings) })
+                if (settingsDot(hub)) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-8).dp, y = 8.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Ot.colors.primary)
+                            .testTag("settings-dot"),
+                    )
+                }
+            }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Alerts(hub, notifications, battery)
-            if (hub.transfers.isNotEmpty()) Transfers(hub.transfers)
         }
         if (entries.isNotEmpty()) {
             Band(entries, presence) { open(Screen.Conversation(it)) }
@@ -124,7 +140,7 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             "Messages",
             style = MaterialTheme.typography.titleLarge,
             color = Ot.colors.foreground,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = BAND_START, end = 16.dp, top = 8.dp, bottom = 12.dp),
         )
         LazyColumn(
             Modifier.fillMaxSize().testTag("conversations"),
@@ -141,18 +157,34 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
 
 private val BAND_START = 16.dp
 
+private val BAND_AVATAR = 68.dp
+
 private const val BAND_ENTRIES = 3.6f
+
+fun bandPitch(width: Dp, start: Dp = BAND_START, avatar: Dp = BAND_AVATAR): Dp =
+    (width - start - avatar / 2) / (BAND_ENTRIES - 0.5f)
+
+fun bandShift(pitch: Dp, start: Dp = BAND_START, avatar: Dp = BAND_AVATAR): Dp = start - (pitch - avatar) / 2
 
 @Composable
 private fun Band(entries: List<BandEntry>, presence: Map<String, Boolean>?, onOpen: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = (maxWidth - BAND_START) / BAND_ENTRIES
+        val pitch = bandPitch(maxWidth)
+        val shift = bandShift(pitch)
         LazyRow(
-            Modifier.fillMaxWidth().testTag("band"),
-            contentPadding = PaddingValues(start = BAND_START, top = 4.dp, bottom = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val dx = shift.roundToPx()
+                    val width = constraints.maxWidth - dx
+                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place(dx, 0) }
+                }
+                .testTag("band"),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
         ) {
             items(entries, key = { "b:" + it.channel }) { e ->
-                BandItem(e, width, online = e.kind != DeviceKind.SERVICE && presence?.get(e.channel) == true) { onOpen(e.channel) }
+                BandItem(e, pitch, online = e.kind != DeviceKind.SERVICE && presence?.get(e.channel) == true) { onOpen(e.channel) }
             }
         }
     }
@@ -173,7 +205,7 @@ private fun BandItem(e: BandEntry, width: Dp, online: Boolean, onClick: () -> Un
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {
-            Avatar(e.kind, e.color, size = 56.dp, online = online)
+            Avatar(e.kind, e.color, size = BAND_AVATAR, online = online)
             if (unread) {
                 Count(
                     e.unread,
@@ -184,12 +216,12 @@ private fun BandItem(e: BandEntry, width: Dp, online: Boolean, onClick: () -> Un
         }
         Text(
             e.name,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium),
             color = Ot.colors.foreground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().testTag("band-name"),
+            modifier = Modifier.widthIn(max = BAND_AVATAR + BAND_START * 2).testTag("band-name"),
         )
     }
 }
@@ -312,84 +344,67 @@ private suspend fun loadPresence(context: Context): Map<String, Boolean>? = try 
     null
 }
 
+private const val NOTIFICATIONS_KEY = "notifications"
+
+private const val BATTERY_KEY = "battery"
+
+fun settingsDot(hub: HubState): Boolean =
+    hub.isAdmin && (hub.alerts.isNotEmpty() || hub.lostItems > 0 || hub.storageError != null)
+
 @Composable
 private fun Alerts(hub: HubState, notifications: Boolean, battery: Boolean) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val primary = isPrimary(hub.me, hub.device?.deviceId) || SystemState.askedThisRun
+    val here = ErrorContext(ErrorPlace.CONNECTION, admin = hub.isAdmin, primary = primary)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val conn = hub.connection
-        if (hub.group == null && hub.invitePending) {
-            Banner(
-                "Invitation envoyée : l'appareil de l'admin qui vous a invité doit être en ligne pour vous accueillir.",
-                BannerKind.Warning,
-            )
-        } else if (hub.group == null) {
-            Banner(
-                "Appairage en cours : le parrain doit être en ligne pour envoyer le groupe à ce téléphone.",
-                BannerKind.Warning,
-            )
-        }
-        if (hub.alerts.isNotEmpty()) {
-            val n = hub.alerts.size
-            Banner(
-                "Annuaire : $n alerte" + (if (n > 1) "s" else "") + ", voir les réglages.",
-                BannerKind.Danger,
-            )
-        }
-        if (conn is Connection.AuthFailed) {
-            Banner("Le relais refuse ce téléphone (révoqué ?) : ${conn.message}", BannerKind.Danger)
-        }
-        if (conn is Connection.Reconnecting && conn.failures >= Notifications.UNREACHABLE_AFTER) {
-            Banner(
-                "Relais injoignable. Tailscale est-il connecté sur ce téléphone ?",
-                BannerKind.Danger,
-                "Réessayer",
-            ) { RelayHub.restart(context) }
-        }
-        if (!notifications) {
-            Banner("Notifications désactivées : rien ne s'affichera à la réception.", BannerKind.Warning, "Activer") {
-                SystemState.openNotificationSettings(context)
-            }
-        }
-        if (!battery) {
-            Banner("Optimisation de batterie active : les messages peuvent attendre le réveil.", BannerKind.Info, "Corriger") {
-                SystemState.requestBatteryExemption(context)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Transfers(transfers: List<Transfer>) {
-    Column(
-        Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (t in transfers) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    (if (t.upload) "↑ " else "↓ ") + t.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ot.colors.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+        if (hub.group == null) {
+            val failure = hub.pairingFailure
+            if (failure != null) {
+                val place = if (failure is PairingFailure.Invite) ErrorPlace.INVITE else ErrorPlace.JOIN
+                ErrorBanner(
+                    userError(failure.failure.kind, here.copy(place = place), failure.failure.detail),
+                    onAction = { if (it == ErrorAction.RESTART) scope.launch { RelayHub.forget(context) } },
+                    onDismiss = { RelayHub.setPairingFailure(null) },
+                    modifier = Modifier.testTag("pairing-failed"),
                 )
-                Text(
-                    if (t.total > 0) "${t.done * 100 / t.total} %" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Ot.colors.muted,
-                )
-            }
-            if (t.error != null) {
-                Text(t.error, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
+            } else if (hub.invitePending) {
+                Banner("Presque prêt : la personne qui vous a invité doit ouvrir OldTown pour vous accueillir.")
             } else {
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { if (t.total > 0) t.done.toFloat() / t.total else 0f },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(OtShapes.pill),
-                    color = Ot.colors.primary,
-                    trackColor = Ot.colors.screen,
-                    drawStopIndicator = {},
-                    gapSize = 0.dp,
+                Banner("Presque prêt : ouvrez OldTown sur votre autre appareil.")
+            }
+        }
+        ConnectionBanner(hub)
+        if (hub.lostItems > 0) {
+            val lost = userError(ErrorKind.LOST_ITEMS, here.copy(count = hub.lostItems))
+            if (lost.display == ErrorDisplay.BANNER) {
+                ErrorBanner(
+                    lost,
+                    onAction = { RelayHub.dismissLost(context) },
+                    onDismiss = { RelayHub.dismissLost(context) },
+                    modifier = Modifier.testTag("lost-items"),
+                )
+            }
+        }
+        if (!notifications && NOTIFICATIONS_KEY !in SystemState.dismissed) {
+            val off = userError(ErrorKind.NOTIFICATIONS_OFF, here)
+            if (off.text != null) {
+                ErrorBanner(
+                    off,
+                    onAction = { SystemState.openNotificationSettings(context) },
+                    onDismiss = { SystemState.dismiss(NOTIFICATIONS_KEY) },
+                )
+            }
+        }
+        if (!battery && BATTERY_KEY !in SystemState.dismissed) {
+            val restricted = userError(ErrorKind.BATTERY_RESTRICTED, here)
+            if (restricted.text != null) {
+                Banner(
+                    restricted.text,
+                    BannerKind.Info,
+                    ErrorAction.BATTERY_SETTINGS.label,
+                    onAction = { SystemState.requestBatteryExemption(context) },
+                    onDismiss = { SystemState.dismiss(BATTERY_KEY) },
                 )
             }
         }

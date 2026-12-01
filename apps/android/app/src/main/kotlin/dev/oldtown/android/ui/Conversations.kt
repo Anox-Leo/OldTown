@@ -259,6 +259,11 @@ private fun describe(files: List<FileItem>): Pair<Attachment, String>? {
     }
 }
 
+fun postSummary(item: Received): String {
+    val text = item.body.replace(SPACES, " ").trim()
+    return text.ifEmpty { describe(item.files.ifEmpty { listOfNotNull(item.file) })?.second.orEmpty() }
+}
+
 fun lastLine(item: Received): LastLine {
     val text = item.body.replace(SPACES, " ").trim().take(200)
     val files = item.files.ifEmpty { listOfNotNull(item.file) }

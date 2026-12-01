@@ -402,6 +402,8 @@ async fn files_both_ways() {
         crate::history(a_store.clone()).unwrap().into_iter().find(|i| i.msg_id == msg).unwrap();
     assert_eq!((item.body.as_str(), item.files.len()), ("deux pièces", 2), "un seul élément");
     assert_eq!(item.files[0].thumb.as_deref(), Some(&thumb[..]));
+    let originals: Vec<_> = item.files.iter().map(|f| f.saved_uri.as_deref()).collect();
+    assert_eq!(originals, [Some("content://media/images/2"), Some("content://media/files/3")]);
 }
 
 #[test]

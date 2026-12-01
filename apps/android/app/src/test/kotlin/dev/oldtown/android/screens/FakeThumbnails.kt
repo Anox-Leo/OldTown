@@ -29,7 +29,7 @@ fun fakePhoto(seed: Int, px: Int = 128): ImageBitmap {
     return bitmap
 }
 
-val FakeThumbnails = ThumbnailLoader { _, file -> if (file.isVisual) fakePhoto(file.uri.hashCode()) else null }
+val FakeThumbnails = ThumbnailLoader { _, file, _ -> if (file.isVisual) fakePhoto(file.uri.hashCode()) else null }
 
 fun fakePage(width: Int = 181, height: Int = 256): ImageBitmap {
     val bitmap = ImageBitmap(width, height)

@@ -277,6 +277,7 @@ impl OtClient {
     ) -> Result<String, OtError> {
         let to = parse_ids(&to)?;
         let to_user = to_user.as_deref().map(parse_user).transpose()?;
+        let originals: Vec<String> = attachments.iter().map(|a| a.source_id.clone()).collect();
         let files = attachments
             .into_iter()
             .map(|a| ot_core::OutgoingAttachment {
@@ -308,7 +309,15 @@ impl OtClient {
                 body,
                 &to,
             );
-            let files = info.files.iter().map(FileItem::from_post).collect();
+            let files = info
+                .files
+                .iter()
+                .zip(originals)
+                .map(|(f, original)| FileItem {
+                    saved_uri: Some(original),
+                    ..FileItem::from_post(f)
+                })
+                .collect();
             outbox.add(Received { files, ..item }.with_origin(&info.origin)).await;
             Ok(msg_id)
         })

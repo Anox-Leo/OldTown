@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.dp
 import dev.oldtown.android.notify.Clipboard
 import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
+import androidx.compose.ui.platform.testTag
 import dev.oldtown.android.ui.components.ButtonKind
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.OtButton
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.TopBar
@@ -51,18 +53,47 @@ private sealed interface AddStep {
     data class Done(val name: String) : AddStep
 }
 
-private const val ADD_FAILED = "L'ajout n'a pas abouti. Recommencez."
 
 @Composable
 fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<AddStep>(AddStep.Choose) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    fun failed(e: Exception) {
-        error = if (admin && e is OtException) e.message ?: ADD_FAILED else ADD_FAILED
+    fun failed(e: Exception, place: ErrorPlace) {
+        val context = ErrorContext(place, admin = admin)
+        error = if (e is OtException) userError(e, context) else userError(ErrorKind.UNAVAILABLE, context, e.message)
+    }
+
+    fun sponsor(qr: String) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                step = AddStep.Done(RelayHub.client(context).sponsor(qr).name)
+            } catch (e: OtException) {
+                failed(e, ErrorPlace.SPONSOR)
+            } catch (e: TimeoutCancellationException) {
+                failed(e, ErrorPlace.SPONSOR)
+            }
+            busy = false
+        }
+    }
+
+    val onAction: (ErrorAction) -> Unit = { action ->
+        val s = step
+        error = null
+        when (action) {
+            ErrorAction.RESCAN -> step = AddStep.Scan
+            ErrorAction.RETRY -> when (s) {
+                is AddStep.Confirm -> sponsor(s.qr)
+                AddStep.Choose -> step = AddStep.Show
+                else -> Unit
+            }
+            else -> Unit
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -80,25 +111,33 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                 AddStep.Choose -> {
                     WideButton("Montrer un QR code", OtIcons.QrCode, onClick = { error = null; step = AddStep.Show })
                     WideButton("Scanner le nouvel appareil", OtIcons.Scan, onClick = { error = null; step = AddStep.Scan })
-                    error?.let { Failure(it) }
+                    error?.let { Failure(it, onAction) { error = null } }
                 }
-                AddStep.Show -> ShowCode(onJoined = { step = AddStep.Done(it) }, onError = { failed(it); step = AddStep.Choose })
+                AddStep.Show -> ShowCode(
+                    onJoined = { step = AddStep.Done(it) },
+                    onError = {
+                        failed(it, ErrorPlace.PAIRING_CODE)
+                        step = AddStep.Choose
+                    },
+                )
                 AddStep.Scan -> {
                     Text(
                         "Visez le QR affiché par le nouvel appareil.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
-                    error?.let { Failure(it) }
+                    error?.let { Failure(it, onAction) { error = null } }
                     QrScanner(
                         onResult = { text ->
+                            val here = ErrorContext(ErrorPlace.SPONSOR, admin = admin)
                             when (val k = classifyQr(text)) {
                                 is QrKind.Sponsor -> {
                                     error = null
                                     step = AddStep.Confirm(text, k.name)
                                 }
-                                is QrKind.Invalid -> error = "Ce code n'est plus valable."
-                                else -> error = "Ce n'est pas le QR d'un nouvel appareil."
+                                is QrKind.Invalid -> error = userError(ErrorKind.BAD_CODE, here, k.reason)
+                                QrKind.Unknown -> error = userError(ErrorKind.NOT_OLDTOWN_QR, here)
+                                else -> error = userError(ErrorKind.WRONG_QR, here)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f),
@@ -111,23 +150,10 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
-                    error?.let { Failure(it) }
+                    error?.let { Failure(it, onAction) { error = null } }
                     OtButton(
                         "Ajouter",
-                        {
-                            busy = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    step = AddStep.Done(RelayHub.client(context).sponsor(s.qr).name)
-                                } catch (e: OtException) {
-                                    failed(e)
-                                } catch (e: TimeoutCancellationException) {
-                                    failed(e)
-                                }
-                                busy = false
-                            }
-                        },
+                        { sponsor(s.qr) },
                         Modifier.fillMaxWidth(),
                         loading = busy,
                     )
@@ -151,8 +177,8 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Failure(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground)
+private fun Failure(error: UserError, onAction: (ErrorAction) -> Unit, onDismiss: () -> Unit) {
+    ErrorState(error, onAction, onDismiss, Modifier.testTag("add-error"))
 }
 
 @Composable

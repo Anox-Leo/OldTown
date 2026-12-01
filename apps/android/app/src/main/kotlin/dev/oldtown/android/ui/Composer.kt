@@ -38,13 +38,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
+import dev.oldtown.android.notify.preview
 import dev.oldtown.android.relay.Connection
+import dev.oldtown.android.relay.Failure
+import dev.oldtown.android.relay.failure
+import dev.oldtown.android.ui.components.BriefState
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.OtIcons
@@ -61,6 +66,8 @@ private val SEND = 44.dp
 fun Composer(
     hub: HubState,
     channel: String,
+    name: String,
+    briefs: BriefState,
     attached: List<PendingFile>,
     onAttached: (List<PendingFile>) -> Unit,
     galleryOpen: Boolean,
@@ -69,33 +76,44 @@ fun Composer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
     var text by rememberSaveable(channel) { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
+    var waiting by rememberSaveable(channel) { mutableStateOf<String?>(null) }
     val ready = hub.group != null
-    val sendText: (String) -> Unit = { body ->
-        notice = if (hub.connection is Connection.Connected) null else "Hors ligne : envoi au retour de la connexion."
+    val connected = hub.connection is Connection.Connected
+    fun sendText(body: String) {
         scope.launch {
             val failure = try {
                 RelayHub.send(context, body, channel)
                 null
             } catch (e: OtException) {
-                e.message ?: "envoi impossible"
-            } catch (_: TimeoutCancellationException) {
-                "le service ne répond pas"
+                e.failure()
+            } catch (e: TimeoutCancellationException) {
+                Failure(ErrorKind.UNAVAILABLE, e.message)
             }
-            notice = null
-            if (failure != null) {
-                error = failure
-                if (text.isEmpty()) text = body
+            waiting = null
+            if (failure == null) return@launch
+            val shown = userError(failure.kind, ErrorContext(ErrorPlace.SEND, admin = hub.isAdmin, name = name), failure.detail)
+            when {
+                shown.errorClass == ErrorClass.PASSING -> waiting = body
+                shown.display == ErrorDisplay.BRIEF -> briefs.show(shown)
+                shown.display == ErrorDisplay.NONE -> Unit
+                else -> {
+                    error = shown
+                    if (text.isEmpty()) text = body
+                }
             }
         }
+    }
+    LaunchedEffect(waiting, connected) {
+        val body = waiting ?: return@LaunchedEffect
+        if (connected) sendText(body)
     }
     val send: () -> Unit = {
         val body = text
         val files = attached
         text = ""
+        error = null
         onAttached(emptyList())
         if (files.isEmpty()) {
             sendText(body)
@@ -108,13 +126,34 @@ fun Composer(
         Modifier.fillMaxWidth().padding(start = OtTokens.Space.md, end = OtTokens.Space.md, top = OtTokens.Space.xs, bottom = OtTokens.Space.sm),
         verticalArrangement = Arrangement.spacedBy(OtTokens.Space.md),
     ) {
-        val line = error ?: notice
-        if (line != null) {
-            Text(
-                line,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error != null) Ot.colors.dangerForeground else Ot.colors.muted,
-                modifier = Modifier.padding(start = OtTokens.Space.sm),
+        waiting?.let { body ->
+            Column(Modifier.padding(start = OtTokens.Space.sm).testTag("send-waiting")) {
+                Text(
+                    preview(body, 60),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ot.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ErrorState(
+                    userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.SEND, admin = false)),
+                    onAction = {},
+                    onDismiss = {
+                        if (text.isEmpty()) text = body
+                        waiting = null
+                    },
+                )
+            }
+        }
+        error?.let {
+            ErrorState(
+                it,
+                onAction = { action ->
+                    error = null
+                    if (action == ErrorAction.RETRY && text.isNotBlank()) send()
+                },
+                onDismiss = { error = null },
+                modifier = Modifier.padding(start = OtTokens.Space.sm).testTag("send-error"),
             )
         }
         if (attached.isNotEmpty()) {
@@ -124,15 +163,12 @@ fun Composer(
             text = text,
             onText = {
                 text = it
-                error = null
+                if (error?.actions?.isEmpty() == true) error = null
             },
             canSend = ready && (text.isNotBlank() || attached.isNotEmpty()),
             clipEnabled = ready,
             clipOn = galleryOpen,
-            onClip = {
-                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onClip()
-            },
+            onClip = onClip,
             onSend = send,
             focus = focus,
         )

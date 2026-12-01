@@ -33,7 +33,12 @@ import dev.oldtown.android.notify.Clipboard
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.UserError
 import dev.oldtown.android.ui.attempt
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.ButtonKind
@@ -67,8 +72,16 @@ fun InviteScreen(hub: HubState, onBack: () -> Unit) {
     val meUser = hub.me?.userId
     var links by remember(meUser) { mutableStateOf(setOfNotNull(meUser)) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
     var invite by remember { mutableStateOf<PersonInvite?>(null) }
+    val create: () -> Unit = {
+        busy = true
+        error = null
+        scope.launch {
+            error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { invite = RelayHub.client(context).invite(name.trim(), links.toList()) }
+            busy = false
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Inviter une personne", onBack)
@@ -108,17 +121,10 @@ fun InviteScreen(hub: HubState, onBack: () -> Unit) {
                     }
                 }
             }
-            error?.let { Banner(it, BannerKind.Danger) }
+            error?.let { ErrorState(it, onAction = { action -> if (action == ErrorAction.RETRY) create() }, onDismiss = { error = null }) }
             OtButton(
                 "Créer l'invitation",
-                {
-                    busy = true
-                    error = null
-                    scope.launch {
-                        error = attempt { invite = RelayHub.client(context).invite(name.trim(), links.toList()) }
-                        busy = false
-                    }
-                },
+                create,
                 Modifier.fillMaxWidth().testTag("invite-create"),
                 enabled = name.isNotBlank(),
                 loading = busy,

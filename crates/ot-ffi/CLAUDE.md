@@ -29,7 +29,8 @@ elle avance, prévient mes autres appareils ; un « lu » reçu met à jour
 sans elle, `phone`. Envoi groupé (note 0081) : `send_post` (sources et
 `PostAttachment` dans le même ordre) ; un `post` reçu ou envoyé est un
 seul élément d'historique, ses fichiers dans `files` (vignette, durée),
-téléchargés un par un par `download_blob`. Photo de profil (note 0082) :
+téléchargés un par un par `download_blob` ; pour un envoi, `saved_uri`
+de chaque fichier est son `source_id` (l'original sur l'appareil). Photo de profil (note 0082) :
 `OtClient::set_profile_photo`, `profile_photos(store)` sans client
 (photos retirées absentes), `Event::Profile` (`user_id` nul : la mienne).
 

@@ -58,19 +58,21 @@ class ErrorsCaptureTest(private val theme: String) {
                 Box(Modifier.fillMaxSize().background(Ot.colors.screen)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Label("Bannières")
-                        ErrorBanner(userError(ErrorKind.NOTIFICATIONS_OFF, user), onAction = {})
-                        ErrorBanner(userError(ErrorKind.DEVICE_REVOKED, user), onAction = {})
+                        ErrorBanner(userError(ErrorKind.NOTIFICATIONS_OFF, user), onAction = {}, onDismiss = {})
+                        ErrorBanner(userError(ErrorKind.DEVICE_REVOKED, user), onAction = {}, onDismiss = {})
                         ErrorBanner(
                             userError(ErrorKind.OFFLINE, user.copy(longOutage = true)),
                             onAction = {},
+                            onDismiss = {},
                         )
                         Label("Sur l'objet")
-                        ErrorState(userError(ErrorKind.INTERRUPTED, ErrorContext(ErrorPlace.SEND_FILE, admin = false)), onAction = {})
-                        ErrorState(userError(ErrorKind.OFFLINE, ErrorContext(ErrorPlace.SEND, admin = false)), onAction = {})
-                        ErrorState(userError(ErrorKind.FILE_EXPIRED, ErrorContext(ErrorPlace.DOWNLOAD, admin = false)), onAction = {})
+                        ErrorState(userError(ErrorKind.INTERRUPTED, ErrorContext(ErrorPlace.SEND_FILE, admin = false)), onAction = {}, onDismiss = {})
+                        ErrorState(userError(ErrorKind.OFFLINE, ErrorContext(ErrorPlace.SEND, admin = false)), onAction = {}, onDismiss = {})
+                        ErrorState(userError(ErrorKind.FILE_EXPIRED, ErrorContext(ErrorPlace.DOWNLOAD, admin = false)), onAction = {}, onDismiss = {})
                         ErrorState(
                             userError(ErrorKind.NOT_LINKED, ErrorContext(ErrorPlace.SEND, admin = false, name = "Bob")),
                             onAction = {},
+                            onDismiss = {},
                         )
                         Label("Admin, avec Détails")
                         ErrorState(
@@ -80,6 +82,7 @@ class ErrorsCaptureTest(private val theme: String) {
                                 "refusé par le serveur (QuotaExceeded) : quota atteint : 1000 messages",
                             ),
                             onAction = {},
+                            onDismiss = {},
                         )
                     }
                     BriefHost(briefs, Modifier.align(Alignment.BottomCenter))

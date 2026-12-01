@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.components.Avatar
+import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.SectionLabel
@@ -67,14 +68,14 @@ private sealed interface Pending {
     data class Remove(val device: PersonDevice, val kind: DeviceKind) : Pending
 }
 
-private const val FAILED = "Ça n'a pas marché. Réessayez."
+private data class RowError(val deviceId: String, val error: UserError, val retry: () -> Unit)
 
 @Composable
 fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<RowError?>(null) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var strangers by remember { mutableStateOf<List<RelayDevice>>(emptyList()) }
     val me = hub.device?.deviceId
@@ -94,21 +95,21 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
         }
     }
 
-    fun act(block: suspend () -> Unit) {
+    fun act(device: PersonDevice, place: ErrorPlace, block: suspend () -> Unit) {
         busy = true
         error = null
         scope.launch {
-            error = try {
+            val failed = attempt(ErrorContext(place, admin = hub.isAdmin, name = device.name)) {
                 block()
                 RelayHub.refreshPeople(context)
-                null
-            } catch (e: OtException) {
-                if (hub.isAdmin) e.message ?: FAILED else FAILED
-            } catch (_: TimeoutCancellationException) {
-                FAILED
             }
+            error = failed?.let { RowError(device.deviceId, it) { act(device, place, block) } }
             busy = false
         }
+    }
+
+    fun renameFailed(device: PersonDevice, name: String, failed: UserError) = RowError(device.deviceId, failed) {
+        act(device, ErrorPlace.DEVICE) { RelayHub.client(context).renameDevice(device.deviceId, name) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -127,10 +128,8 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                         onRename = { pending = Pending.Rename(row.device) },
                         onRemove = { pending = Pending.Remove(row.device, row.kind) },
                     )
+                    error?.takeIf { it.deviceId == row.device.deviceId }?.let { RowErrorState(it) { error = null } }
                 }
-            }
-            error?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Ot.colors.dangerForeground, modifier = Modifier.padding(horizontal = 4.dp))
             }
             WideButton("Ajouter un appareil", OtIcons.Plus, onClick = { open(Screen.AddDevice) })
 
@@ -143,6 +142,7 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                             PlainRow(d.name, if (d.online) "En ligne" else "Hors ligne", DeviceKind.CLI, d.deviceId) {
                                 GhostIcon(OtIcons.Trash, "Retirer ${d.name}", { pending = Pending.Remove(d, DeviceKind.CLI) }, tint = Ot.colors.muted)
                             }
+                            error?.takeIf { it.deviceId == d.deviceId }?.let { RowErrorState(it) { error = null } }
                         }
                     }
                 }
@@ -170,7 +170,7 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
             onDismiss = { pending = null },
         ) {
             pending = null
-            act { RelayHub.client(context).updateDevice(p.row.device.deviceId, null, null, true) }
+            act(p.row.device, ErrorPlace.DEVICE) { RelayHub.client(context).updateDevice(p.row.device.deviceId, null, null, true) }
         }
         is Pending.Remove -> Confirm(
             title = "Retirer « ${p.device.name} » ?",
@@ -180,7 +180,7 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
             onDismiss = { pending = null },
         ) {
             pending = null
-            act { RelayHub.client(context).removeDevice(p.device.deviceId) }
+            act(p.device, ErrorPlace.REMOVE_DEVICE) { RelayHub.client(context).removeDevice(p.device.deviceId) }
         }
         is Pending.Rename -> RenameDialog(p.device, devices, onDismiss = { pending = null }) { name, taken ->
             scope.launch {
@@ -192,14 +192,31 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                     taken()
                 } catch (e: OtException) {
                     pending = null
-                    error = if (hub.isAdmin) e.message ?: FAILED else FAILED
-                } catch (_: TimeoutCancellationException) {
+                    error = renameFailed(p.device, name, userError(e, ErrorContext(ErrorPlace.DEVICE, admin = hub.isAdmin)))
+                } catch (e: TimeoutCancellationException) {
                     pending = null
-                    error = FAILED
+                    error = renameFailed(
+                        p.device,
+                        name,
+                        userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.DEVICE, admin = hub.isAdmin), e.message),
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RowErrorState(row: RowError, onDismiss: () -> Unit) {
+    ErrorState(
+        row.error,
+        onAction = { action ->
+            onDismiss()
+            if (action == ErrorAction.RETRY) row.retry()
+        },
+        onDismiss = onDismiss,
+        modifier = Modifier.padding(start = 64.dp, end = 16.dp, bottom = 10.dp).testTag("device-error"),
+    )
 }
 
 @Composable

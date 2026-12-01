@@ -9,6 +9,7 @@ import dev.oldtown.android.ui.dayLabel
 import dev.oldtown.android.ui.dayBreaks
 import dev.oldtown.android.ui.conversationOf
 import dev.oldtown.android.ui.lastLine
+import dev.oldtown.android.ui.postSummary
 import dev.oldtown.android.ui.duration
 import dev.oldtown.android.ui.countLabel
 import dev.oldtown.android.ui.band
@@ -441,6 +442,18 @@ class ConversationsTest {
         assertEquals(LastLine(Attachment.DOCUMENT, "Devis cuisine.pdf"), lastLine(post(pdf)))
         assertEquals(LastLine(Attachment.DOCUMENT, "2 fichiers"), lastLine(post(photo, pdf)))
         assertEquals(LastLine(Attachment.PHOTO, "Les photos de dimanche"), lastLine(post(photo, photo, body = "Les photos de dimanche")))
+    }
+
+    @Test
+    fun aPostNotificationSaysItsTextOrWhatItCarries() {
+        fun post(vararg files: FileItem, body: String = "") = item("p", "dev_bob_tel", listOf(ME), 1, body = body, fromUser = BOB, files = files.toList())
+        val photo = file("IMG_1.jpg", "image/jpeg")
+        val pdf = file("Devis cuisine.pdf", "application/pdf")
+        assertEquals("Les photos de dimanche", postSummary(post(photo, photo, body = "  Les photos\nde dimanche ")))
+        assertEquals("Photo", postSummary(post(photo)))
+        assertEquals("2 photos", postSummary(post(photo, photo)))
+        assertEquals("3 fichiers", postSummary(post(photo, pdf, pdf)))
+        assertEquals("Devis cuisine.pdf", postSummary(post(pdf)))
     }
 
     @Test

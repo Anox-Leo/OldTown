@@ -26,7 +26,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
+import dev.oldtown.android.ui.ErrorAction
+import dev.oldtown.android.ui.ErrorContext
+import dev.oldtown.android.ui.ErrorKind
+import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.UserError
 import dev.oldtown.android.ui.attempt
+import dev.oldtown.android.ui.components.ErrorState
+import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.ButtonKind
@@ -51,8 +58,16 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
     var scanned by remember { mutableStateOf<Pair<String, String>?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UserError?>(null) }
     var added by remember { mutableStateOf<ServiceAdded?>(null) }
+    val add: (String) -> Unit = { qr ->
+        busy = true
+        error = null
+        scope.launch {
+            error = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) { added = RelayHub.client(context).addServiceDevice(service.trim(), qr) }
+            busy = false
+        }
+    }
     val existing = hub.people.filter { it.isService }
 
     Column(Modifier.fillMaxSize()) {
@@ -61,9 +76,21 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            error?.let { Banner(it, BannerKind.Danger) }
             val done = added
             val pending = scanned
+            error?.let {
+                ErrorState(it, onAction = { action ->
+                    when (action) {
+                        ErrorAction.RETRY -> pending?.let { p -> add(p.first) }
+                        ErrorAction.RESCAN -> {
+                            error = null
+                            scanned = null
+                            scanning = true
+                        }
+                        else -> Unit
+                    }
+                }, onDismiss = { error = null })
+            }
             when {
                 done != null -> {
                     Banner(
@@ -88,14 +115,7 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
                     }
                     OtButton(
                         "Ajouter",
-                        {
-                            busy = true
-                            error = null
-                            scope.launch {
-                                error = attempt { added = RelayHub.client(context).addServiceDevice(service.trim(), pending.first) }
-                                busy = false
-                            }
-                        },
+                        { add(pending.first) },
                         Modifier.fillMaxWidth().testTag("service-add"),
                         loading = busy,
                     )
@@ -115,8 +135,8 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
                                     scanning = false
                                     scanned = text to kind.name
                                 }
-                                is QrKind.Invalid -> error = kind.reason
-                                else -> error = "Ce n'est pas le QR d'un appareil à ajouter."
+                                is QrKind.Invalid -> error = userError(ErrorKind.BAD_CODE, ErrorContext(ErrorPlace.ADMIN, admin = true), kind.reason)
+                                else -> error = userError(ErrorKind.WRONG_QR, ErrorContext(ErrorPlace.ADMIN, admin = true))
                             }
                         },
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f),
