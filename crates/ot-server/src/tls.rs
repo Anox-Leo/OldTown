@@ -31,6 +31,7 @@ pub enum TlsError {
     Rustls(#[from] rustls::Error),
 }
 
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
