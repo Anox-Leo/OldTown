@@ -21,6 +21,7 @@ impl TlsRoots {
                 .add(CertificateDer::from(der.clone()))
                 .map_err(|e| format!("certificat racine refusé : {e}"))?;
         }
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
