@@ -4,6 +4,7 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+unmaintained = "all"
 ignore = [
     { id = "RUSTSEC-2026-0374", reason = "build-time only, via uniffi_bindgen/askama; no maintained alternative upstream yet" },
 ]
