@@ -282,6 +282,12 @@ The admin sees who writes to you and when, never what.
   télécharger* for all. Received items come as notifications with *Copy*
   and *Open*. Settings → *Ma photo* sets a profile photo, sent encrypted
   to the people you are linked to.
+- **Android updates**: in *Administration* → *Mises à jour*, the admin
+  checks the latest release (same signing key, same app) and offers it to
+  the phones of the people linked to them; each phone shows *Mettre à jour*
+  and installs it in one tap, from the GitHub release, after checking it is
+  the approved file. A phone gets this from version 1.3.0 on; earlier
+  versions are updated by hand once, from the release's APK.
 - **Extension**: right-click a page, link, selection or image → *Envoyer à
   OldTown*; `Alt+Shift+S` sends the current tab, `Alt+Shift+V` the
   clipboard, to the last conversation opened (otherwise to my main

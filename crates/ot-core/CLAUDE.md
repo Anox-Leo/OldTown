@@ -93,6 +93,15 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   d'un service. Après chaque lecture de l'annuaire (`apply_directory`), mon
   principal la renvoie aux appareils `profile-v1` absents de `sent`, et les
   personnes sorties de l'annuaire sont oubliées.
+- Mises à jour Android (note 0090, `secure/update.rs`, `updates.rs`) :
+  `Client::offer_update` (admin seulement) scelle `update {version,
+  sha256}` en un `0x05` par personne liée, vers ses appareils qui
+  annoncent `update-v1` et un `android-<code>` inférieur, jamais à mes
+  appareils ni à un service ; la proposition est rangée dans `update.json`
+  (`proposed`, `sent`) et renvoyée après chaque lecture de l'annuaire aux
+  appareils nouvellement éligibles. Reçue : seulement d'un appareil de la
+  personne de l'ancre, plus haute que la dernière connue et de moins de
+  30 jours (`MAX_OFFER_AGE`), puis `Event::UpdateOffered`.
 - Renommer un appareil (note 0083, `Client::rename_device`) : le relais
   d'abord (`device_update {name}` : forme, unicité, droits), puis, pour un
   appareil de mon groupe, une nouvelle version du roster (même époque,

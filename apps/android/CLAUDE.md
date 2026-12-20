@@ -178,6 +178,30 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (téléchargement d'office sous 20 Mo sur réseau non facturé, par le
   principal seulement ; « expiré » 48 h après l'envoi, sans
   « Télécharger »).
+- **Mises à jour** (note 0090, dossier `update/`) : la release
+  (`dev.oldtown.android`, jamais la debug) annonce `update-v1` et
+  `android-<versionCode>` (`updateFeatures`). Une offre reçue
+  (`Event.UpdateOffered`, `update_state`) plus récente que l'appli installée
+  (`offerToShow`) donne une bannière sur l'accueil de chaque appareil
+  (`ui/UpdateBanner`, textes `UpdateTexts`, hors `userError`, « Détails »
+  pour l'admin seulement, × qui revient au lancement). « Mettre à jour »
+  lance l'action `INSTALL_UPDATE` du service : `Updater` télécharge
+  `apkUrl(version)` (release GitHub, URL fixée par l'appli) dans
+  `noBackupFilesDir/update/` (200 Mo au plus, SHA-256 au fil de l'eau),
+  `verdict` vérifie SHA-256 approuvé, paquet, `versionCode` approuvé et
+  supérieur, un seul signataire égal à celui de l'appli installée, puis
+  une session `PackageInstaller` (`USER_ACTION_NOT_REQUIRED`) ;
+  `InstallReceiver` ouvre la confirmation d'Android si elle est demandée
+  (notification si l'appli n'est pas visible). `BootReceiver` relance le
+  service sur `MY_PACKAGE_REPLACED`, qui efface `update/`. Admin :
+  Administration → « Mises à jour » (`ui/admin/UpdatesScreen`) lit
+  `releases/latest/download/SHA256SUMS` (`latestFromSums`), « Vérifier et
+  proposer » (même `verdict`, sans « plus récente »), `offerUpdate`, suivi
+  des téléphones et tablettes (`trackedDevices`, `deviceStatus`) et
+  « Proposer à nouveau ». Règles pures dans `update/UpdateRules.kt`
+  (`UpdateRulesTest`) ; `versionCode` suit `M*10000 + m*100 + p`
+  (`buildConfigFollowsTheScheme`). Jamais de chemin, d'URL ni d'empreinte
+  dans `Log`.
 - **Erreurs** (lot J) : règle pure `userError` dans `ui/UserError.kt`,
   copie de `src/shared/user-error.ts` de l'extension, testée sur les mêmes
   cas (`apps/shared/user-error-cases.json`, `UserErrorTest`). La sorte d'une
