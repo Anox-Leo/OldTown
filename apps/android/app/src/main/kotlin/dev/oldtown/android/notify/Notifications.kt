@@ -24,6 +24,7 @@ import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.RelayService
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.update.UpdateTexts
 import dev.oldtown.android.ui.ErrorAction
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorKind
@@ -45,6 +46,7 @@ object Notifications {
     private const val CHANNEL_TRANSFERS = "transfers"
     private const val CHANNEL_PEOPLE = "people"
     private const val PERSON_JOINED_ID = 3
+    private const val UPDATE_ID = 4
     private const val GROUP = "dev.oldtown.android.MESSAGES"
     private const val EXTRA_MSG_ID = "dev.oldtown.android.extra.MSG_ID"
 
@@ -291,6 +293,28 @@ object Notifications {
                 .setSilent(true)
                 .setContentIntent(openApp(context))
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .build(),
+        )
+    }
+
+    fun showUpdateConfirm(context: Context, confirm: Intent) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val open = PendingIntent.getActivity(
+            context,
+            UPDATE_ID,
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        NotificationManagerCompat.from(context).notify(
+            UPDATE_ID,
+            NotificationCompat.Builder(context, CHANNEL_TRANSFERS)
+                .setSmallIcon(R.drawable.ic_stat_oldtown)
+                .setColor(context.getColor(R.color.ot_mark))
+                .setContentTitle(UpdateTexts.FINISH)
+                .setContentIntent(open)
+                .setAutoCancel(true)
                 .build(),
         )
     }

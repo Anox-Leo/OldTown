@@ -26,6 +26,11 @@ import dev.oldtown.core.forgetDevice
 import dev.oldtown.core.groupSnapshot
 import dev.oldtown.core.history
 import dev.oldtown.core.profilePhotos
+import dev.oldtown.core.UpdateOffer
+import dev.oldtown.core.updateState
+import dev.oldtown.android.update.Updater
+import dev.oldtown.android.update.Updating
+import dev.oldtown.android.update.offerToShow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +110,9 @@ data class HubState(
     val pairingFailure: PairingFailure? = null,
     val lostItems: Int = 0,
     val storageError: String? = null,
+    val update: UpdateOffer? = null,
+    val proposal: UpdateOffer? = null,
+    val updating: Updating = Updating.Idle,
 ) {
     val me: PersonItem? get() = mePerson(people, device?.deviceId)
 
@@ -132,6 +140,8 @@ object RelayHub {
         val openedAt = if (device != null) dev.oldtown.core.opened(store) else emptyMap()
         val pending = device != null && dev.oldtown.core.invitePending(store)
         val photos = if (device != null) profilePhotos(store) else NO_PHOTOS
+        val updates = if (device != null) updateState(store) else null
+        val shown = offerToShow(updates?.received, context.packageName, Updater.installedCode(context))
         val lost = LostItems.count(context)
         _state.update {
             val known = device != null
@@ -146,6 +156,8 @@ object RelayHub {
                 opened = openedAt,
                 invitePending = pending,
                 photos = photos,
+                update = shown,
+                proposal = updates?.proposed,
                 people = if (known) it.people else emptyList(),
                 rootMissing = if (known) it.rootMissing else null,
                 alerts = if (known) it.alerts else emptyList(),
@@ -221,6 +233,32 @@ object RelayHub {
             else -> p.copy(people = p.people + (user to photo))
         }
         s.copy(photos = next)
+    }
+
+    internal fun applyUpdateOffer(context: Context, offer: UpdateOffer) = _state.update {
+        it.copy(update = offerToShow(offer, context.packageName, Updater.installedCode(context)))
+    }
+
+    suspend fun reloadProposal(context: Context) {
+        val proposed = withContext(Dispatchers.IO) { updateState(store(context)).proposed }
+        _state.update { it.copy(proposal = proposed) }
+    }
+
+    internal fun setUpdating(updating: Updating) = _state.update { it.copy(updating = updating) }
+
+    internal fun beginUpdate(): Boolean {
+        while (true) {
+            val current = _state.value
+            if (current.updating.busy) return false
+            if (_state.compareAndSet(current, current.copy(updating = Updating.Downloading(null)))) return true
+        }
+    }
+
+    fun dismissUpdateFailure() = _state.update { if (it.updating is Updating.Failed) it.copy(updating = Updating.Idle) else it }
+
+    fun installUpdate(context: Context) {
+        val intent = Intent(context, RelayService::class.java).setAction(RelayService.ACTION_INSTALL_UPDATE)
+        ContextCompat.startForegroundService(context, intent)
     }
 
     suspend fun publishDirectory(context: Context) {

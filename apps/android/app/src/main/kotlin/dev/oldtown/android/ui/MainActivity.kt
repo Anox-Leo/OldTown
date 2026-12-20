@@ -41,6 +41,7 @@ import dev.oldtown.android.ui.admin.AddServiceScreen
 import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
+import dev.oldtown.android.ui.admin.UpdatesScreen
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -98,6 +99,7 @@ sealed interface Screen {
     data object Invite : Screen
     data class Person(val userId: String) : Screen
     data object AddService : Screen
+    data object Updates : Screen
 }
 
 @Composable
@@ -182,6 +184,7 @@ private fun App() {
                 Screen.Invite -> InviteScreen(hub, onBack = pop)
                 is Screen.Person -> PersonAdminScreen(hub, screen.userId, onBack = pop)
                 Screen.AddService -> AddServiceScreen(hub, onBack = pop)
+                Screen.Updates -> UpdatesScreen(hub, onBack = pop)
             }
         }
         BriefHost(briefs, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

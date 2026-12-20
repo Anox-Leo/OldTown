@@ -17,6 +17,11 @@ import dev.oldtown.core.Member
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
 import dev.oldtown.core.Received
+import dev.oldtown.core.AdminDeviceItem
+import dev.oldtown.core.AdminUserItem
+import dev.oldtown.core.UpdateOffer
+import dev.oldtown.android.update.Release
+import dev.oldtown.android.update.Updating
 
 object Sample {
     const val ALICE = "u-alice"
@@ -333,4 +338,41 @@ object Sample {
     )
 
     val fileErrorsAdmin = fileErrors.copy(people = admin.people)
+
+    val updateOffer = UpdateOffer(version = "1.3.0", versionCode = 10300u, sha256 = ByteArray(32))
+
+    val updateReady = hub.copy(update = updateOffer)
+
+    val updateProgress = updateReady.copy(updating = Updating.Downloading(42))
+
+    val updateFailed = admin.copy(
+        update = updateOffer,
+        updating = Updating.Failed("téléchargement : réponse HTTP 404"),
+    )
+
+    val latestRelease = Release("1.3.0", ByteArray(32))
+
+    private fun androidDevice(id: String, name: String, build: UInt?, minutesAgo: Long?, online: Boolean = false) = AdminDeviceItem(
+        deviceId = id,
+        name = name,
+        kind = "phone",
+        reachable = true,
+        default = true,
+        upToDate = true,
+        online = online,
+        lastSeenAtMs = minutesAgo?.let { ago(it) },
+        appBuild = build,
+        updatable = build != null,
+    )
+
+    private fun adminUser(id: String, name: String, devices: List<AdminDeviceItem>, links: List<String> = emptyList(), role: String = "member") =
+        AdminUserItem(userId = id, name = name, role = role, state = "active", devices = devices, links = links, muted = emptyList())
+
+    val updateUsers = listOf(
+        adminUser(ALICE, "Alice", listOf(androidDevice(PHONE, "Téléphone", 10300u, null, online = true)), links = listOf(BOB, CAROLE, EMMA), role = "admin"),
+        adminUser(BOB, "Bob Martin", listOf(androidDevice(BOB_PHONE, "Téléphone de Bob", 10300u, 12))),
+        adminUser(CAROLE, "Carole", listOf(androidDevice("d-carole-phone", "Pixel", 10200u, 3 * 24 * 60))),
+        adminUser(DAVID, "David", listOf(androidDevice("d-david-phone", "Téléphone", 10200u, 90))),
+        adminUser(EMMA, "Emma", listOf(androidDevice("d-emma-phone", "Galaxy", null, 5))),
+    )
 }

@@ -55,7 +55,7 @@ import dev.oldtown.core.AdminUserItem
 import dev.oldtown.core.PersonInvite
 import kotlinx.coroutines.launch
 
-private data class UsersLoad(
+internal data class UsersLoad(
     val users: List<AdminUserItem>?,
     val error: UserError?,
     val load: suspend () -> Unit,
@@ -63,7 +63,7 @@ private data class UsersLoad(
 )
 
 @Composable
-private fun rememberUsers(hub: HubState): UsersLoad {
+internal fun rememberUsers(hub: HubState): UsersLoad {
     val context = LocalContext.current
     var users by remember { mutableStateOf<List<AdminUserItem>?>(null) }
     var error by remember { mutableStateOf<UserError?>(null) }
@@ -103,6 +103,14 @@ fun AdminScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OtButton("Inviter", { open(Screen.Invite) }, Modifier.weight(1f).testTag("admin-invite"), icon = OtIcons.Plus)
                 OtButton("Service", { open(Screen.AddService) }, kind = ButtonKind.Secondary, icon = OtIcons.Scan)
+            }
+            OtCard(padding = PaddingValues(0.dp)) {
+                ListRow(
+                    "Mises à jour",
+                    subtitle = hub.proposal?.let { "OldTown ${it.version} proposée" } ?: "Proposer une nouvelle version",
+                    onClick = { open(Screen.Updates) },
+                    modifier = Modifier.testTag("admin-updates"),
+                ) { Icon(OtIcons.ChevronRight, null, tint = Ot.colors.muted) }
             }
             error?.let { ErrorState(it, onAction = { scope.launch { load() } }, onDismiss = dismissError) }
             val list = users ?: return@Column
