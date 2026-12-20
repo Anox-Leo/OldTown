@@ -26,7 +26,7 @@ fun versionCode(version: String): Int? {
     return code
 }
 
-fun versionName(code: Int): String = "${code / 10_000}.${code / 100 % 100}.${code % 100}"
+fun versionName(code: Long): String = "${code / 10_000}.${code / 100 % 100}.${code % 100}"
 
 fun apkName(version: String): String = "oldtown-v$version.apk"
 
@@ -108,8 +108,8 @@ fun AdminDeviceItem.isAndroid(): Boolean = kind == "phone" || kind == "tablet"
 
 fun deviceStatus(device: AdminDeviceItem, linked: Boolean, proposedCode: Int?): DeviceStatus = when {
     !linked -> DeviceStatus.NotLinked
-    !device.updatable -> DeviceStatus.Manual
-    proposedCode != null && (device.appBuild?.toInt() ?: 0) < proposedCode -> DeviceStatus.Lagging
+    !device.updatable || !device.reachable || !device.upToDate -> DeviceStatus.Manual
+    proposedCode != null && (device.appBuild?.toLong() ?: 0L) < proposedCode -> DeviceStatus.Lagging
     else -> DeviceStatus.UpToDate
 }
 
@@ -132,6 +132,8 @@ object UpdateTexts {
     const val FAILED = "La mise à jour n'a pas abouti."
     const val RETRY = "Réessayer"
     const val FINISH = "Touchez pour terminer la mise à jour."
+    const val WAITING = "La mise à jour attend votre accord."
+    const val CONTINUE = "Continuer"
 
     fun progress(percent: Int?): String = if (percent == null) "Mise à jour…" else "Mise à jour… $percent %"
 }
@@ -156,4 +158,19 @@ fun seenLabel(lastSeenMs: Long?, online: Boolean, now: Long): String {
     }
 }
 
-fun buildLabel(build: UInt?): String = build?.let { versionName(it.toInt()) } ?: "version inconnue"
+fun buildLabel(build: UInt?): String = build?.let { versionName(it.toLong()) } ?: "version inconnue"
+
+fun isNewerRelease(latest: Release?, proposal: UpdateOffer?): Boolean {
+    val code = latest?.let { versionCode(it.version) } ?: return false
+    return proposal == null || code.toLong() > proposal.versionCode.toLong()
+}
+
+enum class UpdateStart { Install, OpenSettings, Wait }
+
+fun updateStart(canInstall: Boolean, backFromSettings: Boolean): UpdateStart = when {
+    canInstall -> UpdateStart.Install
+    backFromSettings -> UpdateStart.Wait
+    else -> UpdateStart.OpenSettings
+}
+
+fun shouldNotifyUpdate(versionCode: Long, notifiedCode: Long): Boolean = versionCode > notifiedCode

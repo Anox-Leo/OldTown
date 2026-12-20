@@ -380,9 +380,10 @@ private fun Alerts(hub: HubState, notifications: Boolean, battery: Boolean) {
             updating = hub.updating,
             admin = hub.isAdmin,
             dismissed = hub.update?.let { updateDismissKey(it) in SystemState.dismissed } == true,
-            onUpdate = { RelayHub.installUpdate(context) },
+            onUpdate = { MainActivity.startUpdate.value = true },
+            onConfirm = { RelayHub.confirmUpdate(context) },
             onDismiss = { hub.update?.let { SystemState.dismiss(updateDismissKey(it)) } },
-            onDismissFailure = { RelayHub.dismissUpdateFailure() },
+            onDismissNotice = { RelayHub.dismissUpdateNotice() },
         )
         if (hub.lostItems > 0) {
             val lost = userError(ErrorKind.LOST_ITEMS, here.copy(count = hub.lostItems))

@@ -92,6 +92,11 @@ class ScreensCaptureTest(private val theme: String) {
     }
 
     @Test
+    fun homeUpdateConfirm() = capture("accueil-mise-a-jour-accord") {
+        HomeScreen(Sample.updateConfirm, open = {})
+    }
+
+    @Test
     fun homeUpdateFailed() = capture("accueil-mise-a-jour-echec") {
         HomeScreen(Sample.updateFailed, open = {})
     }

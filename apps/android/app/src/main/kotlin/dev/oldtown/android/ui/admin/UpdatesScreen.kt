@@ -27,6 +27,7 @@ import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorPlace
+import dev.oldtown.android.ui.UserError
 import dev.oldtown.android.ui.attempt
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
@@ -48,6 +49,7 @@ import dev.oldtown.android.update.TrackedDevice
 import dev.oldtown.android.update.Updater
 import dev.oldtown.android.update.Verdict
 import dev.oldtown.android.update.buildLabel
+import dev.oldtown.android.update.isNewerRelease
 import dev.oldtown.android.update.seenLabel
 import dev.oldtown.android.update.trackedDevices
 import dev.oldtown.android.update.verdictDetail
@@ -60,6 +62,7 @@ sealed interface UpdateStep {
     data object Idle : UpdateStep
     data class Checking(val percent: Int?) : UpdateStep
     data class Confirm(val release: Release, val devices: Int) : UpdateStep
+    data object Sending : UpdateStep
     data class Sent(val devices: Int) : UpdateStep
     data class Problem(val text: String, val detail: String?) : UpdateStep
 }
@@ -75,7 +78,11 @@ fun UpdatesScreen(hub: HubState, onBack: () -> Unit) {
     suspend fun readLatest() {
         try {
             latest = Updater.latest()
-            if (latest == null) step = UpdateStep.Problem("Aucune version publiée lisible.", null)
+            step = when {
+                latest == null -> UpdateStep.Problem("Aucune version publiée lisible.", null)
+                step is UpdateStep.Problem -> UpdateStep.Idle
+                else -> step
+            }
         } catch (e: IOException) {
             step = UpdateStep.Problem("Dernière version illisible.", e.message)
         }
@@ -83,14 +90,25 @@ fun UpdatesScreen(hub: HubState, onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { readLatest() }
 
-    fun offer(version: String, sha: ByteArray, again: Boolean) = scope.launch {
-        var sent = 0u
-        val problem = attempt(ErrorContext(ErrorPlace.ADMIN, admin = true)) {
-            sent = RelayHub.client(context).offerUpdate(version, sha, again)
-            RelayHub.reloadProposal(context)
+    fun offer(version: String, sha: ByteArray, again: Boolean) {
+        if (step == UpdateStep.Sending) return
+        step = UpdateStep.Sending
+        scope.launch {
+            val here = ErrorContext(ErrorPlace.ADMIN, admin = true)
+            var sent = 0u
+            var unread: UserError? = null
+            val problem = try {
+                attempt(here) { sent = RelayHub.client(context).offerUpdate(version, sha, again) }
+            } finally {
+                unread = attempt(here) { RelayHub.reloadProposal(context) }
+            }
+            step = when {
+                problem != null -> UpdateStep.Problem("Proposition non envoyée.", problem.detail)
+                unread != null -> UpdateStep.Problem("Proposition envoyée, mais son suivi est illisible.", unread?.detail)
+                else -> UpdateStep.Sent(sent.toInt())
+            }
+            load()
         }
-        step = if (problem == null) UpdateStep.Sent(sent.toInt()) else UpdateStep.Problem("Proposition non envoyée.", problem.detail)
-        load()
     }
 
     fun check(release: Release) = scope.launch {
@@ -159,12 +177,11 @@ fun UpdatesContent(
         }
         when (step) {
             UpdateStep.Idle -> {
-                val fresh = latest != null && latest.version != proposal?.version
                 OtButton(
                     "Vérifier et proposer",
                     onCheck,
                     Modifier.fillMaxWidth().testTag("update-check"),
-                    enabled = fresh,
+                    enabled = isNewerRelease(latest, proposal),
                 )
             }
             is UpdateStep.Checking -> OtButton(
@@ -183,6 +200,7 @@ fun UpdatesContent(
                 )
                 OtButton("Annuler", onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary)
             }
+            UpdateStep.Sending -> OtButton("Envoi…", {}, Modifier.fillMaxWidth(), loading = true)
             is UpdateStep.Sent -> Banner(
                 "Proposée à ${step.devices} appareil" + if (step.devices > 1) "s." else ".",
                 onDismiss = onDismiss,
@@ -216,6 +234,7 @@ fun UpdatesContent(
                 { onAgain(proposal) },
                 Modifier.fillMaxWidth().testTag("update-again"),
                 kind = ButtonKind.Secondary,
+                enabled = step != UpdateStep.Sending,
             )
         }
         Text(

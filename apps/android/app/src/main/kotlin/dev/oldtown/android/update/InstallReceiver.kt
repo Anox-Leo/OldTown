@@ -16,10 +16,11 @@ class InstallReceiver : BroadcastReceiver() {
                 val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 if (confirm == null) {
                     failed(context, status)
-                } else if (Foreground.mainVisible) {
-                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else {
-                    Notifications.showUpdateConfirm(context, confirm)
+                    RelayHub.setUpdating(Updating.Confirm(confirm))
+                    if (!(Foreground.mainVisible && Updater.confirm(context, confirm))) {
+                        Notifications.showUpdateConfirm(context, confirm)
+                    }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> RelayHub.setUpdating(Updating.Restarting)

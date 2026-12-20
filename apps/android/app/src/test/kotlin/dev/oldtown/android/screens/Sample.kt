@@ -1,5 +1,6 @@
 package dev.oldtown.android.screens
 
+import android.content.Intent
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.DirectoryAlert
 import dev.oldtown.android.relay.Failure
@@ -344,6 +345,8 @@ object Sample {
     val updateReady = hub.copy(update = updateOffer)
 
     val updateProgress = updateReady.copy(updating = Updating.Downloading(42))
+
+    val updateConfirm = updateReady.copy(updating = Updating.Confirm(Intent()))
 
     val updateFailed = admin.copy(
         update = updateOffer,

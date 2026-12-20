@@ -235,8 +235,10 @@ object RelayHub {
         s.copy(photos = next)
     }
 
-    internal fun applyUpdateOffer(context: Context, offer: UpdateOffer) = _state.update {
-        it.copy(update = offerToShow(offer, context.packageName, Updater.installedCode(context)))
+    internal fun applyUpdateOffer(context: Context, offer: UpdateOffer): UpdateOffer? {
+        val shown = offerToShow(offer, context.packageName, Updater.installedCode(context))
+        _state.update { it.copy(update = shown) }
+        return shown
     }
 
     suspend fun reloadProposal(context: Context) {
@@ -254,7 +256,17 @@ object RelayHub {
         }
     }
 
-    fun dismissUpdateFailure() = _state.update { if (it.updating is Updating.Failed) it.copy(updating = Updating.Idle) else it }
+    fun dismissUpdateNotice() = _state.update {
+        if (it.updating is Updating.Failed || it.updating is Updating.Confirm) it.copy(updating = Updating.Idle) else it
+    }
+
+    fun confirmUpdate(context: Context) {
+        val waiting = _state.value.updating as? Updating.Confirm ?: return
+        if (!Updater.confirm(context, waiting.intent)) {
+            val failed = Updating.Failed("confirmation : écran d'Android introuvable")
+            _state.update { if (it.updating === waiting) it.copy(updating = failed) else it }
+        }
+    }
 
     fun installUpdate(context: Context) {
         val intent = Intent(context, RelayService::class.java).setAction(RelayService.ACTION_INSTALL_UPDATE)

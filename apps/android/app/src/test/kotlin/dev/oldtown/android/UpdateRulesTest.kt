@@ -5,7 +5,12 @@ import dev.oldtown.android.update.LATEST_SUMS_URL
 import dev.oldtown.android.update.PackageFacts
 import dev.oldtown.android.update.RELEASE_PACKAGE
 import dev.oldtown.android.update.Release
+import dev.oldtown.android.update.UpdateStart
 import dev.oldtown.android.update.UpdateTexts
+import dev.oldtown.android.update.buildLabel
+import dev.oldtown.android.update.isNewerRelease
+import dev.oldtown.android.update.shouldNotifyUpdate
+import dev.oldtown.android.update.updateStart
 import dev.oldtown.android.update.Verdict
 import dev.oldtown.android.update.apkUrl
 import dev.oldtown.android.update.deviceStatus
@@ -47,14 +52,21 @@ class UpdateRulesTest {
         forProposal: Boolean = false,
     ) = verdict(version, sha, actual, archive, installed, forProposal)
 
-    private fun device(id: String, kind: String? = "phone", build: UInt? = null, updatable: Boolean = build != null) =
+    private fun device(
+        id: String,
+        kind: String? = "phone",
+        build: UInt? = null,
+        updatable: Boolean = build != null,
+        reachable: Boolean = true,
+        upToDate: Boolean = true,
+    ) =
         AdminDeviceItem(
             deviceId = id,
             name = id,
             kind = kind,
-            reachable = true,
+            reachable = reachable,
             default = true,
-            upToDate = true,
+            upToDate = upToDate,
             online = false,
             lastSeenAtMs = null,
             appBuild = build,
@@ -195,6 +207,9 @@ class UpdateRulesTest {
         assertEquals(DeviceStatus.Lagging, deviceStatus(device("a", build = 10200u), linked = true, proposedCode = 10300))
         assertEquals(DeviceStatus.Lagging, deviceStatus(device("a", updatable = true), linked = true, proposedCode = 10300))
         assertEquals(DeviceStatus.Manual, deviceStatus(device("a"), linked = true, proposedCode = 10300))
+        assertEquals(DeviceStatus.Manual, deviceStatus(device("a", build = 10200u, reachable = false), linked = true, proposedCode = 10300))
+        assertEquals(DeviceStatus.Manual, deviceStatus(device("a", build = 10200u, upToDate = false), linked = true, proposedCode = 10300))
+        assertEquals(DeviceStatus.UpToDate, deviceStatus(device("a", build = UInt.MAX_VALUE), linked = true, proposedCode = 10300))
         assertEquals(DeviceStatus.NotLinked, deviceStatus(device("a", build = 10200u), linked = false, proposedCode = 10300))
     }
 
@@ -222,6 +237,8 @@ class UpdateRulesTest {
             UpdateTexts.FAILED,
             UpdateTexts.RETRY,
             UpdateTexts.FINISH,
+            UpdateTexts.WAITING,
+            UpdateTexts.CONTINUE,
             UpdateTexts.progress(42),
             UpdateTexts.progress(null),
         )
@@ -231,5 +248,39 @@ class UpdateRulesTest {
             for (word in jargon) assertFalse("$t : $word", t.lowercase().contains(word))
         }
         assertEquals("Mise à jour… 42 %", UpdateTexts.progress(42))
+    }
+
+    @Test
+    fun buildLabelBeyondIntRange() {
+        assertEquals("1.3.0", buildLabel(10300u))
+        assertEquals("429496.72.95", buildLabel(UInt.MAX_VALUE))
+        assertEquals("version inconnue", buildLabel(null))
+    }
+
+    @Test
+    fun proposeOnlyANewerRelease() {
+        val offer = UpdateOffer(version = "1.3.0", versionCode = 10300u, sha256 = ByteArray(32))
+        assertTrue(isNewerRelease(Release("1.3.0", ByteArray(32)), null))
+        assertTrue(isNewerRelease(Release("1.3.1", ByteArray(32)), offer))
+        assertFalse(isNewerRelease(Release("1.3.0", ByteArray(32)), offer))
+        assertFalse(isNewerRelease(Release("1.2.9", ByteArray(32)), offer))
+        assertFalse(isNewerRelease(null, offer))
+        assertFalse(isNewerRelease(Release("1.3", ByteArray(32)), null))
+    }
+
+    @Test
+    fun updateStartAsksOnceForInstallPermission() {
+        assertEquals(UpdateStart.Install, updateStart(canInstall = true, backFromSettings = false))
+        assertEquals(UpdateStart.OpenSettings, updateStart(canInstall = false, backFromSettings = false))
+        assertEquals(UpdateStart.Install, updateStart(canInstall = true, backFromSettings = true))
+        assertEquals(UpdateStart.Wait, updateStart(canInstall = false, backFromSettings = true))
+    }
+
+    @Test
+    fun oneReadyNotificationPerVersion() {
+        assertTrue(shouldNotifyUpdate(10300, 0))
+        assertFalse(shouldNotifyUpdate(10300, 10300))
+        assertFalse(shouldNotifyUpdate(10200, 10300))
+        assertTrue(shouldNotifyUpdate(10301, 10300))
     }
 }

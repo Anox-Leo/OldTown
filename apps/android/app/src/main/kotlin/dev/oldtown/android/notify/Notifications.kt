@@ -25,6 +25,7 @@ import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.RelayService
 import dev.oldtown.android.relay.Transfer
 import dev.oldtown.android.update.UpdateTexts
+import dev.oldtown.android.update.shouldNotifyUpdate
 import dev.oldtown.android.ui.ErrorAction
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorKind
@@ -36,6 +37,7 @@ import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.postSummary
 import dev.oldtown.core.Received
+import dev.oldtown.core.UpdateOffer
 
 object Notifications {
     const val CONNECTION_ID = 1
@@ -47,6 +49,10 @@ object Notifications {
     private const val CHANNEL_PEOPLE = "people"
     private const val PERSON_JOINED_ID = 3
     private const val UPDATE_ID = 4
+    private const val UPDATE_READY_ID = 5
+    private const val CHANNEL_UPDATES = "updates"
+    private const val UPDATE_PREFS = "ot_updates"
+    private const val NOTIFIED_CODE = "notified_code"
     private const val GROUP = "dev.oldtown.android.MESSAGES"
     private const val EXTRA_MSG_ID = "dev.oldtown.android.extra.MSG_ID"
 
@@ -79,6 +85,14 @@ object Notifications {
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
                     description = context.getString(R.string.channel_transfers_desc)
+                    setShowBadge(false)
+                },
+                NotificationChannel(
+                    CHANNEL_UPDATES,
+                    context.getString(R.string.channel_updates),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = context.getString(R.string.channel_updates_desc)
                     setShowBadge(false)
                 },
             ),
@@ -309,7 +323,7 @@ object Notifications {
         )
         NotificationManagerCompat.from(context).notify(
             UPDATE_ID,
-            NotificationCompat.Builder(context, CHANNEL_TRANSFERS)
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_stat_oldtown)
                 .setColor(context.getColor(R.color.ot_mark))
                 .setContentTitle(UpdateTexts.FINISH)
@@ -317,6 +331,42 @@ object Notifications {
                 .setAutoCancel(true)
                 .build(),
         )
+    }
+
+    fun showUpdateReady(context: Context, offer: UpdateOffer) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+        val code = offer.versionCode.toLong()
+        if (!shouldNotifyUpdate(code, prefs.getLong(NOTIFIED_CODE, 0L))) return
+        val start = PendingIntent.getActivity(
+            context,
+            UPDATE_READY_ID,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_START_UPDATE, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        NotificationManagerCompat.from(context).notify(
+            UPDATE_READY_ID,
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                .setSmallIcon(R.drawable.ic_stat_oldtown)
+                .setColor(context.getColor(R.color.ot_mark))
+                .setContentTitle(UpdateTexts.READY)
+                .setContentText(UpdateTexts.ACTION)
+                .setContentIntent(start)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                .build(),
+        )
+        prefs.edit().putLong(NOTIFIED_CODE, code).apply()
+    }
+
+    fun clearUpdate(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
+        manager.cancel(UPDATE_READY_ID)
+        manager.cancel(UPDATE_ID)
     }
 
     fun transferEnd(context: Context, id: String) {

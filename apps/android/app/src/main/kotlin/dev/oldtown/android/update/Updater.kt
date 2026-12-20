@@ -1,11 +1,14 @@
 package dev.oldtown.android.update
 
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.util.Log
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.core.UpdateOffer
@@ -22,6 +25,7 @@ sealed interface Updating {
     data class Downloading(val percent: Int?) : Updating
     data object Installing : Updating
     data object Restarting : Updating
+    data class Confirm(val intent: Intent) : Updating
     data class Failed(val detail: String) : Updating
 
     val busy: Boolean get() = this is Downloading || this is Installing || this is Restarting
@@ -38,6 +42,22 @@ object Updater {
 
     fun clear(context: Context) {
         File(context.noBackupFilesDir, DIR).deleteRecursively()
+    }
+
+    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    fun unknownSourcesIntent(context: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+
+    fun confirm(context: Context, confirm: Intent): Boolean = try {
+        context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "mise à jour : confirmation introuvable (${e.javaClass.simpleName})")
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "mise à jour : confirmation refusée (${e.javaClass.simpleName})")
+        false
     }
 
     fun installedCode(context: Context): Long =
@@ -96,7 +116,8 @@ object Updater {
         }
 
     private fun check(context: Context, version: String, sha: ByteArray, file: File, actual: ByteArray?, forProposal: Boolean): Verdict {
-        val archive = if (actual == null) null else context.packageManager.getPackageArchiveInfo(file.path, SIGNERS)?.let(::facts)
+        if (actual == null || !actual.contentEquals(sha)) return Verdict.Altered
+        val archive = context.packageManager.getPackageArchiveInfo(file.path, SIGNERS)?.let(::facts)
         return verdict(version, sha, actual, archive, installed(context), forProposal)
     }
 
@@ -121,7 +142,11 @@ object Updater {
                 return
             }
             RelayHub.setUpdating(Updating.Installing)
-            withContext(Dispatchers.IO) { commit(context, file) }
+            if (!withContext(Dispatchers.IO) { commit(context, file, offer.sha256) }) {
+                Log.w(TAG, "mise à jour ${offer.version} refusée : copie altérée")
+                clear(context)
+                RelayHub.setUpdating(Updating.Failed(verdictDetail(Verdict.Altered)))
+            }
         } catch (e: IOException) {
             fail(context, "téléchargement", e)
         } catch (e: SecurityException) {
@@ -137,7 +162,7 @@ object Updater {
         RelayHub.setUpdating(Updating.Failed("$step : ${e.message ?: e.javaClass.simpleName}"))
     }
 
-    private fun commit(context: Context, file: File) {
+    private fun commit(context: Context, file: File, approved: ByteArray): Boolean {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -146,19 +171,28 @@ object Updater {
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            file.inputStream().use { input ->
-                session.openWrite(SESSION_FILE, 0, file.length()).use { out ->
-                    input.copyTo(out)
-                    session.fsync(out)
+            try {
+                val copied = file.inputStream().use { input ->
+                    session.openWrite(SESSION_FILE, 0, file.length()).use { out ->
+                        sha256Of(input, out).also { session.fsync(out) }
+                    }
                 }
+                if (copied == null || !copied.contentEquals(approved)) {
+                    session.abandon()
+                    return false
+                }
+                val status = PendingIntent.getBroadcast(
+                    context,
+                    id,
+                    Intent(context, InstallReceiver::class.java).setPackage(context.packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                session.commit(status.intentSender)
+                return true
+            } catch (e: Exception) {
+                session.abandon()
+                throw e
             }
-            val status = PendingIntent.getBroadcast(
-                context,
-                id,
-                Intent(context, InstallReceiver::class.java).setPackage(context.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            session.commit(status.intentSender)
         }
     }
 }

@@ -184,16 +184,26 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (`Event.UpdateOffered`, `update_state`) plus récente que l'appli installée
   (`offerToShow`) donne une bannière sur l'accueil de chaque appareil
   (`ui/UpdateBanner`, textes `UpdateTexts`, hors `userError`, « Détails »
-  pour l'admin seulement, × qui revient au lancement). « Mettre à jour »
-  lance l'action `INSTALL_UPDATE` du service : `Updater` télécharge
+  pour l'admin seulement, × qui revient au lancement) et, si l'appli n'est
+  pas au premier plan, une notification « Mises à jour » (canal sans
+  pastille, une seule par `versionCode`, `shouldNotifyUpdate`, sur chaque
+  appareil Android, pas seulement le principal) dont l'appui ouvre l'appli
+  et lance la mise à jour (`EXTRA_START_UPDATE`). « Mettre à jour » passe
+  par `MainActivity.startUpdate` : sans « Installer des applis
+  inconnues », l'appli ouvre ce réglage et reprend au retour s'il est
+  accordé (`updateStart`) ; sinon elle lance l'action `INSTALL_UPDATE` du
+  service : `Updater` télécharge
   `apkUrl(version)` (release GitHub, URL fixée par l'appli) dans
   `noBackupFilesDir/update/` (200 Mo au plus, SHA-256 au fil de l'eau),
   `verdict` vérifie SHA-256 approuvé, paquet, `versionCode` approuvé et
   supérieur, un seul signataire égal à celui de l'appli installée, puis
-  une session `PackageInstaller` (`USER_ACTION_NOT_REQUIRED`) ;
-  `InstallReceiver` ouvre la confirmation d'Android si elle est demandée
-  (notification si l'appli n'est pas visible). `BootReceiver` relance le
-  service sur `MY_PACKAGE_REPLACED`, qui efface `update/`. Admin :
+  une session `PackageInstaller` (`USER_ACTION_NOT_REQUIRED`) où le
+  fichier est copié avec un second SHA-256 (session abandonnée s'il
+  diffère) ; `InstallReceiver` passe à `Updating.Confirm` (non `busy`,
+  bannière « La mise à jour attend votre accord. » [Continuer]) et ouvre
+  la confirmation d'Android si l'appli est visible (notification sinon).
+  `BootReceiver` relance le service sur `MY_PACKAGE_REPLACED`, qui efface
+  `update/`, et retire les notifications de mise à jour. Admin :
   Administration → « Mises à jour » (`ui/admin/UpdatesScreen`) lit
   `releases/latest/download/SHA256SUMS` (`latestFromSums`), « Vérifier et
   proposer » (même `verdict`, sans « plus récente »), `offerUpdate`, suivi

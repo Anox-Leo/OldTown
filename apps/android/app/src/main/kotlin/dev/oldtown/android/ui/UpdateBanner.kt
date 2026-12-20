@@ -22,20 +22,24 @@ fun UpdateBanner(
     admin: Boolean,
     dismissed: Boolean,
     onUpdate: () -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    onDismissFailure: () -> Unit,
+    onDismissNotice: () -> Unit,
 ) {
     when (updating) {
         is Updating.Downloading -> Banner(UpdateTexts.progress(updating.percent))
         Updating.Installing -> Banner(UpdateTexts.progress(100))
         Updating.Restarting -> Banner(UpdateTexts.RESTARTING)
+        is Updating.Confirm -> Column(Modifier.testTag("update-confirm")) {
+            Banner(UpdateTexts.WAITING, BannerKind.Info, UpdateTexts.CONTINUE, onAction = onConfirm, onDismiss = onDismissNotice)
+        }
         is Updating.Failed -> Column(Modifier.testTag("update-failed")) {
             Banner(
                 UpdateTexts.FAILED,
                 BannerKind.Warning,
                 if (offer != null) UpdateTexts.RETRY else null,
                 onAction = onUpdate.takeIf { offer != null },
-                onDismiss = onDismissFailure,
+                onDismiss = onDismissNotice,
             )
             if (admin) ErrorDetails(updating.detail, Modifier.padding(start = 14.dp, top = 4.dp))
         }

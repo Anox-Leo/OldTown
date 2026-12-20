@@ -239,7 +239,12 @@ class RelayService : LifecycleService() {
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
                 }
                 is Event.Profile -> RelayHub.applyProfile(event.userId, event.photo)
-                is Event.UpdateOffered -> RelayHub.applyUpdateOffer(this, event.offer)
+                is Event.UpdateOffered -> when (val shown = RelayHub.applyUpdateOffer(this, event.offer)) {
+                    null -> Notifications.clearUpdate(this)
+                    else -> if (shouldNotify(Foreground.mainVisible, processInForeground())) {
+                        Notifications.showUpdateReady(this, shown)
+                    }
+                }
             }
             render()
         }
