@@ -354,6 +354,16 @@ pub fn seal_with(
     if !kind.admits(body) {
         return Err(CryptoError::Malformed("corps interdit sous cette clé"));
     }
+    seal_admitted(env, key, signer, body, rand)
+}
+
+fn seal_admitted(
+    env: &Envelope,
+    key: SealKey<'_>,
+    signer: &SigningKey,
+    body: &Body,
+    rand: Randomness,
+) -> Result<Payload> {
     let (header, aead_key) = match key {
         SealKey::Group { epoch, key } => (Header::Group { epoch }, Zeroizing::new(*key.as_bytes())),
         SealKey::Pairing { token_id, secret } => {
@@ -505,4 +515,28 @@ pub fn open(env: &Envelope, key: OpenKey<'_>) -> Result<Opened> {
         signed: Zeroizing::new(signed_message(&ad, body)),
         body: Zeroizing::new(body.to_vec()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ot_proto::Content;
+
+    #[test]
+    fn update_outside_multi_is_refused_on_open() {
+        let mut env = Envelope::new_plain(DeviceId::generate(), vec![], &Content::text("x"));
+        let sk = SigningKey::from_bytes(&[42; 32]);
+        let update = Body::Update { version: "1.3.0".into(), sha256: [7; 32] };
+        let group = GroupKey::generate();
+        let key = SealKey::Group { epoch: 1, key: &group };
+        env.payload = seal_admitted(&env, key, &sk, &update, Randomness::generate()).unwrap();
+        let opened = open(&env, OpenKey::Group(&group)).unwrap();
+        assert!(matches!(opened.body(), Err(CryptoError::Body(_))));
+
+        let pair = ExchangeKeyPair::generate();
+        let key = SealKey::Device { recipient: pair.public_key() };
+        env.payload = seal_admitted(&env, key, &sk, &update, Randomness::generate()).unwrap();
+        let opened = open(&env, OpenKey::Device(&pair)).unwrap();
+        assert!(matches!(opened.body(), Err(CryptoError::Body(_))));
+    }
 }

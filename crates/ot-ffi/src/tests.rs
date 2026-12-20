@@ -498,6 +498,27 @@ fn update_state_is_read_without_a_client() {
 }
 
 #[test]
+fn an_update_offer_event_is_translated() {
+    let Some(Event::UpdateOffered { offer }) =
+        crate::client::update_offered("1.3.0".into(), [7; 32])
+    else {
+        panic!("offre attendue");
+    };
+    assert_eq!((offer.version.as_str(), offer.version_code), ("1.3.0", 10300));
+    assert_eq!(offer.sha256, vec![7; 32]);
+    assert_eq!(crate::client::update_offered("1.3".into(), [7; 32]), None);
+}
+
+#[tokio::test]
+async fn an_update_offer_needs_a_whole_sha256() {
+    let (url, relay_store) = relay().await;
+    let client = OtClient::start(phone(&url, &relay_store).await, Vec::new()).unwrap();
+    let refused = client.offer_update("1.3.0".into(), vec![7; 31], false).await;
+    assert!(refused.unwrap_err().to_string().contains("32 octets"));
+    client.shutdown().await;
+}
+
+#[test]
 fn admin_device_item_reads_app_build() {
     use ot_core::proto::{AdminDevice, AdminUser, Feature, Role, UserState};
     let device = |features: Vec<Feature>| AdminDevice {

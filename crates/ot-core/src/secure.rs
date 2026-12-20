@@ -2429,6 +2429,10 @@ mod tests {
 
     impl People {
         fn new(na: usize, nb: usize) -> Self {
+            Self::with_bob_as(na, nb, Role::Member)
+        }
+
+        fn with_bob_as(na: usize, nb: usize, bob_role: Role) -> Self {
             use ot_crypto::directory::{CertRef, cert_hash, entry_hash};
             let (a, b) = (group(na), group(nb));
             let now = OffsetDateTime::now_utc();
@@ -2446,7 +2450,7 @@ mod tests {
             let bob_cert = UserCert::new(
                 bob.clone(),
                 "Bob",
-                Role::Member,
+                bob_role,
                 genesis,
                 now.unix_timestamp(),
                 a[0].id.clone(),
@@ -2460,10 +2464,19 @@ mod tests {
                     .with_certs(vec![CertRef { user: bob.clone(), cert: cert_hash(&bob_cert) }])
                     .sign(a_key)
                     .unwrap();
-            let bob_roster = b0.secure.roster.clone().unwrap();
-            let bob1 = RosterEntry::new(bob.clone(), 1, GENESIS_PREV, b0.id.clone(), bob_roster)
-                .sign(b0.identity.signing_key())
-                .unwrap();
+            let mut bob_roster = b0.secure.roster.clone().unwrap();
+            if bob_role == Role::Service {
+                bob_roster.epoch = 0;
+            }
+            let (bob_signer, bob_key) = if bob_role == Role::Service {
+                (&a[0].id, a_key)
+            } else {
+                (&b0.id, b0.identity.signing_key())
+            };
+            let bob1 =
+                RosterEntry::new(bob.clone(), 1, GENESIS_PREV, bob_signer.clone(), bob_roster)
+                    .sign(bob_key)
+                    .unwrap();
             let log = |entries: Vec<SignedBlob>| {
                 entries
                     .into_iter()
@@ -2476,7 +2489,7 @@ mod tests {
             let member = DirectoryUser {
                 id: bob.clone(),
                 name: "Bob".into(),
-                role: Role::Member,
+                role: bob_role,
                 cert: Some(bob_cert),
                 log: log(vec![bob1]),
                 devices: b.iter().map(|d| device_profile(d, true, false, None)).collect(),
@@ -3154,6 +3167,48 @@ mod tests {
         assert!(offers(&fx).is_empty(), "un appareil de ma personne n'est pas l'admin");
         assert_eq!(rejected(&fx).len(), 1);
         assert_eq!(p.b[3].secure.updates().unwrap(), crate::Updates::default());
+    }
+
+    #[test]
+    fn update_from_a_service_or_another_member_is_refused() {
+        let mut p = update_people();
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        let env = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().remove(0);
+        let now = OffsetDateTime::now_utc();
+        for origin in [
+            Origin { from_user: Some(alice), from_service: true, to_user: None },
+            Origin { from_user: Some(UserId::generate()), from_service: false, to_user: Some(bob) },
+        ] {
+            let mut fx = Vec::new();
+            let res = p.b[0].secure.on_update(&env, "1.3.0".into(), SHA, &origin, now, &mut fx);
+            assert!(matches!(res, Err(Reject::Reason(_))), "{origin:?}");
+            assert!(fx.is_empty());
+        }
+        assert_eq!(p.b[0].secure.updates().unwrap(), crate::Updates::default());
+    }
+
+    #[test]
+    fn an_update_is_never_offered_to_a_service() {
+        let mut p = People::with_bob_as(1, 1, Role::Service);
+        p.users[1].devices[0] = updatable(&p.b[0], Some(10200));
+        p.read_all();
+        let people = p.a[0].secure.people();
+        let service = people.iter().find(|u| u.id == p.bob).unwrap();
+        assert_eq!(service.role, Role::Service);
+        assert!(service.devices[0].has(ot_proto::FEATURE_UPDATE_V1), "listé et en retard");
+        assert!(p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_unsent_offer_is_served_again_at_the_next_directory_read() {
+        let mut p = update_people();
+        let envs = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap();
+        p.a[0].secure.unsend_update(&envs[0].to).unwrap();
+        assert!(p.a[0].secure.updates().unwrap().proposed.unwrap().sent.is_empty());
+        let again = sent(&p.read_all_effects()[0]);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].to, envs[0].to, "le refusé est servi de nouveau");
+        assert!(sent(&p.read_all_effects()[0]).is_empty(), "une seule fois");
     }
 
     #[test]

@@ -662,6 +662,10 @@ struct Forwarder {
     tx: mpsc::Sender<Event>,
 }
 
+pub(crate) fn update_offered(version: String, sha256: [u8; 32]) -> Option<Event> {
+    crate::UpdateOffer::new(version, sha256).map(|offer| Event::UpdateOffered { offer })
+}
+
 impl Forwarder {
     fn name_of(&self, id: &DeviceId) -> String {
         let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
@@ -731,12 +735,10 @@ impl Forwarder {
             E::Profile { user, photo } => {
                 Event::Profile { user_id: user.map(|u| u.to_string()), photo }
             }
-            E::UpdateOffered { version, sha256 } => {
-                match crate::UpdateOffer::new(version, sha256) {
-                    Some(offer) => Event::UpdateOffered { offer },
-                    None => return out,
-                }
-            }
+            E::UpdateOffered { version, sha256 } => match update_offered(version, sha256) {
+                Some(ev) => ev,
+                None => return out,
+            },
             E::Message(m) => {
                 let received = Received {
                     msg_id: m.msg_id.to_string(),
