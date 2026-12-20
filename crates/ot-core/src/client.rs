@@ -283,6 +283,22 @@ impl Client {
         Ok(())
     }
 
+    pub async fn offer_update(
+        &self,
+        version: &str,
+        sha256: [u8; 32],
+        again: bool,
+    ) -> Result<usize, ClientError> {
+        let version = version.to_owned();
+        let envs = self.with_fresh(move |s| s.seal_update(&version, sha256, again)).await?;
+        let mut devices = 0;
+        for env in envs {
+            devices += env.to.len();
+            self.send_envelope(env).await?;
+        }
+        Ok(devices)
+    }
+
     pub async fn send_envelope(&self, env: Envelope) -> Result<Accepted, ClientError> {
         self.request(|tx| Command::Send(env, tx)).await
     }

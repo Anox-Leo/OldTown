@@ -380,6 +380,36 @@ pub enum Event {
     InviteFailed { reason: String },
     Read { user_id: String, until_ms: i64 },
     Profile { user_id: Option<String>, photo: Option<Vec<u8>> },
+    UpdateOffered { offer: UpdateOffer },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UpdateOffer {
+    pub version: String,
+    pub version_code: u32,
+    pub sha256: Vec<u8>,
+}
+
+impl UpdateOffer {
+    pub(crate) fn new(version: String, sha256: [u8; 32]) -> Option<Self> {
+        let version_code = ot_core::proto::version_code(&version)?;
+        Some(Self { version, version_code, sha256: sha256.to_vec() })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct UpdateState {
+    pub received: Option<UpdateOffer>,
+    pub proposed: Option<UpdateOffer>,
+}
+
+impl From<ot_core::Updates> for UpdateState {
+    fn from(u: ot_core::Updates) -> Self {
+        Self {
+            received: u.received.and_then(|o| UpdateOffer::new(o.version, o.sha256)),
+            proposed: u.proposed.and_then(|p| UpdateOffer::new(p.version, p.sha256)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -425,6 +455,8 @@ pub struct AdminDeviceItem {
     pub up_to_date: bool,
     pub online: bool,
     pub last_seen_at_ms: Option<i64>,
+    pub app_build: Option<u32>,
+    pub updatable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -460,6 +492,11 @@ impl From<ot_core::proto::AdminUser> for AdminUserItem {
                         .any(|f| f.as_str() == ot_core::proto::FEATURE_USERS_V1),
                     online: d.online,
                     last_seen_at_ms: d.last_seen_at,
+                    app_build: d.features.iter().filter_map(|f| f.android_build_of()).max(),
+                    updatable: d
+                        .features
+                        .iter()
+                        .any(|f| f.as_str() == ot_core::proto::FEATURE_UPDATE_V1),
                 })
                 .collect(),
             links: u.links.iter().map(ToString::to_string).collect(),

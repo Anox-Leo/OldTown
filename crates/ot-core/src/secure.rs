@@ -30,8 +30,11 @@ use crate::types::{ClientError, Event, Origin, Received, ReceivedOtp};
 
 mod profile;
 mod service;
+mod update;
+
 #[cfg(feature = "net")]
 pub(crate) use service::service_member;
+pub use update::MAX_OFFER_AGE;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupInfo {
@@ -941,6 +944,7 @@ impl Secure {
             self.finish_invite(&mut fx);
             self.finish_service(&mut fx);
             self.resend_profile(&mut fx);
+            self.resend_update(&mut fx);
         }
         let fork = self.roster.as_ref().is_some_and(|r| self.directory.is_fork(me, r));
         if fork && !self.fork {
@@ -1554,6 +1558,9 @@ impl Secure {
             }
             Body::Profile { photo, updated_at } => {
                 return self.on_profile(env, photo, updated_at, &origin, fx).map(Ok);
+            }
+            Body::Update { version, sha256 } => {
+                return self.on_update(env, version, sha256, &origin, now, fx).map(Ok);
             }
             Body::Otp(otp) => {
                 fx.push(Effect::Emit(Event::Otp(ReceivedOtp {
@@ -3027,6 +3034,173 @@ mod tests {
         assert_eq!((own.entry.seq, own.roster.version, own.roster.members.len()), (2, 2, 3));
         p.b[0].secure.entry_published(&own);
         assert!(!p.b[0].secure.needs_publish());
+    }
+
+    fn updatable(d: &Dev, build: Option<u32>) -> ot_proto::DirectoryDevice {
+        let mut features = vec![ot_proto::Feature::users_v1(), ot_proto::Feature::update_v1()];
+        features.extend(build.map(ot_proto::Feature::android_build));
+        with_features(d, &features)
+    }
+
+    fn offers(fx: &[Effect]) -> Vec<(String, [u8; 32])> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Emit(Event::UpdateOffered { version, sha256 }) => {
+                    Some((version.clone(), *sha256))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn update_people() -> People {
+        let mut p = People::new(2, 4);
+        p.users[0].devices[1] = updatable(&p.a[1], Some(10200));
+        p.users[1].devices[0] = updatable(&p.b[0], Some(10200));
+        p.users[1].devices[1] = device_profile(&p.b[1], true, false, Some(DeviceKind::Browser));
+        p.users[1].devices[2] = updatable(&p.b[2], Some(10300));
+        p.users[1].devices[3] = updatable(&p.b[3], None);
+        p.read_all();
+        p
+    }
+
+    const SHA: [u8; 32] = [7; 32];
+
+    #[test]
+    fn offer_reaches_updatable_devices_of_other_people_only() {
+        let mut p = update_people();
+        let envs = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap();
+        assert_eq!(envs.len(), 1, "un 0x05 pour Bob, aucune copie à mes appareils");
+        assert!(matches!(Header::parse(&envs[0].payload).unwrap(), Header::Multi { .. }));
+        assert_eq!(
+            envs[0].to,
+            [p.b[0].id.clone(), p.b[3].id.clone()],
+            "ni le navigateur, ni l'appareil déjà en 1.3.0, ni ceux d'Alice"
+        );
+        assert!(!String::from_utf8_lossy(&envs[0].payload.data).contains("1.3.0"));
+        let proposed = p.a[0].secure.updates().unwrap().proposed.unwrap();
+        assert_eq!((proposed.version.as_str(), proposed.sha256), ("1.3.0", SHA));
+        assert_eq!(proposed.sent, envs[0].to);
+
+        let fx = p.b[0].receive(envs[0].clone());
+        assert_eq!(offers(&fx), [("1.3.0".to_owned(), SHA)]);
+        assert!(messages(&fx).is_empty() && rejected(&fx).is_empty(), "hors de l'historique");
+        p.b[0].reload();
+        let received = p.b[0].secure.updates().unwrap().received.unwrap();
+        assert_eq!((received.version.as_str(), received.from), ("1.3.0", p.a[0].id.clone()));
+    }
+
+    #[test]
+    fn only_the_admin_offers_an_update_and_only_a_valid_one() {
+        let p = update_people();
+        assert!(p.b[0].secure.seal_update("1.3.0", SHA, false).is_err(), "Bob n'est pas l'admin");
+        assert!(p.a[0].secure.seal_update("1.3", SHA, false).is_err());
+        assert_eq!(p.b[0].secure.updates().unwrap(), crate::Updates::default());
+
+        p.a[0].secure.seal_update("1.3.1", SHA, false).unwrap();
+        let other = p.a[0].secure.seal_update("1.3.1", [8; 32], false);
+        assert!(other.is_err(), "même version, autre empreinte");
+        assert!(p.a[0].secure.seal_update("1.3.0", SHA, false).is_err(), "plus ancienne");
+        let envs = p.a[0].secure.seal_update("1.3.2", [9; 32], false).unwrap();
+        let to: Vec<_> = envs.iter().flat_map(|e| e.to.clone()).collect();
+        assert_eq!(to, [p.b[0].id.clone(), p.b[2].id.clone(), p.b[3].id.clone()]);
+        let proposed = p.a[0].secure.updates().unwrap().proposed.unwrap();
+        assert_eq!((proposed.version.as_str(), proposed.sent), ("1.3.2", to));
+    }
+
+    #[test]
+    fn nothing_is_sent_without_a_proposal_and_a_proposal_reaches_new_devices_once() {
+        let mut p = update_people();
+        let fx = p.read_all_effects();
+        assert!(sent(&fx[0]).is_empty(), "aucune proposition, aucun envoi");
+
+        let first = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap();
+        assert!(sent(&p.read_all_effects()[0]).is_empty(), "déjà servis");
+
+        p.users[1].devices[1] = updatable(&p.b[1], Some(10200));
+        let fx = p.read_all_effects();
+        let again = sent(&fx[0]);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].to, [p.b[1].id.clone()], "seulement le nouveau venu");
+        assert_eq!(offers(&p.b[1].receive(again[0].clone())), [("1.3.0".to_owned(), SHA)]);
+        assert!(sent(&p.read_all_effects()[0]).is_empty(), "une seule fois");
+        assert!(sent(&fx[1]).is_empty(), "un autre appareil de l'admin ne renvoie rien");
+        assert_eq!(first[0].to.len(), 2);
+    }
+
+    #[test]
+    fn again_resends_to_lagging_devices_only() {
+        let mut p = update_people();
+        p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap();
+        p.users[1].devices[0] = updatable(&p.b[0], Some(10300));
+        p.read_all();
+        assert!(p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().is_empty());
+        let envs = p.a[0].secure.seal_update("1.3.0", SHA, true).unwrap();
+        assert_eq!(envs.len(), 1);
+        assert_eq!(envs[0].to, [p.b[3].id.clone()], "Bob a déjà installé 1.3.0 sur d0");
+    }
+
+    #[test]
+    fn update_from_anyone_but_the_admin_is_refused() {
+        let mut p = update_people();
+        let body = Body::Update { version: "1.3.0".into(), sha256: SHA };
+        let from_bob = p.b[0].secure.seal_multi(vec![p.a[0].id.clone()], &body).unwrap();
+        let fx = p.a[0].receive(from_bob);
+        assert!(offers(&fx).is_empty());
+        assert_eq!(rejected(&fx).len(), 1, "{fx:?}");
+
+        let to_my_device = p.b[0].secure.seal_multi(vec![p.b[3].id.clone()], &body).unwrap();
+        let fx = p.b[3].receive(to_my_device);
+        assert!(offers(&fx).is_empty(), "un appareil de ma personne n'est pas l'admin");
+        assert_eq!(rejected(&fx).len(), 1);
+        assert_eq!(p.b[3].secure.updates().unwrap(), crate::Updates::default());
+    }
+
+    #[test]
+    fn forged_update_is_refused() {
+        let mut p = update_people();
+        let env = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().remove(0);
+        let mut altered = env.clone();
+        let last = altered.payload.data.len() - 1;
+        altered.payload.data[last] ^= 1;
+        let fx = p.b[0].receive(altered);
+        assert!(offers(&fx).is_empty());
+        assert_eq!(rejected(&fx).len(), 1);
+
+        let body = Body::Update { version: "9.9.9".into(), sha256: [6; 32] };
+        let mut posing = p.b[1].secure.seal_multi(vec![p.b[0].id.clone()], &body).unwrap();
+        posing.from = p.a[0].id.clone();
+        let fx = p.b[0].receive(posing);
+        assert!(offers(&fx).is_empty(), "se faire passer pour un appareil de l'admin");
+        assert_eq!(rejected(&fx).len(), 1);
+        assert_eq!(p.b[0].secure.updates().unwrap(), crate::Updates::default());
+        assert_eq!(offers(&p.b[0].receive(env)), [("1.3.0".to_owned(), SHA)]);
+    }
+
+    #[test]
+    fn older_or_same_offer_is_ignored() {
+        let mut p = update_people();
+        let old = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().remove(0);
+        let again = p.a[0].secure.seal_update("1.3.0", SHA, true).unwrap().remove(0);
+        let new = p.a[0].secure.seal_update("1.3.1", [9; 32], false).unwrap().remove(0);
+
+        assert_eq!(offers(&p.b[0].receive(new.clone())), [("1.3.1".to_owned(), [9; 32])]);
+        for replay in [old, again, new] {
+            let fx = p.b[0].receive(replay);
+            assert!(offers(&fx).is_empty() && rejected(&fx).is_empty(), "ignorée sans bruit");
+        }
+        assert_eq!(p.b[0].secure.updates().unwrap().received.unwrap().version, "1.3.1");
+    }
+
+    #[test]
+    fn stale_offer_is_ignored() {
+        let mut p = update_people();
+        let env = p.a[0].secure.seal_update("1.3.0", SHA, false).unwrap().remove(0);
+        let later = |days| OffsetDateTime::now_utc() + time::Duration::days(days);
+        let fx = p.b[0].secure.process(1, env.clone(), later(31));
+        assert!(offers(&fx).is_empty() && rejected(&fx).is_empty());
+        let fx = p.b[0].secure.process(2, env, later(29));
+        assert_eq!(offers(&fx), [("1.3.0".to_owned(), SHA)]);
     }
 
     fn profile_features() -> [ot_proto::Feature; 2] {

@@ -85,6 +85,7 @@ pub enum Event {
     Read { user: UserId, until: u64 },
     Post(crate::files::ReceivedPost),
     Profile { user: Option<UserId>, photo: Option<Vec<u8>> },
+    UpdateOffered { version: String, sha256: [u8; 32] },
 }
 
 #[derive(Debug, Clone)]

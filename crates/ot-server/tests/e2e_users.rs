@@ -394,3 +394,73 @@ async fn a_member_is_not_the_admin() {
     let refused = within(cb.admin_init()).await;
     assert!(matches!(refused, Err(ClientError::Invalid(_))), "{refused:?}");
 }
+
+fn updater(dev: &TestDevice, url: &str, build: u32) -> ClientConfig {
+    let mut c = config(dev, url);
+    c.features = vec![ot_proto::Feature::update_v1(), ot_proto::Feature::android_build(build)];
+    c
+}
+
+fn announces(people: &[Person], id: &ot_proto::DeviceId, feature: &str) -> bool {
+    people.iter().flat_map(|p| &p.devices).any(|d| &d.id == id && d.has(feature))
+}
+
+#[tokio::test]
+async fn an_update_offer_reaches_linked_android_devices_only_and_resists_the_relay() {
+    let net = net().await;
+    let url = net.server.url();
+    let sha = [7u8; 32];
+    let (b0, c0) = (net.b[0].id.clone(), net.c[0].id.clone());
+    let (ca, mut ea) = online(&net.a[0], &url).await;
+    let (cb, mut eb) = Client::start(updater(&net.b[0], &url, 10200));
+    wait_connected(&mut eb).await;
+    let (_cb1, mut eb1) = online(&net.b[1], &url).await;
+    let (_cc, mut ec) = Client::start(updater(&net.c[0], &url, 10200));
+    wait_connected(&mut ec).await;
+    people_until(&ca, &mut ea, |p| {
+        announces(p, &b0, "update-v1") && announces(p, &c0, "update-v1")
+    })
+    .await;
+
+    let store = net.server.relay.store();
+    store.set_link(&net.alice, &net.carol, false, 3).await.unwrap();
+    ca.refresh_directory();
+    people_until(&ca, &mut ea, |p| p.iter().all(|p| p.id != net.carol)).await;
+    within(cb.shutdown()).await;
+
+    let n = within(ca.offer_update("1.3.0", sha, false)).await.unwrap();
+    assert_eq!(n, 1, "le téléphone de Bob ; ni son ordinateur, ni Carol, qui n'est plus liée");
+    let waiting = store.pending(&b0, 0, 10, 0).await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert!(!String::from_utf8_lossy(&waiting[0].envelope).contains("1.3.0"), "chiffrée");
+    assert!(store.pending(&c0, 0, 10, 0).await.unwrap().is_empty());
+
+    let evil = proxy(
+        &net.server,
+        Arc::new(|dir, frame| if dir == Dir::ToClient { flip_payload(frame) } else { frame }),
+    )
+    .await;
+    let (cb, mut eb) = Client::start(updater(&net.b[0], &evil, 10200));
+    wait_for(&mut eb, |e| matches!(e, Event::Rejected { .. })).await;
+    within(cb.shutdown()).await;
+    assert_eq!(net.b[0].keyring.load_updates().unwrap(), ot_core::Updates::default());
+
+    let n = within(ca.offer_update("1.3.0", sha, true)).await.unwrap();
+    assert_eq!(n, 1, "proposée à nouveau à l'appareil en retard");
+    let (cb, mut eb) = Client::start(updater(&net.b[0], &url, 10200));
+    let got = wait_for(&mut eb, |e| matches!(e, Event::UpdateOffered { .. })).await;
+    let Event::UpdateOffered { version, sha256 } = got else { unreachable!() };
+    assert_eq!((version.as_str(), sha256), ("1.3.0", sha));
+    no_message(&mut eb1, std::time::Duration::from_millis(200)).await;
+    no_message(&mut ec, std::time::Duration::from_millis(200)).await;
+
+    within(cb.shutdown()).await;
+    let (_cb, mut eb) = Client::start(updater(&net.b[0], &url, 10300));
+    wait_connected(&mut eb).await;
+    people_until(&ca, &mut ea, |p| announces(p, &b0, "android-10300")).await;
+    let users = within(ca.users()).await.unwrap();
+    let phone = users.iter().flat_map(|u| &u.devices).find(|d| d.id == b0).unwrap();
+    let builds: Vec<_> = phone.features.iter().filter_map(|f| f.android_build_of()).collect();
+    assert_eq!(builds, [10300], "l'admin voit la version installée");
+    assert_eq!(within(ca.offer_update("1.3.0", sha, true)).await.unwrap(), 0, "à jour");
+}

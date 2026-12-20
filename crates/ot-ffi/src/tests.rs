@@ -473,6 +473,66 @@ fn profile_photos_are_read_without_a_client() {
 }
 
 #[test]
+fn update_state_is_read_without_a_client() {
+    use ot_core::Keyring;
+    let store = Arc::new(TestStore::default());
+    assert_eq!(update_state(store.clone()).unwrap(), UpdateState::default());
+    let mut updates = ot_core::Updates::default();
+    updates.receive(ot_core::UpdateOffer {
+        version: "1.3.0".into(),
+        sha256: [7; 32],
+        from: ot_core::DeviceId::generate(),
+        created_at: time::OffsetDateTime::UNIX_EPOCH,
+    });
+    updates.proposed = Some(ot_core::UpdateProposal {
+        version: "1.3.1".into(),
+        sha256: [8; 32],
+        sent: Vec::new(),
+    });
+    Local::new(store.clone()).keyring().save_updates(&updates).unwrap();
+    let state = update_state(store).unwrap();
+    let received = state.received.unwrap();
+    assert_eq!((received.version.as_str(), received.version_code), ("1.3.0", 10300));
+    assert_eq!(received.sha256, vec![7; 32]);
+    assert_eq!(state.proposed.unwrap().version_code, 10301);
+}
+
+#[test]
+fn admin_device_item_reads_app_build() {
+    use ot_core::proto::{AdminDevice, AdminUser, Feature, Role, UserState};
+    let device = |features: Vec<Feature>| AdminDevice {
+        id: ot_core::DeviceId::generate(),
+        name: "bob-phone".into(),
+        kind: Some(ot_core::DeviceKind::Phone),
+        reachable: true,
+        default: true,
+        features,
+        online: false,
+        last_seen_at: Some(1),
+    };
+    let user = AdminUser {
+        id: "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap(),
+        name: "Bob".into(),
+        role: Role::Member,
+        state: UserState::Active,
+        created_at: 1,
+        devices: vec![
+            device(vec![Feature::users_v1(), Feature::update_v1(), Feature::android_build(10300)]),
+            device(vec![Feature::users_v1()]),
+        ],
+        links: Vec::new(),
+        muted: Vec::new(),
+    };
+    let item = AdminUserItem::from(user);
+    let (updated, old) = (&item.devices[0], &item.devices[1]);
+    assert_eq!(
+        (updated.app_build, updated.updatable, updated.up_to_date),
+        (Some(10300), true, true)
+    );
+    assert_eq!((old.app_build, old.updatable), (None, false));
+}
+
+#[test]
 fn opened_conversations_never_go_back() {
     let store = Arc::new(TestStore::default());
     assert!(opened(store.clone()).is_empty());

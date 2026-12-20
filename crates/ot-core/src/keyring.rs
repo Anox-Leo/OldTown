@@ -8,6 +8,7 @@ use crate::directory::DirectoryState;
 use crate::files::{PendingUpload, StoredFile};
 use crate::invite::{InviteRecord, PendingInvite};
 use crate::profiles::Profiles;
+use crate::updates::Updates;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
@@ -42,6 +43,8 @@ pub trait Keyring: Send + Sync {
     fn save_pending_invite(&self, pending: Option<&PendingInvite>) -> Result<(), KeyringError>;
     fn load_profiles(&self) -> Result<Profiles, KeyringError>;
     fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError>;
+    fn load_updates(&self) -> Result<Updates, KeyringError>;
+    fn save_updates(&self, updates: &Updates) -> Result<(), KeyringError>;
 }
 
 pub trait SecretStore: Send + Sync {
@@ -61,6 +64,7 @@ pub mod names {
     pub const INVITES: &str = "invites.json";
     pub const PENDING_INVITE: &str = "pending_invite.json";
     pub const PROFILES: &str = "profiles.json";
+    pub const UPDATES: &str = "update.json";
 }
 
 #[derive(Clone)]
@@ -85,6 +89,7 @@ impl StoreKeyring {
             names::INVITES,
             names::PENDING_INVITE,
             names::PROFILES,
+            names::UPDATES,
         ] {
             self.store.delete(name)?;
         }
@@ -202,6 +207,14 @@ impl Keyring for StoreKeyring {
 
     fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError> {
         self.write_json(names::PROFILES, profiles)
+    }
+
+    fn load_updates(&self) -> Result<Updates, KeyringError> {
+        Ok(self.read_json(names::UPDATES)?.unwrap_or_default())
+    }
+
+    fn save_updates(&self, updates: &Updates) -> Result<(), KeyringError> {
+        self.write_json(names::UPDATES, updates)
     }
 }
 
@@ -338,6 +351,7 @@ struct MemoryState {
     invites: Vec<InviteRecord>,
     pending_invite: Option<PendingInvite>,
     profiles: Profiles,
+    updates: Updates,
 }
 
 impl MemoryKeyring {
@@ -419,6 +433,13 @@ impl Keyring for MemoryKeyring {
     }
     fn save_profiles(&self, profiles: &Profiles) -> Result<(), KeyringError> {
         self.lock().profiles = profiles.clone();
+        Ok(())
+    }
+    fn load_updates(&self) -> Result<Updates, KeyringError> {
+        Ok(self.lock().updates.clone())
+    }
+    fn save_updates(&self, updates: &Updates) -> Result<(), KeyringError> {
+        self.lock().updates = updates.clone();
         Ok(())
     }
 }

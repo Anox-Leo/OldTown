@@ -178,6 +178,23 @@ impl OtClient {
         .await
     }
 
+    pub async fn offer_update(
+        &self,
+        version: String,
+        sha256: Vec<u8>,
+        again: bool,
+    ) -> Result<u32, OtError> {
+        let sha256: [u8; 32] = sha256.try_into().map_err(|_| {
+            ot_core::ClientError::Invalid("empreinte SHA-256 de 32 octets attendue".into())
+        })?;
+        let client = self.client.clone();
+        on_runtime(async move {
+            let devices = client.offer_update(&version, sha256, again).await?;
+            Ok(u32::try_from(devices).unwrap_or(u32::MAX))
+        })
+        .await
+    }
+
     pub async fn set_profile_photo(&self, photo: Option<Vec<u8>>) -> Result<(), OtError> {
         let client = self.client.clone();
         on_runtime(async move { Ok(client.set_profile(photo).await?) }).await
@@ -713,6 +730,12 @@ impl Forwarder {
             }
             E::Profile { user, photo } => {
                 Event::Profile { user_id: user.map(|u| u.to_string()), photo }
+            }
+            E::UpdateOffered { version, sha256 } => {
+                match crate::UpdateOffer::new(version, sha256) {
+                    Some(offer) => Event::UpdateOffered { offer },
+                    None => return out,
+                }
             }
             E::Message(m) => {
                 let received = Received {
