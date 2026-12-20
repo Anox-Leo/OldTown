@@ -272,6 +272,25 @@ fn post_and_profile_are_only_sealed_between_my_devices_or_people() {
 }
 
 #[test]
+fn update_is_never_sealed_between_my_devices_nor_while_pairing() {
+    let sk = signer();
+    let env = envelope();
+    let update = Body::Update { version: "1.3.0".into(), sha256: [7; 32] };
+    let s = PairingSecret::generate();
+    let x = ExchangeKeyPair::generate().public_key();
+    let group = GroupKey::generate();
+    for key in [
+        SealKey::Pairing { token_id: [1; 8], secret: &s },
+        SealKey::Invite { token_id: [1; 8], secret: &s },
+        SealKey::Device { recipient: x },
+        SealKey::PairQr { recipient: x, secret: &s },
+        SealKey::Group { epoch: 1, key: &group },
+    ] {
+        assert!(matches!(seal(&env, key, &sk, &update), Err(CryptoError::Malformed(_))), "{key:?}");
+    }
+}
+
+#[test]
 fn low_order_recipient_is_refused() {
     let env = envelope();
     let res = seal(&env, SealKey::Device { recipient: [0; 32] }, &signer(), &body());

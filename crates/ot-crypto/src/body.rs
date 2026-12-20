@@ -84,6 +84,11 @@ pub enum Body {
         photo: Option<Vec<u8>>,
         updated_at: u64,
     },
+    Update {
+        version: String,
+        #[serde(with = "b64::array")]
+        sha256: [u8; 32],
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +279,7 @@ impl Body {
             Self::Read { .. } => "read",
             Self::Post { .. } => "post",
             Self::Profile { .. } => "profile",
+            Self::Update { .. } => "update",
         }
     }
 
@@ -296,6 +302,9 @@ impl Body {
                 return Err(CryptoError::Body("read : instant nul".into()));
             }
             Self::Profile { photo, updated_at } => check_profile(photo.as_deref(), *updated_at)?,
+            Self::Update { version, .. } if ot_proto::version_code(version).is_none() => {
+                return Err(CryptoError::Body("update : version invalide".into()));
+            }
             _ => {}
         }
         Ok(body)
@@ -414,6 +423,37 @@ mod tests {
         assert!(bad(br#"{"kind":"read","user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0","until":-1}"#));
         assert!(bad(br#"{"kind":"read","user":"dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5","until":1}"#));
         assert!(bad(br#"{"kind":"read","user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0","until":1,"x":1}"#));
+    }
+
+    #[test]
+    fn update_format() {
+        let body = Body::Update { version: "1.3.0".into(), sha256: [7; 32] };
+        assert_eq!(
+            &**body.to_json(),
+            br#"{"kind":"update","version":"1.3.0","sha256":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="}"#
+        );
+        assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
+        assert_eq!(body.kind(), "update");
+    }
+
+    #[test]
+    fn update_rejects_bad_fields() {
+        let sha = r#""sha256":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=""#;
+        let bad = |version: &str| {
+            let json = format!(r#"{{"kind":"update","version":"{version}",{sha}}}"#);
+            Body::from_json(json.as_bytes()).is_err()
+        };
+        assert!(!bad("1.3.0"));
+        assert!(bad("1.3"));
+        assert!(bad("v1.3.0"));
+        assert!(bad("1.300.0"));
+        assert!(bad("1.3.0-dev"));
+        assert!(
+            Body::from_json(br#"{"kind":"update","version":"1.3.0","sha256":"BwcH"}"#).is_err()
+        );
+        assert!(Body::from_json(br#"{"kind":"update","version":"1.3.0"}"#).is_err());
+        let extra = format!(r#"{{"kind":"update","version":"1.3.0",{sha},"url":"x"}}"#);
+        assert!(Body::from_json(extra.as_bytes()).is_err());
     }
 
     fn webp(len: usize) -> Vec<u8> {

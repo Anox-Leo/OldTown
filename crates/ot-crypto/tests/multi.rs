@@ -166,6 +166,11 @@ fn only_person_to_person_bodies_are_admitted() {
     let mut env = envelope(&to);
     env.payload = seal(&env, SealKey::Multi { recipients: &table(&to) }, &signer(), &link).unwrap();
     assert_eq!(open_as(&env, &to[0]).unwrap(), link);
+    let update = Body::Update { version: "1.3.0".into(), sha256: [7; 32] };
+    let mut env = envelope(&to);
+    env.payload =
+        seal(&env, SealKey::Multi { recipients: &table(&to) }, &signer(), &update).unwrap();
+    assert_eq!(open_as(&env, &to[0]).unwrap(), update);
 }
 
 #[test]

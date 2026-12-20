@@ -183,6 +183,10 @@ pub const FEATURE_POST_V1: &str = "post-v1";
 
 pub const FEATURE_PROFILE_V1: &str = "profile-v1";
 
+pub const FEATURE_UPDATE_V1: &str = "update-v1";
+
+const ANDROID_BUILD_PREFIX: &str = "android-";
+
 pub const MAX_FEATURES: usize = 16;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -204,6 +208,22 @@ impl Feature {
 
     pub fn profile_v1() -> Self {
         Self(FEATURE_PROFILE_V1.to_owned())
+    }
+
+    pub fn update_v1() -> Self {
+        Self(FEATURE_UPDATE_V1.to_owned())
+    }
+
+    pub fn android_build(code: u32) -> Self {
+        Self(format!("{ANDROID_BUILD_PREFIX}{code}"))
+    }
+
+    pub fn android_build_of(&self) -> Option<u32> {
+        let digits = self.0.strip_prefix(ANDROID_BUILD_PREFIX)?;
+        let canonical = !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && (digits == "0" || !digits.starts_with('0'));
+        if canonical { digits.parse().ok() } else { None }
     }
 
     pub fn as_str(&self) -> &str {
@@ -329,6 +349,22 @@ pub struct AdminDevice {
 
 pub type Known = BTreeMap<UserId, u64>;
 
+pub fn version_code(version: &str) -> Option<u32> {
+    let mut parts = version.split('.');
+    let mut code = 0u32;
+    for _ in 0..3 {
+        let part = parts.next()?;
+        let canonical = (1..=2).contains(&part.len())
+            && part.bytes().all(|b| b.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0'));
+        if !canonical {
+            return None;
+        }
+        code = code * 100 + part.parse::<u32>().ok()?;
+    }
+    parts.next().is_none().then_some(code)
+}
+
 pub fn valid_user_name(name: &str) -> bool {
     crate::valid_device_name(name)
 }
@@ -356,6 +392,43 @@ mod tests {
         assert!("Users".parse::<Feature>().is_err());
         assert!("a b".parse::<Feature>().is_err());
         assert!("x".repeat(33).parse::<Feature>().is_err());
+    }
+
+    #[test]
+    fn version_code_follows_the_release_scheme() {
+        assert_eq!(version_code("1.2.0"), Some(10200));
+        assert_eq!(version_code("1.3.10"), Some(10310));
+        assert_eq!(version_code("0.0.1"), Some(1));
+        assert_eq!(version_code("99.99.99"), Some(999_999));
+        for bad in [
+            "1.3",
+            "1.100.0",
+            "01.3.0",
+            "1.03.0",
+            "v1.3.0",
+            "1.3.0-dev",
+            "",
+            "1.3.0.0",
+            "1..0",
+            "+1.2.3",
+            "1.2. 3",
+        ] {
+            assert_eq!(version_code(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn android_build_feature() {
+        let f = Feature::android_build(10300);
+        assert_eq!(f.as_str(), "android-10300");
+        assert_eq!(f.android_build_of(), Some(10300));
+        assert!("android-10300".parse::<Feature>().is_ok());
+        for other in ["android-x", "android-", "android-010300", "users-v1", "android-99999999999"]
+        {
+            let f: Feature = other.parse().unwrap();
+            assert_eq!(f.android_build_of(), None, "{other}");
+        }
+        assert_eq!(Feature::update_v1().as_str(), "update-v1");
     }
 
     #[test]
