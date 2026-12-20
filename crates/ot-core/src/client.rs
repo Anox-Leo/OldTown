@@ -292,11 +292,22 @@ impl Client {
         let version = version.to_owned();
         let envs = self.with_fresh(move |s| s.seal_update(&version, sha256, again)).await?;
         let mut devices = 0;
+        let mut unsent = Vec::new();
+        let mut first = None;
         for env in envs {
-            devices += env.to.len();
-            self.send_envelope(env).await?;
+            let to = env.to.clone();
+            match self.send_envelope(env).await {
+                Ok(_) => devices += to.len(),
+                Err(e) => {
+                    unsent.extend(to);
+                    first.get_or_insert(e);
+                }
+            }
         }
-        Ok(devices)
+        if !unsent.is_empty() {
+            self.with_secure(move |s| s.unsend_update(&unsent)).await?;
+        }
+        first.map_or(Ok(devices), Err)
     }
 
     pub async fn send_envelope(&self, env: Envelope) -> Result<Accepted, ClientError> {

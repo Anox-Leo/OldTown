@@ -92,6 +92,13 @@ impl Secure {
         Ok(envs)
     }
 
+    pub fn unsend_update(&self, unsent: &[DeviceId]) -> Result<(), ClientError> {
+        let mut updates = self.updates()?;
+        let Some(proposal) = updates.proposed.as_mut() else { return Ok(()) };
+        proposal.sent.retain(|id| !unsent.contains(id));
+        self.keyring.save_updates(&updates).map_err(keyring_err)
+    }
+
     pub(super) fn on_update(
         &mut self,
         env: &Envelope,
