@@ -12,6 +12,7 @@ import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import dev.oldtown.android.R
 import dev.oldtown.android.files.FileAction
@@ -360,7 +361,7 @@ object Notifications {
                 .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                 .build(),
         )
-        prefs.edit().putLong(NOTIFIED_CODE, code).apply()
+        prefs.edit { putLong(NOTIFIED_CODE, code) }
     }
 
     fun clearUpdate(context: Context) {

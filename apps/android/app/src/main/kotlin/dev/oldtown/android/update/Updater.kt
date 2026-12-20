@@ -7,9 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.Settings
 import android.util.Log
+import androidx.core.net.toUri
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.core.UpdateOffer
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +47,7 @@ object Updater {
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
 
     fun unknownSourcesIntent(context: Context): Intent =
-        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
 
     fun confirm(context: Context, confirm: Intent): Boolean = try {
         context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
