@@ -90,9 +90,12 @@ vulnerability*), not a public issue.
   days old; on a tap, it downloads the APK from a URL fixed by the app
   (`github.com/Anox-Leo/OldTown` releases), checks the approved SHA-256, the
   package, the approved and higher version code and a single signer equal to
-  the installed one, then installs itself with `PackageInstaller`
+  the installed one, hashes the file again while copying it into a
+  `PackageInstaller` session (abandoned if it differs), then installs itself
   (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`);
-  Android checks the signature again and refuses a downgrade. A compromised
+  Android checks the signature again and refuses a downgrade. The first
+  update needs the person to allow OldTown to install apps and to confirm
+  in Android's own screen; later ones need only the tap. A compromised
   relay cannot forge, alter or redirect an approval; it can delay or drop
   it, replay an approval less than 30 days old for a newer version than
   the installed one, and misreport the versions shown to the admin
