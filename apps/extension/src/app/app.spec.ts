@@ -403,7 +403,31 @@ describe('App (popup)', () => {
       pendingSends: 0,
       transfers: [],
       relayAccess: true,
-      people: [],
+      people: [
+        {
+          user: 'usr_bob',
+          name: 'Bob',
+          role: 'member',
+          muted: false,
+          devices: [
+            {
+              device_id: 'dev_bob',
+              name: 'Téléphone de Bob',
+              reachable: true,
+              default: true,
+              up_to_date: true,
+              online: true,
+            },
+          ],
+        },
+        {
+          user: 'usr_carol',
+          name: 'Carol',
+          role: 'member',
+          muted: false,
+          devices: [],
+        },
+      ],
       admin: false,
       alerts: [],
       lostItems: 0,
@@ -431,11 +455,21 @@ describe('App (popup)', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelectorAll('.band .dot').length).toBe(1);
+    expect(el.querySelectorAll('.people .dot').length).toBe(1);
+    expect(bg.sent).toContainEqual({ type: 'refresh-directory' });
     openChat(fixture, 'Téléphone');
     expect(el.querySelector('header .presence')?.textContent?.trim()).toBe('en ligne');
     el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
     fixture.detectChanges();
     openChat(fixture, 'PC');
+    expect(el.querySelector('header .presence')?.textContent?.trim()).toBe('hors ligne');
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    expect(el.querySelector('header .presence')?.textContent?.trim()).toBe('en ligne');
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    fixture.detectChanges();
+    openChat(fixture, 'Carol');
     expect(el.querySelector('header .presence')?.textContent?.trim()).toBe('hors ligne');
   });
 
@@ -735,7 +769,7 @@ describe('erreurs de la popup (J4)', () => {
     expect(el.querySelector('[role="alert"].banner')).toBeNull();
   });
 
-  it('fichiers : réception interrompue, expiré, envoi interrompu, chacun sur sa bulle', () => {
+  it('fichiers : réception interrompue et envoi interrompu sur leur bulle, « Expiré » à la place de la taille', () => {
     const received = (name: string, file: Partial<Item['file']>): Item => ({
       msgId: name,
       from: 'dev_bob',
@@ -770,15 +804,18 @@ describe('erreurs de la popup (J4)', () => {
     const states = [...el.querySelectorAll('.messages app-error-state')];
     expect(states.map((s) => s.querySelector('.msg')?.textContent?.trim())).toEqual([
       'Réception interrompue',
-      'Fichier expiré',
       'Envoi interrompu',
     ]);
     expect(labels(states[0])).toEqual(['Réessayer', 'Annuler']);
-    expect(labels(states[1])).toEqual([]);
-    expect(labels(states[2])).toEqual(['Réessayer', 'Annuler']);
+    expect(labels(states[1])).toEqual(['Réessayer', 'Annuler']);
+    const metas = [...el.querySelectorAll('.messages .bubble .meta')].map((m) =>
+      m.textContent?.trim(),
+    );
+    expect(metas).toContain('Expiré');
+    expect(el.textContent).not.toContain('Fichier expiré');
     expect(el.textContent).not.toContain('morceau');
     states[0]?.querySelector('button')?.click();
-    states[2]?.querySelector('button')?.click();
+    states[1]?.querySelector('button')?.click();
     expect(bg.sent).toContainEqual({
       type: 'retry-download',
       msgId: 'a.jpg',

@@ -65,10 +65,10 @@ class ScreensCaptureTest(private val theme: String) {
         captureScreenRoboImage("build/outputs/roborazzi/$screen-$theme.png")
     }
 
-    private fun capture(screen: String, content: @Composable () -> Unit) {
+    private fun capture(screen: String, presence: Map<String, Boolean>? = null, content: @Composable () -> Unit) {
         compose.setContent {
             OldTownTheme(dark = theme == NIGHT) {
-                CompositionLocalProvider(LocalPresence provides { null }) {
+                CompositionLocalProvider(LocalPresence provides { presence }) {
                     Box(Modifier.fillMaxSize().background(Ot.colors.screen)) { content() }
                 }
             }
@@ -79,6 +79,16 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun home() = capture("accueil") {
         HomeScreen(Sample.hub, open = {})
+    }
+
+    @Test
+    fun homeWithPresence() = capture("accueil-en-ligne", Sample.presence) {
+        HomeScreen(Sample.newcomer, open = {})
+    }
+
+    @Test
+    fun conversationWithPresence() = capture("conversation-en-ligne", Sample.presence) {
+        ConversationScreen(Sample.hub, Sample.bobChannel, onBack = {}, onOpened = {})
     }
 
     @Test
@@ -191,6 +201,13 @@ class ScreensCaptureTest(private val theme: String) {
     fun postsBeingDownloaded() = capture("envois-en-cours") {
         CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
             ConversationScreen(Sample.downloading, Sample.davidChannel, onBack = {}, onOpened = {})
+        }
+    }
+
+    @Test
+    fun expiredPosts() = capture("envois-expires") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.expired, Sample.davidChannel, onBack = {}, onOpened = {})
         }
     }
 

@@ -214,7 +214,20 @@ data class PersonRow(
     val color: Long,
     val last: Received?,
     val unread: Int,
+    val online: Boolean = false,
 )
+
+fun personOnline(person: PersonItem): Boolean = person.devices.any { it.reachable && it.online }
+
+fun channelOnline(channel: String, people: List<PersonItem>, presence: Map<String, Boolean>?): Boolean? {
+    if (presence == null) return null
+    return when (val t = parseChannel(channel)) {
+        is ChannelTarget.Mine -> presence[t.device]
+        is ChannelTarget.Person -> people.firstOrNull { it.userId == t.user && !it.isService }?.let(::personOnline)
+    }
+}
+
+fun presenceLabel(online: Boolean): String = if (online) "en ligne" else "hors ligne"
 
 fun personRows(people: List<PersonItem>, items: List<Received>, me: String?, opened: Map<String, Long>): List<PersonRow> {
     val meUser = mePerson(people, me)?.userId
@@ -228,6 +241,7 @@ fun personRows(people: List<PersonItem>, items: List<Received>, me: String?, ope
                 color = avatarColor(p.userId),
                 last = latest(items.filter { inChannel(it, channel, me) }),
                 unread = unread(items, channel, me, opened),
+                online = personOnline(p),
             )
         }
         .sortedWith(compareByDescending<PersonRow> { it.last?.createdAtMs ?: 0L }.thenBy(byName) { it.name })

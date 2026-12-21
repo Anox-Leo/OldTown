@@ -3,6 +3,9 @@ package dev.oldtown.android
 import dev.oldtown.android.ui.ChannelTarget
 import dev.oldtown.android.ui.LastLine
 import dev.oldtown.android.ui.personRows
+import dev.oldtown.android.ui.personOnline
+import dev.oldtown.android.ui.channelOnline
+import dev.oldtown.android.ui.presenceLabel
 import dev.oldtown.android.ui.openedKey
 import dev.oldtown.android.ui.listDate
 import dev.oldtown.android.ui.dayLabel
@@ -42,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationsTest {
@@ -385,6 +389,37 @@ class ConversationsTest {
         assertEquals(listOf("user:usr_bob", "user:usr_dan", "user:usr_carol"), rows.map { it.channel })
         assertEquals(listOf("3", "2", null), rows.map { it.last?.msgId })
         assertEquals(avatarColor(BOB), rows[0].color)
+    }
+
+    @Test
+    fun aPersonIsOnlineWhenOneOfHerReachableDevicesIs() {
+        assertFalse(personOnline(person(BOB, "Bob")))
+        assertFalse(personOnline(person(BOB, "Bob", listOf(device("dev_bob_tel", "Tel")))))
+        assertTrue(personOnline(person(BOB, "Bob", listOf(device("dev_bob_tel", "Tel"), device("dev_bob_pc", "PC", online = true)))))
+        assertFalse(personOnline(person(BOB, "Bob", listOf(device("dev_bob_pc", "PC", reachable = false, online = true)))))
+        val people = listOf(person(BOB, "Bob", listOf(device("dev_bob_pc", "PC", online = true))), person(CAROL, "Carol"))
+        assertEquals(listOf(true, false), personRows(people, emptyList(), ME, emptyMap()).map { it.online })
+    }
+
+    @Test
+    fun aConversationSaysOnlineOnlyOnceThePresenceIsKnown() {
+        val people = listOf(
+            person(BOB, "Bob", listOf(device("dev_bob_pc", "PC", online = true))),
+            person(CAROL, "Carol", listOf(device("dev_carol", "Tel"))),
+            person("usr_codes", "Codes Gmail", listOf(device("dev_codes", "Codes", online = true)), service = true),
+        )
+        val presence = mapOf("dev_pc" to true, "dev_tel" to false)
+        assertNull(channelOnline(userChannel(BOB), people, null))
+        assertNull(channelOnline("dev_pc", people, null))
+        assertEquals(true, channelOnline(userChannel(BOB), people, presence))
+        assertEquals(false, channelOnline(userChannel(CAROL), people, presence))
+        assertNull(channelOnline(userChannel("usr_codes"), people, presence))
+        assertNull(channelOnline(userChannel("usr_unknown"), people, presence))
+        assertEquals(true, channelOnline("dev_pc", people, presence))
+        assertEquals(false, channelOnline("dev_tel", people, presence))
+        assertNull(channelOnline("dev_gone", people, presence))
+        assertEquals("en ligne", presenceLabel(true))
+        assertEquals("hors ligne", presenceLabel(false))
     }
 
     @Test

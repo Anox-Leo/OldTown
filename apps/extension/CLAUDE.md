@@ -59,7 +59,7 @@ l'interface.
   (380 − 12) / 3,6), avec compteur de non-lus (`countLabel`, « 99+ ») ou
   présence ; puis « Messages », une ligne par personne (`personRows` :
   dernier message en une ligne par `lastLine`, date par `listDate`,
-  non-lus). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
+  non-lus, pastille « en ligne » de la bande si `personOnline`). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
   l'appareil ou la personne). Plus de « Tous mes appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
   conversation, et `send` refuse un destinataire vide. Badge de l'icône
   (`badge`, `totalUnread`) : « ! » pour un refus du relais ou après
@@ -68,7 +68,8 @@ l'interface.
   déclare `laptop` ou `desktop`, choisi à l'appairage, note 0084 ; sans type, pictogramme neutre ; couleur tirée de l'id :
   `devices.ts`) et dernier message ; un clic ouvre la conversation
   (`chat.ts`, canal ouvert = `recipient`) : flèche de retour, présence
-  d'après `devices` (toutes les 15 s), bulles envoyées à droite et reçues à
+  (`channelOnline` : `devices` et `refresh-directory` toutes les 15 s),
+  un fichier expiré sans aperçu (`isGone`), bulles envoyées à droite et reçues à
   gauche, zone d'envoi en bas. Rangement des éléments : `channelOf`.
   Popup ouverte pour un élément reçu (d'office ou par sa notification) :
   sa conversation directement (push `open`, note 0032). Ouvrir une

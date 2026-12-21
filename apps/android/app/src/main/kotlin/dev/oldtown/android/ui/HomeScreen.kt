@@ -147,7 +147,7 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             items(rows, key = { "p:" + it.channel }) { row ->
-                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId)) {
+                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId), online = presence != null && row.online) {
                     open(Screen.Conversation(row.channel))
                 }
             }
@@ -258,14 +258,14 @@ private fun Attachment.icon(): ImageVector? = when (this) {
 }
 
 @Composable
-private fun PersonRowItem(row: PersonRow, photo: ByteArray?, onClick: () -> Unit) {
+private fun PersonRowItem(row: PersonRow, photo: ByteArray?, online: Boolean, onClick: () -> Unit) {
     val c = Ot.colors
     val unread = row.unread > 0
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).testTag("person-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(DeviceKind.PERSON, row.color, initials = initial(row.name), photo = photo)
+        Avatar(DeviceKind.PERSON, row.color, online = online, initials = initial(row.name), photo = photo)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,25 +287,23 @@ private fun PersonRowItem(row: PersonRow, photo: ByteArray?, onClick: () -> Unit
                 }
             }
             val last = row.last?.let(::lastLine)
-            if (last != null || unread) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val tint = if (unread) c.foreground else c.muted
-                    last?.attachment?.icon()?.let {
-                        Icon(it, null, tint = tint, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                    }
-                    Text(
-                        last?.text.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
-                        color = tint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (unread) {
-                        Spacer(Modifier.width(8.dp))
-                        Count(row.unread)
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val tint = if (unread) c.foreground else c.muted
+                last?.attachment?.icon()?.let {
+                    Icon(it, null, tint = tint, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    last?.text.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("last-line"),
+                )
+                if (unread) {
+                    Spacer(Modifier.width(8.dp))
+                    Count(row.unread)
                 }
             }
         }
@@ -337,7 +335,9 @@ internal fun rememberPresence(connection: Connection): Map<String, Boolean>? {
 }
 
 private suspend fun loadPresence(context: Context): Map<String, Boolean>? = try {
-    RelayHub.client(context).devices().associate { it.deviceId to it.online }
+    val client = RelayHub.client(context)
+    client.refreshDirectory()
+    client.devices().associate { it.deviceId to it.online }
 } catch (_: OtException) {
     null
 } catch (_: TimeoutCancellationException) {
