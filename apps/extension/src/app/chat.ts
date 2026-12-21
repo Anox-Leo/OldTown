@@ -38,7 +38,7 @@ import {
 } from '../shared/post';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
-import { avatarColor, deviceKind, initial } from './devices';
+import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
 import { IconComponent } from './icon';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
@@ -741,17 +741,8 @@ export class ChatComponent {
     photoOf(this.bg.photos(), this.person()?.user, this.state().me),
   );
   protected readonly subtitle = computed(() => {
-    const p = this.person();
-    if (p) {
-      const d = this.personDevice();
-      const online = d ? d.online : p.devices.some((x) => x.online);
-      return { online, text: online ? 'en ligne' : 'hors ligne' };
-    }
-    const presence = this.presence();
-    const m = this.member();
-    if (!presence || !m) return undefined;
-    const online = presence.get(m.device_id) ?? false;
-    return { online, text: online ? 'en ligne' : 'hors ligne' };
+    const online = channelOnline(this.channel(), this.state().people, this.presence());
+    return online === undefined ? undefined : { online, text: presenceLabel(online) };
   });
   protected readonly visible = computed(() => {
     const me = this.state().device?.id;

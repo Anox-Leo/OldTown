@@ -139,6 +139,27 @@ export interface PersonRow {
   color: string;
   last?: Item;
   unread: number;
+  online: boolean;
+}
+
+export function personOnline(person: PersonView): boolean {
+  return person.devices.some((d) => d.reachable && d.online);
+}
+
+export function channelOnline(
+  channel: string,
+  people: readonly PersonView[],
+  presence: ReadonlyMap<string, boolean> | undefined,
+): boolean | undefined {
+  if (!presence) return undefined;
+  const target = parseChannel(channel);
+  if (target.user === undefined) return presence.get(target.device);
+  const person = people.find((p) => p.user === target.user && p.role !== 'service');
+  return person ? personOnline(person) : undefined;
+}
+
+export function presenceLabel(online: boolean): string {
+  return online ? 'en ligne' : 'hors ligne';
 }
 
 export function personRows(
@@ -158,6 +179,7 @@ export function personRows(
         color: avatarColor(p.user),
         last: latest(items.filter((i) => inChannel(i, channel, me))),
         unread: unread(items, channel, me, opened),
+        online: personOnline(p),
       };
     })
     .sort((a, b) => ms(b.last?.createdAt) - ms(a.last?.createdAt) || byName(a.name, b.name));

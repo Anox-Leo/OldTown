@@ -19,6 +19,7 @@ import {
   avatarColor,
   badge,
   band,
+  channelOnline,
   countLabel,
   deviceKind,
   initial,
@@ -26,7 +27,9 @@ import {
   listDate,
   myDevices,
   openedKey,
+  personOnline,
   personRows,
+  presenceLabel,
   pronoun,
   readUntil,
   totalUnread,
@@ -228,6 +231,54 @@ describe('accueil (E1, mêmes cas qu’Android)', () => {
     expect(rows.map((r) => r.channel)).toEqual(['user:usr_bob', 'user:usr_dan', 'user:usr_carol']);
     expect(rows.map((r) => r.last?.msgId)).toEqual(['3', '2', undefined]);
     expect(rows[0]?.color).toBe(avatarColor(BOB));
+  });
+
+  it('une personne est en ligne si un de ses appareils joignables l’est', () => {
+    expect(personOnline(person(BOB, 'Bob', []))).toBe(false);
+    expect(personOnline(person(BOB, 'Bob', [device('dev_bob_tel', 'Tel')]))).toBe(false);
+    expect(
+      personOnline(
+        person(BOB, 'Bob', [
+          device('dev_bob_tel', 'Tel'),
+          device('dev_bob_pc', 'PC', { online: true }),
+        ]),
+      ),
+    ).toBe(true);
+    expect(
+      personOnline(
+        person(BOB, 'Bob', [device('dev_bob_pc', 'PC', { reachable: false, online: true })]),
+      ),
+    ).toBe(false);
+    const people = [
+      person(BOB, 'Bob', [device('dev_bob_pc', 'PC', { online: true })]),
+      person(CAROL, 'Carol', []),
+    ];
+    expect(personRows(people, [], ME, {}).map((r) => r.online)).toEqual([true, false]);
+  });
+
+  it('une conversation ne dit « en ligne » qu’une fois la présence connue', () => {
+    const people = [
+      person(BOB, 'Bob', [device('dev_bob_pc', 'PC', { online: true })]),
+      person(CAROL, 'Carol', [device('dev_carol', 'Tel')]),
+      person('usr_codes', 'Codes Gmail', [device('dev_codes', 'Codes', { online: true })], {
+        role: 'service',
+      }),
+    ];
+    const presence = new Map([
+      ['dev_pc', true],
+      ['dev_tel', false],
+    ]);
+    expect(channelOnline(userChannel(BOB), people, undefined)).toBeUndefined();
+    expect(channelOnline('dev_pc', people, undefined)).toBeUndefined();
+    expect(channelOnline(userChannel(BOB), people, presence)).toBe(true);
+    expect(channelOnline(userChannel(CAROL), people, presence)).toBe(false);
+    expect(channelOnline(userChannel('usr_codes'), people, presence)).toBeUndefined();
+    expect(channelOnline(userChannel('usr_unknown'), people, presence)).toBeUndefined();
+    expect(channelOnline('dev_pc', people, presence)).toBe(true);
+    expect(channelOnline('dev_tel', people, presence)).toBe(false);
+    expect(channelOnline('dev_gone', people, presence)).toBeUndefined();
+    expect(presenceLabel(true)).toBe('en ligne');
+    expect(presenceLabel(false)).toBe('hors ligne');
   });
 
   it('une personne ne compte que ce qu’elle a envoyé depuis la dernière ouverture', () => {

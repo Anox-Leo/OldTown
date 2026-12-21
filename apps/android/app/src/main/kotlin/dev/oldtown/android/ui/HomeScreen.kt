@@ -147,7 +147,7 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             items(rows, key = { "p:" + it.channel }) { row ->
-                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId)) {
+                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId), online = presence != null && row.online) {
                     open(Screen.Conversation(row.channel))
                 }
             }
@@ -258,14 +258,14 @@ private fun Attachment.icon(): ImageVector? = when (this) {
 }
 
 @Composable
-private fun PersonRowItem(row: PersonRow, photo: ByteArray?, onClick: () -> Unit) {
+private fun PersonRowItem(row: PersonRow, photo: ByteArray?, online: Boolean, onClick: () -> Unit) {
     val c = Ot.colors
     val unread = row.unread > 0
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).testTag("person-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(DeviceKind.PERSON, row.color, initials = initial(row.name), photo = photo)
+        Avatar(DeviceKind.PERSON, row.color, online = online, initials = initial(row.name), photo = photo)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,7 +335,9 @@ internal fun rememberPresence(connection: Connection): Map<String, Boolean>? {
 }
 
 private suspend fun loadPresence(context: Context): Map<String, Boolean>? = try {
-    RelayHub.client(context).devices().associate { it.deviceId to it.online }
+    val client = RelayHub.client(context)
+    client.refreshDirectory()
+    client.devices().associate { it.deviceId to it.online }
 } catch (_: OtException) {
     null
 } catch (_: TimeoutCancellationException) {

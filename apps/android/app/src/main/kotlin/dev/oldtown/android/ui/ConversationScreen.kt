@@ -139,6 +139,8 @@ fun ConversationScreen(
     val density = LocalDensity.current
     val me = hub.device?.deviceId
     val header = headerOf(hub, channel)
+    val presence = rememberPresence(hub.connection)
+    val online = channelOnline(channel, hub.people, presence)
     val visible = remember(hub.history, me, channel) {
         hub.history.filter { inChannel(it, channel, me) }.sortedByDescending { it.createdAtMs }
     }
@@ -249,14 +251,25 @@ fun ConversationScreen(
                 Spacer(Modifier.width(OtTokens.Space.xs))
                 Avatar(header.kind, header.color, size = 36.dp, initials = header.initials, photo = header.photo)
                 Spacer(Modifier.width(OtTokens.Space.sm))
-                Text(
-                    header.name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Ot.colors.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).testTag("conversation-title"),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        header.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Ot.colors.foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("conversation-title"),
+                    )
+                    if (online != null) {
+                        Text(
+                            presenceLabel(online),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (online) Ot.colors.success else Ot.colors.muted,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("conversation-presence"),
+                        )
+                    }
+                }
             }
             ConnectionBanner(hub, Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
 

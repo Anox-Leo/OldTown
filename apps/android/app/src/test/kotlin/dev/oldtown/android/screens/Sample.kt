@@ -255,6 +255,26 @@ object Sample {
         ),
     )
 
+    val expired = hub.copy(
+        history = listOf(
+            david("dx3", 10, "Et la dernière", listOf(shot(21, saved = false))),
+            david("dx2", 3_000, "Les photos du chantier", listOf(shot(22, saved = false), shot(23, saved = true), shot(24, saved = false))),
+            david(
+                "dx1",
+                3_200,
+                "",
+                listOf(
+                    FileItem("blob-vx", "VID_303.mp4", "video/mp4", 9_000_000u, null, thumb, 75_000u),
+                    FileItem("blob-pdfx", "Devis cuisine.pdf", "application/pdf", 188_000u, null, thumb),
+                ),
+            ),
+        ),
+    )
+
+    val presence = mapOf(LAPTOP to true, DESKTOP to false, TABLET to false)
+
+    val newcomer = hub.copy(people = people + person("u-fanny", "Fanny"))
+
     val admin = hub.copy(people = people.map { if (it.userId == ALICE) it.copy(isAdmin = true) else it })
 
     val allRead = hub.copy(opened = (listOf(BOB, CAROLE, CODES, DAVID, EMMA, BILAN, LAPTOP, DESKTOP)).associateWith { now })

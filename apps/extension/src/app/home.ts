@@ -105,13 +105,18 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         @for (r of rows(); track r.channel) {
           <li>
             <button class="person" (click)="select(r.channel)">
-              <app-avatar
-                kind="person"
-                [color]="r.color"
-                [initials]="initialsOf(r.name)"
-                [photo]="photoOfRow(r.channel)"
-                [size]="40"
-              />
+              <span class="avatar">
+                <app-avatar
+                  kind="person"
+                  [color]="r.color"
+                  [initials]="initialsOf(r.name)"
+                  [photo]="photoOfRow(r.channel)"
+                  [size]="40"
+                />
+                @if (presence() && r.online) {
+                  <span class="dot" title="En ligne"></span>
+                }
+              </span>
               <span class="body">
                 <span class="l1">
                   <span class="who">{{ r.name }}</span>
@@ -382,9 +387,18 @@ export class HomeComponent {
   }
 
   private async loadPresence(): Promise<void> {
+    void this.refreshPeople();
     try {
       const devices = await this.bg.request<RelayDevice[]>({ type: 'devices' });
       this.presence.set(new Map(devices.map((d) => [d.id, d.online])));
+    } catch {
+      this.presence.set(undefined);
+    }
+  }
+
+  private async refreshPeople(): Promise<void> {
+    try {
+      await this.bg.request({ type: 'refresh-directory' });
     } catch {
       this.presence.set(undefined);
     }

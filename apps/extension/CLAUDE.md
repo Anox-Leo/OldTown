@@ -59,7 +59,7 @@ l'interface.
   (380 − 12) / 3,6), avec compteur de non-lus (`countLabel`, « 99+ ») ou
   présence ; puis « Messages », une ligne par personne (`personRows` :
   dernier message en une ligne par `lastLine`, date par `listDate`,
-  non-lus). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
+  non-lus, pastille « en ligne » de la bande si `personOnline`). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
   l'appareil ou la personne). Plus de « Tous mes appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
   conversation, et `send` refuse un destinataire vide. Badge de l'icône
   (`badge`, `totalUnread`) : « ! » pour un refus du relais ou après

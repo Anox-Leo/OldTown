@@ -59,13 +59,18 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   ronds de 68 dp, le bord du premier aligné sur le titre « Messages »,
   trois entrées et 60 % d'une quatrième : `bandPitch`, `bandShift`) de mes
   appareils hors CLI et des services (pictogramme commun, note 0085), puis
-  « Messages » : une ligne par personne, jamais par appareil. Compteur de
-  non-lus en pastille (« 99+ »), présence relue toutes les 15 s au premier
-  plan. Plus de « Tous mes appareils » ni de barre latérale.
+  « Messages » : une ligne par personne, jamais par appareil, toujours sur
+  deux lignes (la seconde vide sans message). Compteur de non-lus en
+  pastille (« 99+ »), voyant « en ligne » d'`Avatar` sur mes appareils et
+  les personnes (`personOnline`). Présence relue toutes les 15 s au premier
+  plan (`rememberPresence` : `devices()` et `refreshDirectory()`, l'annuaire
+  portant la présence des personnes). Plus de « Tous mes appareils » ni de
+  barre latérale.
   `ui/ConversationScreen` montre les bulles du canal (envois à droite,
   heure dans la bulle, un libellé par jour, `dayBreaks`) et envoie dans ce
-  canal ; l'en-tête d'une personne n'a que son avatar et son nom, jamais
-  d'appareil. Une notification ouvre la conversation de son canal
+  canal ; l'en-tête a l'avatar, le nom et « en ligne » ou « hors ligne »
+  (`channelOnline`, rien pour un service ni avant que la présence soit
+  connue), jamais d'appareil. Une notification ouvre la conversation de son canal
   (`EXTRA_CHANNEL`, ramené à `user:<id>` par `conversationOf`).
   Zone d'envoi (`ui/Composer`, note 0080) : un grand champ arrondi, le
   trombone dedans à gauche, le bouton d'envoi seulement
