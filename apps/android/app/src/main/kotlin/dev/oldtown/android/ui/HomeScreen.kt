@@ -287,25 +287,23 @@ private fun PersonRowItem(row: PersonRow, photo: ByteArray?, onClick: () -> Unit
                 }
             }
             val last = row.last?.let(::lastLine)
-            if (last != null || unread) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val tint = if (unread) c.foreground else c.muted
-                    last?.attachment?.icon()?.let {
-                        Icon(it, null, tint = tint, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                    }
-                    Text(
-                        last?.text.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
-                        color = tint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (unread) {
-                        Spacer(Modifier.width(8.dp))
-                        Count(row.unread)
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val tint = if (unread) c.foreground else c.muted
+                last?.attachment?.icon()?.let {
+                    Icon(it, null, tint = tint, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    last?.text.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("last-line"),
+                )
+                if (unread) {
+                    Spacer(Modifier.width(8.dp))
+                    Count(row.unread)
                 }
             }
         }
