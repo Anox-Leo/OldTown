@@ -20,6 +20,8 @@
     <string name="action_share">Partager</string>
     <string name="channel_transfers">Transferts</string>
     <string name="channel_transfers_desc">Progression des fichiers envoyés et reçus.</string>
+    <string name="channel_updates">Mises à jour</string>
+    <string name="channel_updates_desc">Nouvelle version d\'OldTown prête à installer.</string>
     <string name="action_download">Télécharger</string>
     <string name="file_offered">📎 %1$s (%2$s)</string>
     <string name="file_saved">📎 %1$s, enregistré dans Téléchargements</string>

@@ -23,6 +23,8 @@ import dev.oldtown.android.ui.errorKind
 import dev.oldtown.android.ui.kind
 import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.userChannel
+import dev.oldtown.android.update.Updater
+import dev.oldtown.android.update.updateFeatures
 import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.Event
 import dev.oldtown.core.OtClient
@@ -61,6 +63,7 @@ class RelayService : LifecycleService() {
             },
         )
         network = NetworkWatcher(this) { client?.reconnectNow() }.also { it.start() }
+        if (!RelayHub.state.value.updating.busy) Updater.clear(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,6 +78,9 @@ class RelayService : LifecycleService() {
                 val text = intent.getStringExtra(EXTRA_TEXT)
                 val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
                 lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel, id) }
+            }
+            ACTION_INSTALL_UPDATE -> RelayHub.state.value.update?.let { offer ->
+                lifecycleScope.launch(Dispatchers.IO) { Updater.install(this@RelayService, offer) }
             }
             ACTION_DOWNLOAD -> intent.getStringExtra(EXTRA_MSG_ID)?.let { msgId ->
                 val blobIds = intent.getStringArrayListExtra(EXTRA_BLOB_IDS).orEmpty()
@@ -142,7 +148,7 @@ class RelayService : LifecycleService() {
     private suspend fun run() {
         val store = RelayHub.store(this)
         val started = try {
-            if (deviceState(store) == null) null else OtClient.start(store, FEATURES)
+            if (deviceState(store) == null) null else OtClient.start(store, FEATURES + updateFeatures(packageName, Updater.installedCode(this).toInt()))
         } catch (e: OtException) {
             Log.w(TAG, "client non démarré : ${e.kind.wire}")
             RelayHub.setConnection(Connection.StartFailed(e.failure()))
@@ -233,6 +239,12 @@ class RelayService : LifecycleService() {
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
                 }
                 is Event.Profile -> RelayHub.applyProfile(event.userId, event.photo)
+                is Event.UpdateOffered -> when (val shown = RelayHub.applyUpdateOffer(this, event.offer)) {
+                    null -> Notifications.clearUpdate(this)
+                    else -> if (shouldNotify(Foreground.mainVisible, processInForeground())) {
+                        Notifications.showUpdateReady(this, shown)
+                    }
+                }
             }
             render()
         }
@@ -300,6 +312,7 @@ class RelayService : LifecycleService() {
         const val ACTION_RESTART = "dev.oldtown.android.action.RESTART"
         const val ACTION_SEND_POST = "dev.oldtown.android.action.SEND_POST"
         const val ACTION_DOWNLOAD = "dev.oldtown.android.action.DOWNLOAD"
+        const val ACTION_INSTALL_UPDATE = "dev.oldtown.android.action.INSTALL_UPDATE"
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_MSG_ID = "msg_id"
         const val EXTRA_BLOB_IDS = "blob_ids"

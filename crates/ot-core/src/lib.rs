@@ -23,6 +23,7 @@ mod tls;
 #[cfg(feature = "net")]
 mod transfer;
 mod types;
+pub mod updates;
 mod uri;
 
 #[cfg(feature = "net")]
@@ -54,8 +55,8 @@ pub use pairing::{Redeemed, redeem_invite, redeem_pairing};
 pub use people::DeviceSettings;
 pub use profiles::{MyProfile, PersonProfile, Profiles};
 pub use secure::{
-    DIRECTORY_MAX_AGE, Effect, GroupError, GroupInfo, MemberInfo, NextEntry, OwnEntry, Publish,
-    Secure, ensure_exchange_key, group_info, init_group,
+    DIRECTORY_MAX_AGE, Effect, GroupError, GroupInfo, MAX_OFFER_AGE, MemberInfo, NextEntry,
+    OwnEntry, Publish, Secure, ensure_exchange_key, group_info, init_group,
 };
 #[cfg(feature = "net")]
 pub use services::ServiceAdded;
@@ -70,4 +71,5 @@ pub use types::{
     Accepted, AdminRoot, ClientError, Event, Origin, PairingInvitation, Received, ReceivedOtp,
     Target,
 };
+pub use updates::{UpdateOffer, UpdateProposal, Updates};
 pub use uri::{INVITE_URI_PREFIX, InviteUri, PAIR_URI_PREFIX, PairUri, classify};

@@ -321,7 +321,10 @@ impl EventOut {
                 created_at: o.created_at,
                 otp: o.otp,
             },
-            Event::Connected { .. } | Event::Disconnected { .. } | Event::AuthFailed { .. } => {
+            Event::Connected { .. }
+            | Event::Disconnected { .. }
+            | Event::AuthFailed { .. }
+            | Event::UpdateOffered { .. } => {
                 return None;
             }
             Event::DirectoryChanged => Self::DirectoryChanged,
@@ -1185,6 +1188,12 @@ mod tests {
         );
         let mine = EventOut::from_event(Event::Profile { user: None, photo: None }).unwrap();
         assert_eq!(serde_json::to_string(&mine).unwrap(), r#"{"type":"profile"}"#);
+    }
+
+    #[test]
+    fn an_update_offer_never_reaches_the_service_worker() {
+        let event = Event::UpdateOffered { version: "1.3.0".into(), sha256: [7; 32] };
+        assert!(EventOut::from_event(event).is_none());
     }
 
     #[test]

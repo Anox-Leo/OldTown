@@ -34,6 +34,9 @@ import dev.oldtown.android.ui.ErrorPlace
 import dev.oldtown.android.ui.MyPhoto
 import dev.oldtown.android.ui.PhotoCrop
 import dev.oldtown.android.ui.userError
+import dev.oldtown.android.ui.admin.UpdateStep
+import dev.oldtown.android.ui.admin.UpdatesContent
+import dev.oldtown.android.update.trackedDevices
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.android.ui.theme.Ot
 import org.junit.Rule
@@ -76,6 +79,41 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun home() = capture("accueil") {
         HomeScreen(Sample.hub, open = {})
+    }
+
+    @Test
+    fun homeUpdateReady() = capture("accueil-mise-a-jour") {
+        HomeScreen(Sample.updateReady, open = {})
+    }
+
+    @Test
+    fun homeUpdateProgress() = capture("accueil-mise-a-jour-en-cours") {
+        HomeScreen(Sample.updateProgress, open = {})
+    }
+
+    @Test
+    fun homeUpdateConfirm() = capture("accueil-mise-a-jour-accord") {
+        HomeScreen(Sample.updateConfirm, open = {})
+    }
+
+    @Test
+    fun homeUpdateFailed() = capture("accueil-mise-a-jour-echec") {
+        HomeScreen(Sample.updateFailed, open = {})
+    }
+
+    @Test
+    fun adminUpdates() = capture("admin-mises-a-jour") {
+        UpdatesContent(
+            latest = Sample.latestRelease,
+            proposal = Sample.updateOffer,
+            tracked = trackedDevices(Sample.updateUsers, Sample.ALICE, 10300),
+            step = UpdateStep.Idle,
+            now = System.currentTimeMillis(),
+            onCheck = {},
+            onPropose = {},
+            onAgain = {},
+            onDismiss = {},
+        )
     }
 
     @Test

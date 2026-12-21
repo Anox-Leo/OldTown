@@ -26,6 +26,7 @@ vulnerability*), not a public issue.
 | The admin, who also hosts the relay | See everyone's metadata (who writes to whom, when, sizes), certify people, set links, revoke. Not read what other people write, unless they send it to the admin. Whoever runs a code bridge for someone reads that person's mailbox. |
 | A relay showing a false directory | Hide a directory update (a removed device keeps receiving while the relay delivers to it), or deliver a message from a certified person who is not linked. Not invent a person or a device, replace a certificate, shorten or fork a roster log: clients check every certificate and log entry against the admin's anchor, and report a fork of their own roster. |
 | Whoever intercepts an invitation | Take the invited person's place if they use it first, within 48 h; the admin sees the device name and a fingerprint to compare. The secret in the link (128 bits) never reaches the relay; the token is single use. |
+| Whoever holds the release signing key (CI secrets) | Sign an APK that Android accepts over the installed app, but not have it installed by OldTown: a phone installs only the SHA-256 its admin approved. Conversely, the admin's approval does not protect against a malicious release the admin chooses to approve. |
 | A stolen device | Everything its person can do, until it is removed (group key rotated without it, then revoked on the relay). A stolen admin device can also invite people and change links until it is removed; the certificates it signed are then re-signed by another admin device or lapse. Android keys are encrypted by an Android Keystore key and excluded from backups, but usable while the phone is locked. Extension keys are encrypted by a non-extractable WebCrypto key of the same browser profile: whoever opens the computer session can use them. |
 
 ## In place
@@ -78,6 +79,28 @@ vulnerability*), not a public issue.
   its own key; its small thumbnails travel inside the encrypted message.
 - Android: secrets encrypted with AES-256-GCM by a non-exportable Keystore
   key, backups disabled, no cleartext traffic, only `http(s)` links opened.
+- Android updates: only an admin device can make other people's phones
+  update, and only to a release it approved. The admin's phone downloads the
+  public APK of the latest GitHub release, checks it against `SHA256SUMS`,
+  its package, its version code and its signing certificate (the same as
+  the installed app), then sends `update {version, sha256}`, end-to-end
+  encrypted and signed (`0x05`), to the Android devices of the people linked
+  to the admin. A phone accepts it only from a device of the directory's
+  anchor person, newer than the last approval it knows and less than 30
+  days old; on a tap, it downloads the APK from a URL fixed by the app
+  (`github.com/Anox-Leo/OldTown` releases), checks the approved SHA-256, the
+  package, the approved and higher version code and a single signer equal to
+  the installed one, hashes the file again while copying it into a
+  `PackageInstaller` session (abandoned if it differs), then installs itself
+  (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`);
+  Android checks the signature again and refuses a downgrade. The first
+  update needs the person to allow OldTown to install apps and to confirm
+  in Android's own screen; later ones need only the tap. A compromised
+  relay cannot forge, alter or redirect an approval; it can delay or drop
+  it, replay an approval less than 30 days old for a newer version than
+  the installed one, and misreport the versions shown to the admin
+  (profiles are not signed). A compromised admin device can have any
+  public release signed with the same key installed, nothing else.
 - Extension: keys generated and used in WebAssembly, stored encrypted;
   messages accepted only from the extension's own pages; strict CSP; host
   permissions requested origin by origin; received files decrypted on the
@@ -115,5 +138,8 @@ vulnerability*), not a public issue.
 - Losing every admin device loses the anchor: `ot-server admin reset` on
   the relay, then every person must be invited again. Keep at least two
   admin devices.
+- An Android update is downloaded from GitHub, which sees each updating
+  phone's IP address. A phone installed from another key (a debug build, a
+  personal key) can never update this way without being reinstalled.
 - Automatic code filling needs access to all HTTPS pages (optional, granted
   on a click): a flaw in the extension would then reach every such page.

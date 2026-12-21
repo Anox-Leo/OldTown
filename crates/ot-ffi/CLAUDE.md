@@ -33,6 +33,10 @@ téléchargés un par un par `download_blob` ; pour un envoi, `saved_uri`
 de chaque fichier est son `source_id` (l'original sur l'appareil). Photo de profil (note 0082) :
 `OtClient::set_profile_photo`, `profile_photos(store)` sans client
 (photos retirées absentes), `Event::Profile` (`user_id` nul : la mienne).
+Mises à jour Android (note 0090) : `OtClient::offer_update`,
+`update_state(store)` sans client (`received`, `proposed`),
+`Event::UpdateOffered` ; `AdminDeviceItem` porte `app_build` et
+`updatable`.
 
 - Erreurs (`OtError`) : plates, une variante par sorte d'`ot_core::ErrorKind`
   (`OtException.NameTaken`…), dont le message est le texte technique ; la

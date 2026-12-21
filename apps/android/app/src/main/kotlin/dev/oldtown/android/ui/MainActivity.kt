@@ -1,6 +1,7 @@
 package dev.oldtown.android.ui
 
 import android.os.Build
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -41,9 +42,14 @@ import dev.oldtown.android.ui.admin.AddServiceScreen
 import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
+import dev.oldtown.android.ui.admin.UpdatesScreen
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
+import dev.oldtown.android.update.UpdateStart
+import dev.oldtown.android.update.Updater
+import dev.oldtown.android.update.Updating
+import dev.oldtown.android.update.updateStart
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val PERSON_JOINED_MS = 12_000L
@@ -64,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openFrom(intent: Intent) {
         intent.getStringExtra(EXTRA_CHANNEL)?.let { openChannel.value = conversationOf(it) }
+        if (intent.getBooleanExtra(EXTRA_START_UPDATE, false)) startUpdate.value = true
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && data?.scheme == "oldtown" && data.host == "invite") {
             openInvite.value = intent.dataString
@@ -72,6 +79,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_CHANNEL = "dev.oldtown.android.extra.CHANNEL"
+        const val EXTRA_START_UPDATE = "dev.oldtown.android.extra.START_UPDATE"
+
+        internal val startUpdate = MutableStateFlow(false)
 
         internal val openChannel = MutableStateFlow<String?>(null)
 
@@ -98,6 +108,7 @@ sealed interface Screen {
     data object Invite : Screen
     data class Person(val userId: String) : Screen
     data object AddService : Screen
+    data object Updates : Screen
 }
 
 @Composable
@@ -150,6 +161,26 @@ private fun App() {
         }
     }
 
+    val allowInstalls = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (updateStart(Updater.canInstall(context), backFromSettings = true) == UpdateStart.Install) {
+            RelayHub.installUpdate(context)
+        }
+    }
+    val wantsUpdate by MainActivity.startUpdate.collectAsStateWithLifecycle()
+    LaunchedEffect(wantsUpdate, hub.update) {
+        if (!wantsUpdate || hub.update == null) return@LaunchedEffect
+        MainActivity.startUpdate.value = false
+        when (updateStart(Updater.canInstall(context), backFromSettings = false)) {
+            UpdateStart.Install -> RelayHub.installUpdate(context)
+            UpdateStart.OpenSettings -> try {
+                allowInstalls.launch(Updater.unknownSourcesIntent(context))
+            } catch (e: ActivityNotFoundException) {
+                RelayHub.setUpdating(Updating.Failed("autorisation : réglage introuvable (${e.javaClass.simpleName})"))
+            }
+            UpdateStart.Wait -> Unit
+        }
+    }
+
     BackHandler(stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
     val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
 
@@ -182,6 +213,7 @@ private fun App() {
                 Screen.Invite -> InviteScreen(hub, onBack = pop)
                 is Screen.Person -> PersonAdminScreen(hub, screen.userId, onBack = pop)
                 Screen.AddService -> AddServiceScreen(hub, onBack = pop)
+                Screen.Updates -> UpdatesScreen(hub, onBack = pop)
             }
         }
         BriefHost(briefs, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

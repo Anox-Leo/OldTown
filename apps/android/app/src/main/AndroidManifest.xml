@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -81,7 +83,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Connexion permanente au relais personnel OldTown pour recevoir sans délai les textes, liens et fichiers envoyés depuis mes autres appareils (pas de service push tiers), et transferts de ces fichiers." />
+                android:value="Connexion permanente au relais personnel OldTown pour recevoir sans délai les textes, liens et fichiers envoyés depuis mes autres appareils (pas de service push tiers), transferts de ces fichiers, et mises à jour de l'appli approuvées." />
         </service>
 
         <receiver
@@ -95,6 +97,10 @@
 
         <receiver
             android:name=".notify.ActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".update.InstallReceiver"
             android:exported="false" />
     </application>
 </manifest>

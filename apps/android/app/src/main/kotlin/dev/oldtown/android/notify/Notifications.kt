@@ -12,6 +12,7 @@ import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import dev.oldtown.android.R
 import dev.oldtown.android.files.FileAction
@@ -24,6 +25,8 @@ import dev.oldtown.android.relay.Notice
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.RelayService
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.update.UpdateTexts
+import dev.oldtown.android.update.shouldNotifyUpdate
 import dev.oldtown.android.ui.ErrorAction
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorKind
@@ -35,6 +38,7 @@ import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.postSummary
 import dev.oldtown.core.Received
+import dev.oldtown.core.UpdateOffer
 
 object Notifications {
     const val CONNECTION_ID = 1
@@ -45,6 +49,11 @@ object Notifications {
     private const val CHANNEL_TRANSFERS = "transfers"
     private const val CHANNEL_PEOPLE = "people"
     private const val PERSON_JOINED_ID = 3
+    private const val UPDATE_ID = 4
+    private const val UPDATE_READY_ID = 5
+    private const val CHANNEL_UPDATES = "updates"
+    private const val UPDATE_PREFS = "ot_updates"
+    private const val NOTIFIED_CODE = "notified_code"
     private const val GROUP = "dev.oldtown.android.MESSAGES"
     private const val EXTRA_MSG_ID = "dev.oldtown.android.extra.MSG_ID"
 
@@ -77,6 +86,14 @@ object Notifications {
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
                     description = context.getString(R.string.channel_transfers_desc)
+                    setShowBadge(false)
+                },
+                NotificationChannel(
+                    CHANNEL_UPDATES,
+                    context.getString(R.string.channel_updates),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = context.getString(R.string.channel_updates_desc)
                     setShowBadge(false)
                 },
             ),
@@ -293,6 +310,64 @@ object Notifications {
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .build(),
         )
+    }
+
+    fun showUpdateConfirm(context: Context, confirm: Intent) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val open = PendingIntent.getActivity(
+            context,
+            UPDATE_ID,
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        NotificationManagerCompat.from(context).notify(
+            UPDATE_ID,
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                .setSmallIcon(R.drawable.ic_stat_oldtown)
+                .setColor(context.getColor(R.color.ot_mark))
+                .setContentTitle(UpdateTexts.FINISH)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun showUpdateReady(context: Context, offer: UpdateOffer) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+        val code = offer.versionCode.toLong()
+        if (!shouldNotifyUpdate(code, prefs.getLong(NOTIFIED_CODE, 0L))) return
+        val start = PendingIntent.getActivity(
+            context,
+            UPDATE_READY_ID,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_START_UPDATE, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        NotificationManagerCompat.from(context).notify(
+            UPDATE_READY_ID,
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                .setSmallIcon(R.drawable.ic_stat_oldtown)
+                .setColor(context.getColor(R.color.ot_mark))
+                .setContentTitle(UpdateTexts.READY)
+                .setContentText(UpdateTexts.ACTION)
+                .setContentIntent(start)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                .build(),
+        )
+        prefs.edit { putLong(NOTIFIED_CODE, code) }
+    }
+
+    fun clearUpdate(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
+        manager.cancel(UPDATE_READY_ID)
+        manager.cancel(UPDATE_ID)
     }
 
     fun transferEnd(context: Context, id: String) {
