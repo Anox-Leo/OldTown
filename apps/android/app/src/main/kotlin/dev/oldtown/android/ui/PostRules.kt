@@ -35,6 +35,8 @@ fun fileState(file: FileItem, outgoing: Boolean, createdAtMs: Long, nowMs: Long)
     else -> FileState.AVAILABLE
 }
 
+fun showsPreview(state: FileState): Boolean = state != FileState.EXPIRED
+
 fun toDownload(item: Received, nowMs: Long): List<FileItem> =
     filesOf(item).filter { fileState(it, item.outgoing, item.createdAtMs, nowMs) == FileState.AVAILABLE }
 

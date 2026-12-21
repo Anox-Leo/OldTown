@@ -24,7 +24,7 @@ import {
   parseChannel,
   photoOf,
 } from '../shared/api';
-import { filePath, isExpired, isViewable } from '../shared/files';
+import { filePath, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import {
@@ -115,19 +115,29 @@ interface Pending {
                 @if (m.tiles.length) {
                   <div class="mosaic" [class]="'n' + m.tiles.length">
                     @for (f of m.tiles; track f.blobId; let last = $last) {
+                      @let gone = fileExpired(item, f);
                       <button
                         class="tile"
-                        [style.background-image]="thumbUrl(f)"
+                        [class.gone]="gone"
+                        [style.background-image]="gone ? null : thumbUrl(f)"
                         [attr.aria-label]="f.name"
+                        [disabled]="gone && !(last && m.more > 0)"
                         (click)="openFile($event, item, f, last && m.more > 0)"
                       >
-                        @if (!f.thumb) {
-                          <app-icon [name]="isVideo(f) ? 'video' : 'image'" [size]="28" />
-                        }
-                        @if (isVideo(f)) {
-                          <span class="play"><app-icon name="play" [size]="16" /></span>
-                          @if (f.durationMs !== undefined) {
-                            <span class="dur">{{ durationOf(f) }}</span>
+                        @if (gone) {
+                          <span class="expired">
+                            <app-icon name="clock" [size]="18" />
+                            <span class="small">Expiré</span>
+                          </span>
+                        } @else {
+                          @if (!f.thumb) {
+                            <app-icon [name]="isVideo(f) ? 'video' : 'image'" [size]="28" />
+                          }
+                          @if (isVideo(f)) {
+                            <span class="play"><app-icon name="play" [size]="16" /></span>
+                            @if (f.durationMs !== undefined) {
+                              <span class="dur">{{ durationOf(f) }}</span>
+                            }
                           }
                         }
                         @if (last && m.more > 0) {
@@ -138,10 +148,14 @@ interface Pending {
                   </div>
                 }
                 @for (f of listed(item, m); track f.blobId) {
-                  <button class="doc" (click)="openFile($event, item, f, false)">
+                  <button
+                    class="doc"
+                    [disabled]="fileExpired(item, f)"
+                    (click)="openFile($event, item, f, false)"
+                  >
                     <app-icon name="paperclip" />
                     <span class="name">{{ f.name }}</span>
-                    <span class="meta small">{{ size(f.size) }}</span>
+                    <span class="meta small">{{ metaOf(item, f) }}</span>
                   </button>
                 }
                 @if (item.body) {
@@ -150,7 +164,6 @@ interface Pending {
                 @if (postError(item); as pe) {
                   <app-error-state
                     [error]="pe.error"
-                    [closable]="!fileExpired(item, pe.file)"
                     (act)="onFileAction($event, item, pe.file)"
                     (closed)="onFileAction('cancel', item, pe.file)"
                     (click)="$event.stopPropagation()"
@@ -174,14 +187,13 @@ interface Pending {
                   <app-icon name="paperclip" />
                   <span class="name">{{ f.name }}</span>
                 </span>
-                <span class="meta small">{{ size(f.size) }}</span>
+                <span class="meta small">{{ metaOf(item, f) }}</span>
                 @if (progress(item); as p) {
                   <progress class="thin" [value]="p.done" [max]="p.total || 1"></progress>
                 }
                 @if (fileError(item, f); as e) {
                   <app-error-state
                     [error]="e"
-                    [closable]="!fileExpired(item, f)"
                     (act)="onFileAction($event, item, f)"
                     (closed)="onFileAction('cancel', item, f)"
                     (click)="$event.stopPropagation()"
@@ -558,6 +570,19 @@ interface Pending {
       align-items: center;
       justify-content: center;
     }
+    .tile.gone {
+      background-color: color-mix(in srgb, var(--screen) 60%, transparent);
+    }
+    .tile:disabled {
+      cursor: default;
+      opacity: 1;
+    }
+    .expired {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
     .mosaic.n1 .tile {
       height: 160px;
     }
@@ -810,9 +835,7 @@ export class ChatComponent {
   }
 
   protected expired(item: Item): boolean {
-    const f = item.file;
-    if (!f || item.outgoing) return false;
-    return isExpired(f, item.createdAt) || storedKind(f.errorKind, f.error) === 'file_expired';
+    return item.file !== undefined && isGone(item.file, item);
   }
 
   protected clickable(item: Item): boolean {
@@ -1024,8 +1047,7 @@ export class ChatComponent {
       admin: this.state().admin,
       device: 'computer' as const,
     };
-    if (isExpired(f, item.createdAt)) return userError('file_expired', context);
-    if (f.cached) return undefined;
+    if (f.cached || isGone(f, item)) return undefined;
     const kind = storedKind(f.errorKind, f.error);
     if (!kind) return undefined;
     const error = userError(kind, context, f.error);
@@ -1033,7 +1055,11 @@ export class ChatComponent {
   }
 
   protected fileExpired(item: Item, f: FileView): boolean {
-    return isExpired(f, item.createdAt) || storedKind(f.errorKind, f.error) === 'file_expired';
+    return isGone(f, item);
+  }
+
+  protected metaOf(item: Item, f: FileView): string {
+    return isGone(f, item) ? 'Expiré' : this.size(f.size);
   }
 
   protected postError(item: Item): { file: FileView; error: UserError } | undefined {

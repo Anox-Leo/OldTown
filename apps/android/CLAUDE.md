@@ -182,7 +182,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (progression, notification « Transferts »), règles pures `FileRules`
   (téléchargement d'office sous 20 Mo sur réseau non facturé, par le
   principal seulement ; « expiré » 48 h après l'envoi, sans
-  « Télécharger »).
+  « Télécharger », et sans aperçu dans la mosaïque : `showsPreview`,
+  horloge et « Expiré »).
 - **Mises à jour** (note 0090, dossier `update/`) : la release
   (`dev.oldtown.android`, jamais la debug) annonce `update-v1` et
   `android-<versionCode>` (`updateFeatures`). Une offre reçue

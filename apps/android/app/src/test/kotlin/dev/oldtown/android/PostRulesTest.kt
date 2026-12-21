@@ -16,6 +16,7 @@ import dev.oldtown.android.ui.fileState
 import dev.oldtown.android.ui.filesOf
 import dev.oldtown.android.ui.offersDownloadAll
 import dev.oldtown.android.ui.postLayout
+import dev.oldtown.android.ui.showsPreview
 import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.viewerPhotos
 import dev.oldtown.android.ui.viewsOf
@@ -121,6 +122,16 @@ class PostRulesTest {
     @Test
     fun aBlobTransferIsNamedAfterTheMessageAndTheBlob() {
         assertEquals("m1/b1", blobTransferId("m1", "b1"))
+    }
+
+    @Test
+    fun anExpiredFileShowsNoPreview() {
+        assertEquals(listOf(true, true, true, false), FileState.entries.map(::showsPreview))
+        val expired = viewsOf(post(listOf(file("a"), file("b", saved = "content://b")), ageMs = FILE_TTL_MS), emptyList(), now)
+        assertEquals(listOf(false, true), expired.map { showsPreview(it.state) })
+        val gone = Transfer("m1/a", "a.bin", upload = false, done = 0, total = 1_000, error = Failure(ErrorKind.FILE_EXPIRED), msgId = "m1")
+        assertFalse(showsPreview(viewsOf(post(listOf(file("a"))), listOf(gone), now).single().state))
+        assertTrue(showsPreview(viewsOf(post(listOf(file("a")), outgoing = true, ageMs = FILE_TTL_MS), emptyList(), now).single().state))
     }
 
     @Test

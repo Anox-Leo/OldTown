@@ -205,6 +205,13 @@ class ScreensCaptureTest(private val theme: String) {
     }
 
     @Test
+    fun expiredPosts() = capture("envois-expires") {
+        CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
+            ConversationScreen(Sample.expired, Sample.davidChannel, onBack = {}, onOpened = {})
+        }
+    }
+
+    @Test
     fun postDocuments() = capture("envois-fichiers") {
         CompositionLocalProvider(LocalPostThumbs provides FakePostThumbs, LocalThumbnails provides FakeThumbnails) {
             ConversationScreen(Sample.documents, Sample.davidChannel, onBack = {}, onOpened = {})

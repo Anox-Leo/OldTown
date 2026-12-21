@@ -769,7 +769,7 @@ describe('erreurs de la popup (J4)', () => {
     expect(el.querySelector('[role="alert"].banner')).toBeNull();
   });
 
-  it('fichiers : réception interrompue, expiré, envoi interrompu, chacun sur sa bulle', () => {
+  it('fichiers : réception interrompue et envoi interrompu sur leur bulle, « Expiré » à la place de la taille', () => {
     const received = (name: string, file: Partial<Item['file']>): Item => ({
       msgId: name,
       from: 'dev_bob',
@@ -804,15 +804,18 @@ describe('erreurs de la popup (J4)', () => {
     const states = [...el.querySelectorAll('.messages app-error-state')];
     expect(states.map((s) => s.querySelector('.msg')?.textContent?.trim())).toEqual([
       'Réception interrompue',
-      'Fichier expiré',
       'Envoi interrompu',
     ]);
     expect(labels(states[0])).toEqual(['Réessayer', 'Annuler']);
-    expect(labels(states[1])).toEqual([]);
-    expect(labels(states[2])).toEqual(['Réessayer', 'Annuler']);
+    expect(labels(states[1])).toEqual(['Réessayer', 'Annuler']);
+    const metas = [...el.querySelectorAll('.messages .bubble .meta')].map((m) =>
+      m.textContent?.trim(),
+    );
+    expect(metas).toContain('Expiré');
+    expect(el.textContent).not.toContain('Fichier expiré');
     expect(el.textContent).not.toContain('morceau');
     states[0]?.querySelector('button')?.click();
-    states[2]?.querySelector('button')?.click();
+    states[1]?.querySelector('button')?.click();
     expect(bg.sent).toContainEqual({
       type: 'retry-download',
       msgId: 'a.jpg',

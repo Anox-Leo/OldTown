@@ -1,3 +1,5 @@
+import { storedKind } from './failure';
+
 export const FILE_PATH = '/f/';
 
 export const AUTO_CACHE_MAX = 20 * 1024 * 1024;
@@ -10,6 +12,18 @@ export function isExpired(
   now: number = Date.now(),
 ): boolean {
   return !file.cached && now - (Date.parse(createdAt) || 0) >= FILE_TTL_MS;
+}
+
+export function isGone(
+  file: { cached?: boolean; error?: string; errorKind?: unknown },
+  item: { outgoing?: boolean; createdAt: string },
+  now: number = Date.now(),
+): boolean {
+  if (item.outgoing) return false;
+  return (
+    isExpired(file, item.createdAt, now) ||
+    storedKind(file.errorKind, file.error) === 'file_expired'
+  );
 }
 
 const VIEWABLE =

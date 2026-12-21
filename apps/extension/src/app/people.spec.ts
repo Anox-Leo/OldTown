@@ -35,7 +35,7 @@ import {
   totalUnread,
   validDeviceName,
 } from './devices';
-import { isExpired } from '../shared/files';
+import { isExpired, isGone } from '../shared/files';
 import { duration, mosaic, postSummary } from '../shared/post';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
@@ -614,6 +614,19 @@ describe('appareil principal : qui notifie et télécharge (C2)', () => {
     expect(isExpired({}, createdAt, hours(47))).toBe(false);
     expect(isExpired({}, createdAt, hours(48))).toBe(true);
     expect(isExpired({ cached: true }, createdAt, hours(72))).toBe(false);
+  });
+
+  it('un fichier expiré ou absent du relais n’a plus d’aperçu, sauf mes envois', () => {
+    const sent = Date.UTC(2026, 10, 20, 10, 0);
+    const received = { createdAt: new Date(sent).toISOString() };
+    const hours = (h: number) => sent + h * 3_600_000;
+    expect(isGone({}, received, hours(47))).toBe(false);
+    expect(isGone({}, received, hours(48))).toBe(true);
+    expect(isGone({ cached: true }, received, hours(72))).toBe(false);
+    expect(isGone({}, { ...received, outgoing: true }, hours(72))).toBe(false);
+    expect(isGone({ errorKind: 'file_expired' }, received, hours(1))).toBe(true);
+    expect(isGone({ error: 'fichier expiré sur le relais' }, received, hours(1))).toBe(true);
+    expect(isGone({ errorKind: 'interrupted' }, received, hours(1))).toBe(false);
   });
 });
 

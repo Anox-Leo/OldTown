@@ -360,6 +360,65 @@ scenarios.push({
   },
 });
 
+const expiredPosts = [
+  {
+    ...posts[0],
+    msgId: 'x1',
+    createdAt: at(60 * 52),
+    body: 'Les photos du chantier',
+    files: [photo(0), { ...photo(1), cached: true }, photo(2)],
+  },
+  { ...posts[2], msgId: 'x2', createdAt: at(60 * 50), body: '' },
+  { ...posts[0], msgId: 'x3', createdAt: at(8), body: 'Et la dernière', files: [photo(3)] },
+];
+
+scenarios.push({
+  name: 'envois-expires',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: expiredPosts,
+  replies: { devices: relay },
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat .mosaic .expired');
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const list = document.querySelector('app-chat .messages');
+      if (list) list.scrollTop = 0;
+    });
+  },
+});
+
+scenarios.push({
+  name: 'accueil-en-ligne',
+  state: {
+    ...ready,
+    people: [
+      ...people,
+      {
+        user: 'usr_fanny',
+        name: 'Fanny',
+        role: 'member',
+        muted: false,
+        devices: [device({ device_id: 'dev_fanny', name: 'Téléphone', kind: 'phone' }, false)],
+      },
+    ],
+  },
+  items,
+  replies: { devices: relay },
+  act: (page) => page.waitForSelector('.people .dot'),
+});
+
+scenarios.push({
+  name: 'conversation-en-ligne',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items,
+  replies: { devices: relay },
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat .presence');
+  },
+});
+
 const openBob = async (page) => {
   await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_bob' }));
   await page.waitForSelector('app-chat');

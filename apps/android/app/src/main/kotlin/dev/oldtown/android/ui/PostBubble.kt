@@ -173,24 +173,25 @@ private fun Mosaic(tiles: List<FileView>, more: Int, onFile: (FileView) -> Unit)
 private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (FileView) -> Unit) {
     val c = Ot.colors
     val file = view.file
-    val image = rememberFileImage(file)
+    val preview = showsPreview(view.state)
+    val image = rememberFileImage(file)?.takeIf { preview }
     Box(
         Modifier
             .size(width, height)
             .clip(RoundedCornerShape(OtTokens.Radius.control))
-            .background(c.tile)
-            .alpha(if (view.state == FileState.EXPIRED) 0.45f else 1f)
-            .clickable(enabled = view.state != FileState.EXPIRED && view.transfer == null, role = Role.Image) { onFile(view) }
+            .background(if (preview) c.tile else c.screen.copy(alpha = 0.6f))
+            .clickable(enabled = preview && view.transfer == null, role = Role.Image) { onFile(view) }
             .semantics { contentDescription = file.name }
             .testTag("tile"),
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) {
-            Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-        } else {
-            Icon(if (file.isVideo()) OtIcons.Video else OtIcons.Image, null, tint = c.muted, modifier = Modifier.size(28.dp))
+        when {
+            !preview -> ExpiredMark()
+            image != null ->
+                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            else -> Icon(if (file.isVideo()) OtIcons.Video else OtIcons.Image, null, tint = c.muted, modifier = Modifier.size(28.dp))
         }
-        if (file.isVideo() && more == 0) {
+        if (preview && file.isVideo() && more == 0) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(c.backdrop),
                 contentAlignment = Alignment.Center,
@@ -222,6 +223,19 @@ private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (File
 }
 
 @Composable
+private fun ExpiredMark() {
+    val c = Ot.colors
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.testTag("expired"),
+    ) {
+        Icon(OtIcons.Clock, null, tint = c.muted, modifier = Modifier.size(20.dp))
+        Text("Expiré", style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}
+
+@Composable
 private fun Progress(transfer: Transfer) {
     val c = Ot.colors
     Box(Modifier.size(44.dp).clip(CircleShape).background(c.backdrop), contentAlignment = Alignment.Center) {
@@ -237,7 +251,7 @@ private fun Progress(transfer: Transfer) {
 
 @Composable
 private fun PdfPreview(view: FileView, onFile: (FileView) -> Unit) {
-    val image = rememberFileImage(view.file) ?: return
+    val image = rememberFileImage(view.file)?.takeIf { showsPreview(view.state) } ?: return
     Image(
         image,
         contentDescription = null,
@@ -248,7 +262,7 @@ private fun PdfPreview(view: FileView, onFile: (FileView) -> Unit) {
             .height(120.dp)
             .clip(RoundedCornerShape(OtTokens.Radius.control))
             .background(Ot.colors.onAvatar)
-            .clickable(enabled = view.state != FileState.EXPIRED) { onFile(view) }
+            .clickable { onFile(view) }
             .testTag("pdf-preview"),
     )
 }
