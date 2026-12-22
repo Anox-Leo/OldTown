@@ -1,0 +1,56 @@
+name: Web Store
+
+# À la publication d'une release : envoie son extension au Chrome Web Store
+# (note 0091). Rien ne part tant que la variable CWS_EXTENSION_ID n'existe
+# pas, donc avant la première fiche, créée à la main. À relancer à la main
+# si l'envoi échoue.
+#
+# Settings → Secrets and variables → Actions :
+#   CWS_SERVICE_ACCOUNT_KEY (secret)  clé JSON du compte de service
+#   CWS_PUBLISHER_ID (variable)       identifiant d'éditeur
+#   CWS_EXTENSION_ID (variable)       identifiant de l'extension
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release à envoyer (vX.Y.Z)"
+        required: true
+
+concurrency:
+  group: web-store
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Envoi au Web Store
+    if: vars.CWS_EXTENSION_ID != '' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Paquet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern "oldtown-extension-$TAG.zip" --pattern SHA256SUMS
+          sha256sum --check --strict --ignore-missing SHA256SUMS
+          apps/extension/scripts/store-package.sh "oldtown-extension-$TAG.zip" store.zip
+      - name: Envoi
+        env:
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+        run: node apps/extension/scripts/publish-store.mts store.zip "${TAG#v}"
