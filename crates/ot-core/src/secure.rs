@@ -437,9 +437,18 @@ impl Secure {
     }
 
     fn addressee(&self, to: &[DeviceId]) -> Option<UserId> {
-        let roster = self.roster.as_ref();
-        let other = to.iter().find(|id| !roster.is_some_and(|r| r.contains(id)))?;
-        self.others().find(|p| p.roster.contains(other)).map(|p| p.id.clone())
+        let outside: Vec<_> = to.iter().filter(|id| !self.is_mine(id)).collect();
+        self.others().find(|p| outside.iter().any(|id| p.roster.contains(id))).map(|p| p.id.clone())
+    }
+
+    fn is_mine(&self, id: &DeviceId) -> bool {
+        self.roster.as_ref().is_some_and(|r| r.contains(id))
+    }
+
+    fn copy_without_addressee(&self, env: &Envelope) -> bool {
+        self.is_mine(&env.from)
+            && env.to.iter().any(|id| !self.is_mine(id))
+            && self.addressee(&env.to).is_none()
     }
 
     fn seal_multi(&self, to: Vec<DeviceId>, body: &Body) -> Result<Envelope, ClientError> {
@@ -1528,6 +1537,10 @@ impl Secure {
                     origin.to_user = self.addressee(&env.to);
                 }
                 let body = opened.body()?;
+                if shown_to_people(&body) && self.copy_without_addressee(env) {
+                    self.read_due = true;
+                    return Ok(Handled::Quarantine);
+                }
                 self.deliver(seq, env, body, origin, now, fx)?
                     .map_err(|kind| Reject::Reason(format!("{kind} inattendu en 0x05")))
             }
@@ -1798,7 +1811,7 @@ impl Secure {
     }
 
     fn put_aside(&mut self, seq: i64, env: Envelope, now: OffsetDateTime, fx: &mut Vec<Effect>) {
-        tracing::debug!(seq, msg_id = %env.msg_id, "époque inconnue, message mis de côté");
+        tracing::debug!(seq, msg_id = %env.msg_id, "clé, expéditeur ou destinataire inconnu, message mis de côté");
         self.quarantine.retain(|q| now - q.received_at < RETIRED_KEY_LIFETIME);
         self.quarantine.push(Quarantined { seq, received_at: now, env });
         let excess = self.quarantine.len().saturating_sub(MAX_QUARANTINE);
@@ -1820,7 +1833,9 @@ impl Secure {
                 Ok(Header::Group { epoch }) => {
                     self.keys.as_ref().is_some_and(|k| k.get(epoch).is_some())
                 }
-                Ok(Header::Multi { .. }) => self.sender(&q.env.from).is_some(),
+                Ok(Header::Multi { .. }) => {
+                    self.sender(&q.env.from).is_some() && !self.copy_without_addressee(&q.env)
+                }
                 _ => true,
             };
             let (ready, waiting): (Vec<_>, Vec<_>) = all.into_iter().partition(known);
@@ -1859,6 +1874,17 @@ impl Secure {
             fx.push(Effect::Emit(Event::KeyringError { message: e.0 }));
         }
     }
+}
+
+fn shown_to_people(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::Text { .. }
+            | Body::Link { .. }
+            | Body::File { .. }
+            | Body::Post { .. }
+            | Body::Otp(_)
+    )
 }
 
 fn keyring_err(e: KeyringError) -> ClientError {
@@ -2871,6 +2897,36 @@ mod tests {
         let (fx, _) = p.a[0].secure.apply_directory(&alice, &alice, &p.users);
         assert_eq!(messages(&fx)[0].content.body, "tôt", "{fx:?}");
         assert!(p.a[0].keyring.load_quarantine().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_copy_waits_for_the_directory_to_know_its_addressee() {
+        let mut p = People::new(2, 2);
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        let env = p.a[0].secure.seal_content_to(&Content::link("https://x.test"), &bob).unwrap();
+        p.a[1].reload();
+        let fx = p.a[1].receive(env);
+        assert!(messages(&fx).is_empty() && rejected(&fx).is_empty(), "{fx:?}");
+        assert!(p.a[1].secure.awaits_directory());
+
+        let without_bob = &p.users[..1];
+        let (fx, _) = p.a[1].secure.apply_directory(&alice, &alice, without_bob);
+        assert!(messages(&fx).is_empty(), "destinataire toujours inconnu");
+
+        let (fx, _) = p.a[1].secure.apply_directory(&alice, &alice, &p.users);
+        let got = messages(&fx);
+        assert_eq!(got.len(), 1, "{fx:?}");
+        assert_eq!(got[0].origin, Origin { to_user: Some(bob), ..Origin::default() });
+        assert!(p.a[1].keyring.load_quarantine().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_copy_names_its_addressee_even_if_one_of_his_devices_is_gone() {
+        let p = People::new(2, 2);
+        let bob = p.bob.clone();
+        let mut env = p.a[0].secure.seal_content_to(&Content::text("salut"), &bob).unwrap();
+        env.to.insert(0, DeviceId::generate());
+        assert_eq!(p.a[1].secure.addressee(&env.to), Some(bob));
     }
 
     #[test]
