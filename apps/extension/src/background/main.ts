@@ -20,6 +20,7 @@ import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath, saveName } from '..
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
+import { type ManifestIdentity, Updater } from './updater';
 import { BADGE } from '../shared/tokens';
 import { LONG_OUTAGE_MS, badge, totalUnread } from '../app/devices';
 import { detailOf } from '../shared/failure';
@@ -36,6 +37,7 @@ const NOTIFICATION_GRANT_OTP = 1;
 const PENDING_CHAT_MAX_AGE = 10_000;
 const FLASH_MS = 2_000;
 const RETRY_PREFIX = 'retry:';
+const DISK_SETTLE_MS = 5_000;
 
 function log(message: string, error?: unknown): void {
   if (error === undefined) console.warn(`[oldtown] ${message}`);
@@ -60,6 +62,7 @@ const files: FileStorage = {
 
 let opening: Promise<Engine> | undefined;
 const popups = new Set<chrome.runtime.Port>();
+let working = 0;
 let pendingChat: { channel: string; until: number } | undefined;
 
 function engine(): Promise<Engine> {
@@ -81,6 +84,53 @@ function engine(): Promise<Engine> {
   });
   return opening;
 }
+
+async function during<T>(task: Promise<T>): Promise<T> {
+  working += 1;
+  try {
+    return await task;
+  } finally {
+    working -= 1;
+  }
+}
+
+async function manifestOnDisk(): Promise<ManifestIdentity | undefined> {
+  if ((await chrome.management.getSelf()).installType !== 'development') return undefined;
+  try {
+    const res = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    return (await res.json()) as ManifestIdentity;
+  } catch {
+    return undefined;
+  }
+}
+
+async function atRest(): Promise<boolean> {
+  const own = chrome.runtime.getURL('');
+  const tabs = await chrome.tabs.query({ url: `${own}*` });
+  const downloads = await chrome.downloads.search({ state: 'in_progress' });
+  const e = await engine();
+  return (
+    popups.size === 0 &&
+    working === 0 &&
+    tabs.length === 0 &&
+    !downloads.some((d) => d.url.startsWith(own) || d.url.startsWith(`blob:${own}`)) &&
+    !e.transferring()
+  );
+}
+
+const updater = new Updater({
+  loaded: chrome.runtime.getManifest(),
+  onDisk: manifestOnDisk,
+  settle: () => new Promise((resolve) => setTimeout(resolve, DISK_SETTLE_MS)),
+  idle: atRest,
+  reload: () => chrome.runtime.reload(),
+});
+
+function updateFailed(e: unknown): void {
+  log('mise à jour de l’extension', e);
+}
+
+chrome.runtime.onUpdateAvailable.addListener(() => void updater.available().catch(updateFailed));
 
 chrome.permissions.onAdded.addListener(() => void engine().then((e) => e.refreshRelayAccess()));
 chrome.permissions.onRemoved.addListener(() => void engine().then((e) => e.refreshRelayAccess()));
@@ -109,7 +159,9 @@ self.addEventListener('fetch', (fetchEvent) => {
 chrome.runtime.onInstalled.addListener(() => void wake());
 chrome.runtime.onStartup.addListener(() => void wake());
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === KEEPALIVE_ALARM) void wake();
+  if (alarm.name !== KEEPALIVE_ALARM) return;
+  void wake();
+  void updater.check().catch(updateFailed);
 });
 
 async function wake(): Promise<void> {
@@ -124,7 +176,7 @@ async function wake(): Promise<void> {
 function onPush(e: Engine, push: Push): void {
   for (const port of popups) port.postMessage(push);
   if (push.type === 'state') void updateMenus(push.state);
-  if (push.type === 'item') void deliverItem(e, push.item);
+  if (push.type === 'item') void during(deliverItem(e, push.item));
   if (push.type === 'state' || push.type === 'item') void updateBadge(e.state());
   if (push.type === 'person-joined') void personJoined(push);
   if (push.type === 'read') void clearRead(e, push.channel, push.until);
@@ -227,7 +279,7 @@ function fromThisExtension(sender?: chrome.runtime.MessageSender): boolean {
 chrome.runtime.onMessage.addListener((msg: Request & { target?: string }, sender, reply) => {
   if (msg.target === 'offscreen') return false;
   if (!fromThisExtension(sender)) return false;
-  handle(msg).then(
+  during(handle(msg)).then(
     (value) => reply({ ok: true, value } satisfies Reply),
     (err: unknown) =>
       reply({
@@ -383,11 +435,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!id.startsWith('to:')) return;
   const to = id.slice(3);
   if (info.mediaType === 'image' && info.srcUrl) {
-    void sendImage(info.srcUrl, to);
+    void during(sendImage(info.srcUrl, to));
     return;
   }
   const text = info.selectionText ?? info.linkUrl ?? info.pageUrl ?? tab?.url;
-  if (text) void sendFromBrowser(text, to);
+  if (text) void during(sendFromBrowser(text, to));
 });
 
 async function sendImage(src: string, to: string): Promise<void> {
@@ -436,9 +488,9 @@ function imageName(src: string, mime: string): string {
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === COMMAND_SEND_PAGE) {
     const url = tab?.url;
-    if (url) void sendShortcut(url);
+    if (url) void during(sendShortcut(url));
   } else if (command === COMMAND_SEND_CLIPBOARD) {
-    void sendClipboard();
+    void during(sendClipboard());
   } else if (command === COMMAND_FILL_OTP && tab?.id !== undefined) {
     void fillLastOtp(tab.id);
   }
@@ -777,7 +829,7 @@ chrome.notifications.onButtonClicked.addListener((id, button) => {
     const retry = retries.get(id);
     retries.delete(id);
     void chrome.notifications.clear(id);
-    if (retry) void sendFromBrowser(retry.text, retry.to);
+    if (retry) void during(sendFromBrowser(retry.text, retry.to));
     else void showExtension().catch((e: unknown) => log('notification', e));
     return;
   }
@@ -831,7 +883,7 @@ chrome.downloads.onCreated.addListener((item) => {
   if (!item.url.startsWith(chrome.runtime.getURL(''))) return;
   const file = parseFilePath(new URL(item.url));
   if (!file) return;
-  void rescueDownload(item.id, item.url, file.name).catch((e: unknown) =>
+  void during(rescueDownload(item.id, item.url, file.name)).catch((e: unknown) =>
     log('enregistrement d’un fichier reçu', e),
   );
 });
