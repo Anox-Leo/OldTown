@@ -291,6 +291,11 @@ The admin sees who writes to you and when, never what.
   setting) and then to confirm; later updates take a single tap. A phone
   gets this from version 1.3.0 on; earlier versions are updated by hand
   once, from the release's APK.
+- **Extension updates**: installed from the Chrome Web Store, the browser
+  updates it; loaded unpacked, it watches its own folder. Either way it
+  reloads by itself within a minute, once its pages are closed and no
+  transfer is running. `npm run deploy -- <folder>` builds and copies into
+  that folder.
 - **Extension**: right-click a page, link, selection or image → *Envoyer à
   OldTown*; `Alt+Shift+S` sends the current tab, `Alt+Shift+V` the
   clipboard, to the last conversation opened (otherwise to my main
@@ -416,6 +421,11 @@ of the wire or encrypted format must update the golden files or test
 vectors on purpose. Diagrams are rendered with
 `docker run --rm -v "$PWD:/data" -w /data plantuml/plantuml -tsvg *.puml`
 in `assets/diagrams/`.
+
+Publishing a release also sends its extension to the Chrome Web Store
+(`.github/workflows/web-store.yml`), once the store item exists: the first
+package, made by `apps/extension/scripts/store-package.sh`, is uploaded by
+hand. Privacy policy of the extension: [PRIVACY.md](PRIVACY.md).
 
 Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 

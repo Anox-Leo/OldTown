@@ -27,6 +27,18 @@ l'interface.
   le dépôt : dossier en argument ou `OT_EXT_DIR`). Prérequis :
   cible `wasm32-unknown-unknown`, `wasm-bindgen-cli` de la version du
   `Cargo.lock`, Node 24.
+- **Mises à jour** (note 0091, `updater.ts`, sans API Chrome) : version
+  prête du Web Store (`runtime.onUpdateAvailable`), ou, non empaquetée
+  (`management.getSelf`), `manifest.json` du dossier différent de celui
+  chargé (`version` et `version_name`, relu toutes les 30 s par l'alarme,
+  puis 5 s plus tard). `runtime.reload()` seulement au repos (`atRest` de
+  `main.ts`) : aucune page de l'extension ouverte, aucun transfert,
+  téléchargement ni traitement en cours (`during`). `deploy.sh` écrit le
+  manifeste en dernier, avec l'empreinte de la construction dans
+  `version_name` (`stamp-build.mjs`). Web Store : `store-package.sh`
+  retire `key`, `publish-store.mts` envoie (workflow `web-store.yml`).
+  Une permission obligatoire de plus désactiverait l'extension jusqu'à
+  l'accord de la personne : toute nouvelle permission est optionnelle.
 - **Un seul propriétaire de la connexion** (note 0009) : le service worker.
   La popup et les réglages passent par `chrome.runtime.sendMessage` et un
   port (`POPUP_PORT`, état poussé ; pas de notification tant qu'il est
