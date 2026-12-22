@@ -288,7 +288,8 @@ The admin sees who writes to you and when, never what.
   (and a notification when the app is closed) and installs it from the
   GitHub release, after checking it is the approved file. The first time,
   Android asks to allow OldTown to install apps (the app opens that
-  setting) and then to confirm; later updates take a single tap. A phone
+  setting) and then to confirm; later updates take a single tap. Android
+  closes the app to update it; a notification reopens it. A phone
   gets this from version 1.3.0 on; earlier versions are updated by hand
   once, from the release's APK.
 - **Extension updates**: installed from the Chrome Web Store, the browser

@@ -23,7 +23,7 @@ class InstallReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> RelayHub.setUpdating(Updating.Restarting)
+            PackageInstaller.STATUS_SUCCESS -> RelayHub.updateInstalled(context)
             else -> failed(context, status)
         }
     }
@@ -31,6 +31,7 @@ class InstallReceiver : BroadcastReceiver() {
     private fun failed(context: Context, status: Int) {
         Log.w(TAG, "mise à jour non installée : statut $status")
         Updater.clear(context)
+        Notifications.forgetReopening(context)
         RelayHub.setUpdating(Updating.Failed("installation : statut $status"))
     }
 

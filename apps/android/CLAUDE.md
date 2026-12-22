@@ -208,8 +208,14 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   diffère) ; `InstallReceiver` passe à `Updating.Confirm` (non `busy`,
   bannière « La mise à jour attend votre accord. » [Continuer]) et ouvre
   la confirmation d'Android si l'appli est visible (notification sinon).
+  Juste avant de valider la session, `Updating.Closing` (« OldTown se ferme
+  pour se mettre à jour. ») : Android arrête le processus et ne rouvre pas
+  l'appli. `STATUS_SUCCESS` arrive donc au **nouveau** processus, qui
+  revient à `Idle` (`RelayHub.updateInstalled`) et n'affiche rien.
   `BootReceiver` relance le service sur `MY_PACKAGE_REPLACED`, qui efface
-  `update/`, et retire les notifications de mise à jour. Admin :
+  `update/`, retire les notifications de mise à jour et, si l'appli était
+  à l'écran (`reopenAfterUpdate`, rangé avant l'arrêt), montre « OldTown
+  est à jour. » pour la rouvrir d'un appui. Admin :
   Administration → « Mises à jour » (`ui/admin/UpdatesScreen`) lit
   `releases/latest/download/SHA256SUMS` (`latestFromSums`), « Vérifier et
   proposer » (même `verdict`, sans « plus récente »), `offerUpdate`, suivi
