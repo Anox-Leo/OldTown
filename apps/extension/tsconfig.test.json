@@ -4,5 +4,11 @@
     "types": ["node", "chrome"],
     "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"]
   },
-  "include": ["test/**/*.ts", "src/background/**/*.ts", "src/shared/**/*.ts", "src/wasm/*.d.ts"]
+  "include": [
+    "test/**/*.ts",
+    "scripts/**/*.mts",
+    "src/background/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/wasm/*.d.ts"
+  ]
 }

@@ -248,6 +248,11 @@ object RelayHub {
 
     internal fun setUpdating(updating: Updating) = _state.update { it.copy(updating = updating) }
 
+    internal fun updateInstalled(context: Context) {
+        val installed = Updater.installedCode(context)
+        _state.update { it.copy(updating = Updating.Idle, update = offerToShow(it.update, context.packageName, installed)) }
+    }
+
     internal fun beginUpdate(): Boolean {
         while (true) {
             val current = _state.value

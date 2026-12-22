@@ -1530,6 +1530,10 @@ export class Engine {
     }
   }
 
+  transferring(): boolean {
+    return this.running.size > 0;
+  }
+
   private pushPhotos(): void {
     this.push({ type: 'photos', photos: this.photos() });
   }

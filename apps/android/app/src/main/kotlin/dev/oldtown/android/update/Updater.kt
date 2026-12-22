@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.net.toUri
+import dev.oldtown.android.notify.Foreground
+import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.core.UpdateOffer
 import kotlinx.coroutines.Dispatchers
@@ -24,11 +26,11 @@ sealed interface Updating {
     data object Idle : Updating
     data class Downloading(val percent: Int?) : Updating
     data object Installing : Updating
-    data object Restarting : Updating
+    data object Closing : Updating
     data class Confirm(val intent: Intent) : Updating
     data class Failed(val detail: String) : Updating
 
-    val busy: Boolean get() = this is Downloading || this is Installing || this is Restarting
+    val busy: Boolean get() = this is Downloading || this is Installing || this is Closing
 }
 
 object Updater {
@@ -157,6 +159,7 @@ object Updater {
     }
 
     private fun fail(context: Context, step: String, e: Exception) {
+        Notifications.forgetReopening(context)
         Log.w(TAG, "mise à jour : $step impossible (${e.javaClass.simpleName})")
         clear(context)
         RelayHub.setUpdating(Updating.Failed("$step : ${e.message ?: e.javaClass.simpleName}"))
@@ -187,6 +190,8 @@ object Updater {
                     Intent(context, InstallReceiver::class.java).setPackage(context.packageName),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
                 )
+                if (Foreground.mainVisible) Notifications.reopenAfterUpdate(context)
+                RelayHub.setUpdating(Updating.Closing)
                 session.commit(status.intentSender)
                 return true
             } catch (e: Exception) {

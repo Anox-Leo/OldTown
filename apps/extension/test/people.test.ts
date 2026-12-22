@@ -7,18 +7,28 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Engine } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
-import { type Item, type Push, channelOf, inChannel, userChannel } from '../src/shared/api';
+import {
+  type Item,
+  type Push,
+  alertsOnArrival,
+  channelOf,
+  inChannel,
+  userChannel,
+} from '../src/shared/api';
 import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 const files = new MemFiles();
 
-function open(): Promise<Engine> {
+function profile() {
+  return { kv: new MemoryKV(), keys: new IndexedDbKeySource(new IDBFactory()) };
+}
+
+function open(browser = profile()): Promise<Engine> {
   return Engine.open({
-    kv: new MemoryKV(),
+    ...browser,
     files,
     relayAllowed: async () => true,
-    keys: new IndexedDbKeySource(new IDBFactory()),
     timing: FAST,
     log: process.env['OT_TEST_LOG'] ? (m, e) => console.warn(`[engine] ${m}`, e ?? '') : undefined,
   });
@@ -51,6 +61,7 @@ describe('extension, appareil de l’admin', () => {
   let bob: Cli;
   let bobUser = '';
   const pushes: Push[] = [];
+  const browser = profile();
 
   beforeAll(async () => {
     loadWasm();
@@ -59,7 +70,7 @@ describe('extension, appareil de l’admin', () => {
     phoneId = await phone.setupGroup();
     await relay.renameUser('owner', 'Alice');
     await phone.run('admin', 'init');
-    engine = await open();
+    engine = await open(browser);
     engine.onChange((p) => pushes.push(p));
   }, 60_000);
 
@@ -105,6 +116,21 @@ describe('extension, appareil de l’admin', () => {
     const users = await engine.users();
     expect(users.find((u) => u.id === bobUser)?.links).toContain(me);
   }, 90_000);
+
+  it('au démarrage, la copie d’un envoi à Bob reste à Bob et ne notifie pas', async () => {
+    engine.close();
+    const link = 'https://example.org/pour-bob';
+    await phone.run('send', '--to-user', 'Bob', link);
+    engine = await open(browser);
+    engine.onChange((p) => pushes.push(p));
+    engine.ensureConnected();
+    const pushed = await eventually('copie reçue', () =>
+      pushes.find((p) => p.type === 'item' && p.item.body === link),
+    );
+    const { item } = pushed as Extract<Push, { type: 'item' }>;
+    expect(item.toUser).toBe(bobUser);
+    expect(alertsOnArrival(item, true)).toBe(false);
+  }, 60_000);
 
   it('écrit à Bob et reçoit sa réponse dans sa conversation', async () => {
     const listen = bob.listen();

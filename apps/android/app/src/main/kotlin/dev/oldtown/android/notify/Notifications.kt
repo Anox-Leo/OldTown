@@ -51,9 +51,11 @@ object Notifications {
     private const val PERSON_JOINED_ID = 3
     private const val UPDATE_ID = 4
     private const val UPDATE_READY_ID = 5
+    private const val UPDATE_DONE_ID = 6
     private const val CHANNEL_UPDATES = "updates"
     private const val UPDATE_PREFS = "ot_updates"
     private const val NOTIFIED_CODE = "notified_code"
+    private const val REOPEN = "reopen"
     private const val GROUP = "dev.oldtown.android.MESSAGES"
     private const val EXTRA_MSG_ID = "dev.oldtown.android.extra.MSG_ID"
 
@@ -338,7 +340,7 @@ object Notifications {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+        val prefs = updatePrefs(context)
         val code = offer.versionCode.toLong()
         if (!shouldNotifyUpdate(code, prefs.getLong(NOTIFIED_CODE, 0L))) return
         val start = PendingIntent.getActivity(
@@ -363,6 +365,33 @@ object Notifications {
         )
         prefs.edit { putLong(NOTIFIED_CODE, code) }
     }
+
+    private fun updatePrefs(context: Context) = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+
+    fun reopenAfterUpdate(context: Context) = updatePrefs(context).edit(commit = true) { putBoolean(REOPEN, true) }
+
+    fun forgetReopening(context: Context) = updatePrefs(context).edit { remove(REOPEN) }
+
+    fun showUpdateDone(context: Context) {
+        if (!updatePrefs(context).getBoolean(REOPEN, false)) return
+        forgetReopening(context)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        NotificationManagerCompat.from(context).notify(
+            UPDATE_DONE_ID,
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                .setSmallIcon(R.drawable.ic_stat_oldtown)
+                .setColor(context.getColor(R.color.ot_mark))
+                .setContentTitle(UpdateTexts.DONE)
+                .setContentText(UpdateTexts.OPEN)
+                .setContentIntent(openApp(context))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun clearUpdateDone(context: Context) = NotificationManagerCompat.from(context).cancel(UPDATE_DONE_ID)
 
     fun clearUpdate(context: Context) {
         val manager = NotificationManagerCompat.from(context)

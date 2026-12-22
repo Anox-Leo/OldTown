@@ -4,12 +4,17 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.provider.Settings
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.BootReceiver
+import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.ui.MainActivity
+import dev.oldtown.android.update.InstallReceiver
 import dev.oldtown.android.update.Updater
+import dev.oldtown.android.update.Updating
 import dev.oldtown.core.UpdateOffer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,6 +38,9 @@ class UpdateNotificationsTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Notifications.createChannels(app)
     }
+
+    @After
+    fun tearDown() = RelayHub.setUpdating(Updating.Idle)
 
     @Test
     fun updatesHaveTheirOwnQuietChannel() {
@@ -64,6 +72,38 @@ class UpdateNotificationsTest {
     @Test
     fun theInstalledUpdateClearsItsNotification() {
         Notifications.showUpdateReady(app, offer)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    private fun installResult(status: Int) =
+        InstallReceiver().onReceive(app, Intent().putExtra(PackageInstaller.EXTRA_STATUS, status))
+
+    @Test
+    fun aFinishedInstallLeavesNoBannerInTheRestartedApp() {
+        RelayHub.setUpdating(Updating.Closing)
+        installResult(PackageInstaller.STATUS_SUCCESS)
+        assertEquals(Updating.Idle, RelayHub.state.value.updating)
+    }
+
+    @Test
+    fun anAppClosedByItsUpdateOffersToReopen() {
+        Notifications.reopenAfterUpdate(app)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        val shown = shadowOf(manager).allNotifications.single()
+        assertEquals("updates", shown.channelId)
+        assertEquals(MainActivity::class.java.name, shadowOf(shown.contentIntent).savedIntent.component?.className)
+
+        Notifications.clearUpdateDone(app)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue("une seule fois", shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun aFailedInstallNeverOffersToReopen() {
+        Notifications.reopenAfterUpdate(app)
+        installResult(PackageInstaller.STATUS_FAILURE)
+        assertTrue(RelayHub.state.value.updating is Updating.Failed)
         BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         assertTrue(shadowOf(manager).allNotifications.isEmpty())
     }

@@ -233,7 +233,9 @@ class UpdateRulesTest {
         val texts = listOf(
             UpdateTexts.READY,
             UpdateTexts.ACTION,
-            UpdateTexts.RESTARTING,
+            UpdateTexts.CLOSING,
+            UpdateTexts.DONE,
+            UpdateTexts.OPEN,
             UpdateTexts.FAILED,
             UpdateTexts.RETRY,
             UpdateTexts.FINISH,

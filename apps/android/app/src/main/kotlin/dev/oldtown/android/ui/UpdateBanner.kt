@@ -29,7 +29,7 @@ fun UpdateBanner(
     when (updating) {
         is Updating.Downloading -> Banner(UpdateTexts.progress(updating.percent))
         Updating.Installing -> Banner(UpdateTexts.progress(100))
-        Updating.Restarting -> Banner(UpdateTexts.RESTARTING)
+        Updating.Closing -> Banner(UpdateTexts.CLOSING)
         is Updating.Confirm -> Column(Modifier.testTag("update-confirm")) {
             Banner(UpdateTexts.WAITING, BannerKind.Info, UpdateTexts.CONTINUE, onAction = onConfirm, onDismiss = onDismissNotice)
         }

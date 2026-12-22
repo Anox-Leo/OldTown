@@ -38,6 +38,9 @@ cd "$app"
 [[ -d node_modules ]] || npm ci
 npm run build
 
+built="$app/dist/extension"
 mkdir -p "$dest"
-rsync -a --delete "$app/dist/extension/" "$dest/"
-echo "Extension copiée dans $dest : l'actualiser dans brave://extensions."
+rsync -a --delete --exclude=/manifest.json "$built/" "$dest/"
+node "$app/scripts/stamp-build.mjs" "$built" "$dest"
+echo "Extension copiée dans $dest : elle se recharge seule en moins d'une minute."
+echo "La première fois, la charger ou l'actualiser dans brave://extensions."

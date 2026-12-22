@@ -128,7 +128,9 @@ fun trackedDevices(users: List<AdminUserItem>, me: String?, proposedCode: Int?):
 object UpdateTexts {
     const val READY = "Une nouvelle version d'OldTown est prête."
     const val ACTION = "Mettre à jour"
-    const val RESTARTING = "OldTown va redémarrer."
+    const val CLOSING = "OldTown se ferme pour se mettre à jour."
+    const val DONE = "OldTown est à jour."
+    const val OPEN = "Ouvrir"
     const val FAILED = "La mise à jour n'a pas abouti."
     const val RETRY = "Réessayer"
     const val FINISH = "Touchez pour terminer la mise à jour."

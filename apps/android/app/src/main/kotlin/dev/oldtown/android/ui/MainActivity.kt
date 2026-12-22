@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Foreground.mainVisible = true
+        Notifications.clearUpdateDone(this)
     }
 
     override fun onStop() {
