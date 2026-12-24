@@ -44,9 +44,13 @@ mod tests {
             secret: PairingSecret::from_bytes(*b"autre invention!"),
             anchor: *b"empreinte fictiv",
         };
-        let app = InviteUri { server_url: RELAY.into(), code: code.encode().to_string() }.encode();
-        let query = app.split_once('?').expect("lien avec paramètres").1;
-        format!("https://invitation.exemple.net/i/#{query}&h=Alice&g=Camille")
+        InviteUri {
+            server_url: RELAY.into(),
+            code: code.encode().to_string(),
+            host: Some("Alice".into()),
+            guest: Some("Camille".into()),
+        }
+        .link()
     }
 
     struct Scene {
