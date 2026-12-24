@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +35,10 @@ import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.OtButton
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.TopBar
+import dev.oldtown.android.ui.pairing.FullBrightness
 import dev.oldtown.android.ui.pairing.QrImage
 import dev.oldtown.android.ui.pairing.QrScanner
+import dev.oldtown.android.ui.theme.Mono
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.core.Invitation
 import dev.oldtown.core.OtException
@@ -56,6 +60,12 @@ private sealed interface AddStep {
 
 @Composable
 fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
+    val hub by RelayHub.state.collectAsState()
+    AddDeviceScreen(admin, hub.device?.serverUrl, onBack)
+}
+
+@Composable
+internal fun AddDeviceScreen(admin: Boolean, serverUrl: String?, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<AddStep>(AddStep.Choose) }
@@ -122,7 +132,7 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                 )
                 AddStep.Scan -> {
                     Text(
-                        "Visez le QR affiché par le nouvel appareil.",
+                        "Visez le QR code affiché par le nouvel appareil.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
@@ -142,6 +152,7 @@ fun AddDeviceScreen(admin: Boolean, onBack: () -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                     )
+                    serverUrl?.let { AddressToCopy(addressToCopy(it)) }
                 }
                 is AddStep.Confirm -> {
                     Text("Ajouter « ${s.name} » à vos appareils ?", style = MaterialTheme.typography.titleLarge, color = Ot.colors.foreground)
@@ -182,10 +193,28 @@ private fun Failure(error: UserError, onAction: (ErrorAction) -> Unit, onDismiss
 }
 
 @Composable
+private fun AddressToCopy(address: String) {
+    Text(
+        "Pas de caméra sur l'ordinateur ? Recopiez-y cette ligne :",
+        style = MaterialTheme.typography.bodyMedium,
+        color = Ot.colors.muted,
+    )
+    SelectionContainer {
+        Text(
+            address,
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = Mono),
+            color = Ot.colors.foreground,
+            modifier = Modifier.testTag("relay-address"),
+        )
+    }
+}
+
+fun addressToCopy(serverUrl: String): String = serverUrl.removePrefix("wss://").removePrefix("https://").trimEnd('/')
+
+@Composable
 private fun ShowCode(onJoined: (String) -> Unit, onError: (Exception) -> Unit) {
     val context = LocalContext.current
     var invitation by remember { mutableStateOf<Invitation?>(null) }
-    var copied by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
             invitation = RelayHub.client(context).pairNew()
@@ -199,15 +228,22 @@ private fun ShowCode(onJoined: (String) -> Unit, onError: (Exception) -> Unit) {
         if (invitation == null) return@LaunchedEffect
         onJoined(RelayHub.notices.filterIsInstance<Notice.PairingCompleted>().first().name)
     }
-    val inv = invitation ?: return
+    invitation?.let { PairingCode(it) }
+}
+
+@Composable
+internal fun PairingCode(invitation: Invitation) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    FullBrightness()
     Text(
-        "Scannez ce QR avec le nouvel appareil.",
+        "Scannez ce QR code avec le nouvel appareil.",
         style = MaterialTheme.typography.bodyMedium,
         color = Ot.colors.muted,
     )
-    QrImage(inv.uri, Modifier.padding(horizontal = 24.dp))
+    QrImage(invitation.uri, Modifier.padding(horizontal = 24.dp))
     Text(
-        "Valable jusqu'à ${DateFormat.getTimeFormat(context).format(inv.expiresAtMs)}, une seule fois.",
+        "Valable jusqu'à ${DateFormat.getTimeFormat(context).format(invitation.expiresAtMs)}, une seule fois.",
         style = MaterialTheme.typography.bodySmall,
         color = Ot.colors.muted,
         textAlign = TextAlign.Center,
@@ -216,7 +252,7 @@ private fun ShowCode(onJoined: (String) -> Unit, onError: (Exception) -> Unit) {
     OtButton(
         if (copied) "Code copié" else "Copier le code",
         {
-            Clipboard.copy(context, inv.uri, sensitive = true)
+            Clipboard.copy(context, invitation.uri, sensitive = true)
             copied = true
         },
         Modifier.fillMaxWidth(),
