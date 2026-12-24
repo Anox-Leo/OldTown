@@ -4,7 +4,7 @@ export const STORE_URL =
   'https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii';
 
 const MAX_TEXT_BYTES = 8 * 1024;
-const MAX_NAME_CHARS = 64;
+const MAX_NAME_CHARS = 32;
 const APP_PREFIX = 'oldtown://invite?';
 const PAGE_LINK = /^https:\/\/[^/?#]+(?:\/[^?#]*)?\/i\/?(?:\?[^#]*)?#(.*)$/;
 const EDGE = '<>"\'«»()\\[\\].,;:!?';
@@ -14,7 +14,9 @@ const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 const CODE_BYTES = 43;
 const CODE_VERSION = 1;
 const CONTROL_OR_INVISIBLE =
-  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u200b-\u200f\u202a-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/;
+const LIKE_AN_ADDRESS = /[/:@]|\.[\p{Alphabetic}\p{N}]{2}/u;
+const STACKED_MARKS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]{3}/;
 const OLDEST_BLOCKED_ANDROID = 1;
 const NEWEST_BLOCKED_ANDROID = 12;
 
@@ -66,7 +68,9 @@ export function validName(name) {
     name !== '' &&
     name.trim() === name &&
     [...name].length <= MAX_NAME_CHARS &&
-    !CONTROL_OR_INVISIBLE.test(name)
+    !CONTROL_OR_INVISIBLE.test(name) &&
+    !LIKE_AN_ADDRESS.test(name) &&
+    !STACKED_MARKS.test(name)
   );
 }
 

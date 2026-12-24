@@ -129,6 +129,30 @@ test('une autre invitation dans le même onglet remplace la première', async (t
   await page.getByRole('heading', { name: 'Ce lien est incomplet.' }).waitFor();
 });
 
+test('adresse détournée : le lien copié reste celui de la page', async (t) => {
+  for (const address of ['/i/index.html', '//i/']) {
+    const { page, errors } = await visit(t, `${address}${NAMED}`);
+    await page.getByRole('heading', { name: 'Bob, Alice vous invite' }).waitFor();
+    assert.equal(page.url(), `${origin}/i/`);
+    await button(page, 'Installer OldTown').click();
+    const download = page.waitForEvent('download');
+    await link(page, 'Télécharger').click();
+    await download;
+    assert.equal(await clipboard(page), `${origin}/i/${NAMED}`);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('Android trop ancien : le retour garde le refus', async (t) => {
+  const { page } = await visit(t, `/i/${NAMED}`, { android: '12.0.0' });
+  const refused = page.getByRole('heading', { name: /^Ce téléphone est trop ancien/ });
+  await refused.waitFor();
+  await page.evaluate((hash) => (location.hash = hash), `#${QUERY}&h=Camille`);
+  await page.waitForFunction(() => !location.hash);
+  await page.goBack();
+  await refused.waitFor();
+});
+
 test('stockage refusé : la page marche quand même', async (t) => {
   const { context } = await visit(t, '/');
   await context.addInitScript(() =>
@@ -192,9 +216,9 @@ test("prénoms hostiles : du texte, rien d'autre", async (t) => {
   const hostile = '<img src=x onerror=alert(1)>';
   const { page, errors, outside } = await visit(
     t,
-    `/i/#${QUERY}&h=${encodeURIComponent(hostile)}&g=${encodeURIComponent('"><script>alert(1)</script>')}`,
+    `/i/#${QUERY}&h=${encodeURIComponent(hostile)}&g=${encodeURIComponent('"><script>alert')}`,
   );
-  assert.equal(await title(page), `"><script>alert(1)</script>, ${hostile} vous invite`);
+  assert.equal(await title(page), `"><script>alert, ${hostile} vous invite`);
   assert.equal(await page.locator('main script, main img[src="x"]').count(), 0);
   await button(page, "J'ai déjà OldTown").click();
   assert.match(await link(page, 'Entrer dans OldTown').getAttribute('href'), /^[\x21-\x7e]+$/);
@@ -257,7 +281,7 @@ const openAll = (page) =>
       details.open = true;
     }
   });
-const LONG = encodeURIComponent('Wilhelmine-Anastasie'.repeat(3));
+const LONG = encodeURIComponent('Wilhelmine-Anastasie'.repeat(3).slice(0, 32));
 const VIEWS = {
   'P0-incomplet': ['/i/'],
   'P1-invitation': [`/i/${NAMED}`],

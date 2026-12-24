@@ -39,7 +39,7 @@ export function headersFor(url) {
 
 export function serve({ port = 0, withHeaders = true, frame = '' } = {}) {
   const server = http.createServer((request, response) => {
-    const url = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const url = decodeURIComponent(new URL(`http://localhost${request.url}`).pathname);
     if (frame && url === '/hote') {
       response.writeHead(200, { 'Content-Type': TYPES['.html'] });
       response.end(`<iframe src="${frame}"></iframe>`);

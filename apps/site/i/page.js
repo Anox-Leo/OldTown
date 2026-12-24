@@ -24,6 +24,7 @@ const memory = new Map();
 let invite = null;
 let openingTimer = 0;
 let starts = 0;
+let major = null;
 
 const storage = {
   get(key) {
@@ -84,7 +85,8 @@ function show(...content) {
 }
 
 function pageUrl() {
-  return location.origin + location.pathname;
+  const folder = location.pathname.replace(/\/+(?:index\.html)?$/, '').replace(/^\/+/, '/');
+  return `${location.origin}${folder}/`;
 }
 
 function inviteTitle() {
@@ -376,7 +378,7 @@ function takeInvite() {
   const link = received && appLink(received);
   if (link !== storage.get(INVITE_KEY)) storage.clear();
   if (link) storage.set(INVITE_KEY, link);
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', pageUrl());
   return received;
 }
 
@@ -388,8 +390,9 @@ async function start() {
   const turn = ++starts;
   invite = takeInvite();
   const { userAgent, maxTouchPoints, userAgentData } = navigator;
-  const major = /Android/.test(userAgent) ? await androidMajor(userAgentData) : null;
+  const version = /Android/.test(userAgent) ? await androidMajor(userAgentData) : null;
   if (turn !== starts) return;
+  major = version;
   SCREENS[route({ invite, userAgent, maxTouchPoints, androidMajor: major })]();
 }
 
@@ -399,7 +402,7 @@ addEventListener('hashchange', () => {
 addEventListener('popstate', (event) => {
   if (location.hash || !invite || !main.querySelector('h1')) return;
   const { userAgent, maxTouchPoints } = navigator;
-  if (route({ invite, userAgent, maxTouchPoints }) !== 'android') return;
+  if (route({ invite, userAgent, maxTouchPoints, androidMajor: major }) !== 'android') return;
   goTo(event.state?.screen ?? 'welcome');
 });
 document.addEventListener('visibilitychange', () => {

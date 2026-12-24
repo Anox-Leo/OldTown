@@ -2,6 +2,9 @@
 publish = "apps/site"
 ignore = "test \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- apps/site netlify.toml || exit 1"
 
+[build.processing.html]
+pretty_urls = true
+
 [[redirects]]
 from = "/tests/*"
 to = "/404.html"
