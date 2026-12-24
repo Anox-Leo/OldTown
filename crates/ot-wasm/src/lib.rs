@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 
 mod core;
 mod failure;
+mod qr_decode;
 mod vault;
 
 use crate::core::CoreState;
