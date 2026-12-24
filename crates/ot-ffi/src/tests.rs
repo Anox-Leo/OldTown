@@ -221,7 +221,16 @@ async fn an_invited_phone_remembers_its_host_until_it_is_welcomed() {
         anchor: [2; 16],
     };
     assert!(!is_pending_invite(store.clone(), other.encode().to_string()).unwrap());
-    assert!(!is_pending_invite(store, "ot2-court".into()).unwrap());
+    assert!(!is_pending_invite(store.clone(), "ot2-court".into()).unwrap());
+
+    let unknown = other.encode().to_string();
+    let again = join_invite(store.clone(), url, unknown.clone(), "pixel".into(), None, None).await;
+    assert!(matches!(again, Err(OtError::CodeExpired { .. })), "{again:?}");
+    assert!(is_pending_invite(store.clone(), code).unwrap(), "la première invitation reste");
+    let nowhere = "ws://127.0.0.1:1".to_owned();
+    let cut = join_invite(store.clone(), nowhere, unknown, "pixel".into(), None, None).await;
+    assert!(cut.is_err());
+    assert_eq!(pending_invite(store).unwrap().unwrap().host.as_deref(), Some("Alice"));
 }
 
 #[tokio::test]
