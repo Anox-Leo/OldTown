@@ -494,7 +494,7 @@
       "expect": {
         "class": "gesture",
         "display": "on_object",
-        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
         "actions": []
       }
     },
@@ -508,7 +508,7 @@
       "expect": {
         "class": "gesture",
         "display": "on_object",
-        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
         "actions": []
       }
     },
@@ -522,7 +522,7 @@
       "expect": {
         "class": "gesture",
         "display": "on_object",
-        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
         "actions": []
       }
     },

@@ -302,7 +302,7 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
         ErrorKind.NOT_LINKED -> told(context, "${someone(context)} ne peut pas recevoir vos messages.")
         ErrorKind.QUOTA -> when (place) {
             ErrorPlace.JOIN, ErrorPlace.SPONSOR, ErrorPlace.PAIR_OFFER -> gesture(
-                "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+                "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
                 emptyList(),
                 ErrorDisplay.ON_OBJECT,
             )

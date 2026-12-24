@@ -387,7 +387,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
     case 'quota':
       if (place === 'join' || place === 'sponsor' || place === 'pair_offer') {
         return gesture(
-          'Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».',
+          'Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».',
           [],
           'on_object',
         );

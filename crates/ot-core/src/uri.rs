@@ -40,6 +40,10 @@ const HTTPS: &str = "https://";
 
 const MAX_MESSAGE: usize = 8 * 1024;
 
+const MAX_SHOWN_NAME: usize = 32;
+
+const MAX_STACKED_MARKS: usize = 2;
+
 const AROUND_LINK: &[char] =
     &['<', '>', '"', '\'', '«', '»', '(', ')', '[', ']', '.', ',', ';', ':', '!', '?'];
 
@@ -120,7 +124,38 @@ fn looks_like_invite(word: &str) -> bool {
 }
 
 pub(crate) fn is_shown_name(name: &str) -> bool {
-    valid_user_name(name) && !name.chars().any(is_invisible_or_directional)
+    valid_user_name(name)
+        && name.chars().count() <= MAX_SHOWN_NAME
+        && !name.chars().any(is_invisible_or_directional)
+        && !looks_like_address(name)
+        && !has_stacked_marks(name)
+}
+
+fn looks_like_address(name: &str) -> bool {
+    let dotted = name
+        .split('.')
+        .skip(1)
+        .any(|after| after.chars().take_while(|c| c.is_alphanumeric()).count() >= 2);
+    dotted || name.contains(['/', ':', '@'])
+}
+
+fn has_stacked_marks(name: &str) -> bool {
+    let mut stacked = 0;
+    name.chars().any(|c| {
+        stacked = if is_combining_mark(c) { stacked + 1 } else { 0 };
+        stacked > MAX_STACKED_MARKS
+    })
+}
+
+fn is_combining_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+    )
 }
 
 fn is_invisible_or_directional(c: char) -> bool {
@@ -128,10 +163,14 @@ fn is_invisible_or_directional(c: char) -> bool {
         c,
         '\u{00AD}'
             | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{2069}'
+            | '\u{2800}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
     )
 }
 
@@ -297,7 +336,7 @@ mod tests {
             uri,
             named(None, None),
             named(Some("Zoé d'Aït+Ben & fils"), None),
-            named(None, Some("100 % <b>Bob</b> #1 = 「ボブ」")),
+            named(None, Some("100 % <b>Bob #1 = 「ボブ」")),
         ] {
             assert_eq!(InviteUri::parse(&uri.encode()).unwrap(), uri);
             assert_eq!(InviteUri::parse(&uri.link()).unwrap(), uri);
