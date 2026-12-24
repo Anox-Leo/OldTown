@@ -324,10 +324,12 @@ pub async fn join_invite(
     kind: Option<String>,
     host: Option<String>,
 ) -> Result<DeviceState, OtError> {
+    use ot_core::Keyring;
     on_runtime(async move {
         let kind = chosen_kind(kind)?;
         let local = Local::new(store);
-        if local.device()?.is_some() {
+        let waiting = local.keyring().load_pending_invite()?.is_some();
+        if local.device()?.is_some() && !waiting {
             return Err(OtError::Internal {
                 message: "ce téléphone est déjà enregistré : l'oublier d'abord".into(),
             });
