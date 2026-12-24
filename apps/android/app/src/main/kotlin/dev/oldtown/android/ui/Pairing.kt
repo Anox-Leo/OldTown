@@ -1,7 +1,6 @@
 package dev.oldtown.android.ui
 
 import android.Manifest
-import android.os.Build
 import dev.oldtown.core.QrKind
 
 sealed interface CodeEntry {
@@ -28,9 +27,4 @@ fun readCode(text: String, server: String, classify: (String) -> QrKind): CodeEn
     }
 }
 
-fun permissionsToAsk(sdk: Int): List<String> = buildList {
-    add(Manifest.permission.POST_NOTIFICATIONS)
-    add(Manifest.permission.READ_MEDIA_IMAGES)
-    add(Manifest.permission.READ_MEDIA_VIDEO)
-    if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-}
+fun permissionsToAsk(): List<String> = listOf(Manifest.permission.POST_NOTIFICATIONS)

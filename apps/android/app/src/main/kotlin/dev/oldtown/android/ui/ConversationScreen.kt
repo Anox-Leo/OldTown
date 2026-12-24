@@ -78,6 +78,8 @@ import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.OtTextField
+import dev.oldtown.android.ui.onboarding.NotifyCard
+import dev.oldtown.android.ui.onboarding.notifyTitle
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.ContentKind
@@ -134,6 +136,7 @@ fun ConversationScreen(
     onOpened: suspend (channel: String) -> Unit,
     initialAttachments: List<PendingFile> = emptyList(),
     initialGallery: GalleryStop = GalleryStop.HIDDEN,
+    draft: String = "",
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -330,6 +333,9 @@ fun ConversationScreen(
                     textAlign = TextAlign.Center,
                 )
             } else {
+                if (header.kind == DeviceKind.PERSON && visible.any { it.outgoing }) {
+                    NotifyCard(notifyTitle(header.name), Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
+                }
                 Composer(
                     hub,
                     channel,
@@ -340,6 +346,7 @@ fun ConversationScreen(
                     galleryOpen = galleryOpen,
                     onClip = { if (galleryOpen) closeGallery() else openGallery() },
                     focus = focus,
+                    initialText = draft,
                 )
                 Spacer(
                     Modifier.fillMaxWidth().layout { measurable, constraints ->

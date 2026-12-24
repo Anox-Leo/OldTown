@@ -1,5 +1,7 @@
 package dev.oldtown.android.ui.onboarding
 
+import dev.oldtown.android.relay.Connection
+import dev.oldtown.android.relay.PairingFailure
 import dev.oldtown.android.ui.CodeEntry
 import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.kind
@@ -89,3 +91,36 @@ fun linkOutcome(
 enum class Step { WELCOME, FIND_INVITE, PASTE_INVITE, INVITATION, OTHER_DEVICE, PASTE_CODE, SCAN, NO_INVITE, NAME }
 
 fun afterLink(link: QrKind): Step = if (link is QrKind.Invite) Step.INVITATION else Step.FIND_INVITE
+
+const val MAX_FIRST_MESSAGE_CHARS = 4_000
+
+const val INVITE_LIFETIME_MS = 48 * 60 * 60 * 1_000L
+
+const val FIRST_MESSAGE_LOST = "Votre message n'a pas pu partir."
+
+fun greeting(name: String?): String = if (name == null) "Bonjour, me voilà !" else "Bonjour $name, me voilà !"
+
+fun draftAtArrival(typed: String?, hadMessage: Boolean, name: String?): String =
+    if (hadMessage) "" else typed ?: greeting(name)
+
+fun firstMessageText(typed: String): String = firstChars(typed, MAX_FIRST_MESSAGE_CHARS)
+
+fun waitingTitle(host: String?): String = host ?: "Presque prêt"
+
+fun waitingText(host: String?): String =
+    "${host ?: "La personne qui vous a invité"} doit ouvrir OldTown pour vous accueillir. Votre message partira tout seul."
+
+fun notifyTitle(name: String?): String =
+    if (name == null) "Me prévenir quand un message arrive" else "Me prévenir quand $name répond"
+
+private val REFUSED_DEVICE = setOf(ErrorKind.DEVICE_REVOKED, ErrorKind.USER_REVOKED, ErrorKind.NOT_PAIRED)
+
+fun inviteExpiresIn(redeemedAtMs: Long?, now: Long): Long? =
+    redeemedAtMs?.let { (it + INVITE_LIFETIME_MS - now).coerceAtLeast(0) }
+
+fun inviteDead(connection: Connection, failure: PairingFailure?, redeemedAtMs: Long?, now: Long): Boolean =
+    failure is PairingFailure.Invite ||
+        connection is Connection.AuthFailed && connection.kind in REFUSED_DEVICE ||
+        inviteExpiresIn(redeemedAtMs, now) == 0L
+
+fun addedTitle(tablet: Boolean): String = if (tablet) "Cette tablette est reliée." else "Ce téléphone est relié."

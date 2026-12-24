@@ -57,7 +57,7 @@ fun OnboardingScreen(
     link: String? = null,
     onLinkRead: () -> Unit = {},
     onEntering: (Boolean) -> Unit = {},
-    onEntered: () -> Unit = {},
+    onEntered: (CodeEntry) -> Unit = {},
     onLeave: (() -> Unit)? = null,
     entrance: Entrance = LocalContext.current.let { remember(it) { PhoneEntrance(it) } },
     start: Step = Step.WELCOME,
@@ -107,7 +107,7 @@ fun OnboardingScreen(
                 } else {
                     withFreeName(entrance.deviceName()) { entrance.enter(target, it) }
                 }
-                onEntered()
+                onEntered(target)
             } catch (e: OtException) {
                 if (e.kind == ErrorKind.NAME_TAKEN && step != Step.NAME) {
                     name = entrance.deviceName()

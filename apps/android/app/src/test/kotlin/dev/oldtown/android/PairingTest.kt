@@ -38,13 +38,7 @@ class PairingTest {
     }
 
     @Test
-    fun photosAndVideosAreAskedWithTheNotifications() {
-        val media = listOf(
-            Manifest.permission.POST_NOTIFICATIONS,
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO,
-        )
-        assertEquals(media, permissionsToAsk(33))
-        assertEquals(media + Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED, permissionsToAsk(34))
+    fun onlyNotificationsAreAskedByTheCard() {
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), permissionsToAsk())
     }
 }

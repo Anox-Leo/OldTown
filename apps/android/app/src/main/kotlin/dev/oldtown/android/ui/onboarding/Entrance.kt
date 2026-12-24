@@ -14,7 +14,9 @@ import dev.oldtown.core.classifyQr
 import dev.oldtown.core.join
 import dev.oldtown.core.joinInvite
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 interface Entrance {
     fun clipboard(): String?
@@ -32,24 +34,22 @@ class PhoneEntrance(private val context: Context) : Entrance {
     override fun deviceName(): String =
         deviceName(Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL)
 
-    private fun category(): String = deviceCategory(
-        context.resources.configuration.smallestScreenWidthDp,
-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE),
-    )
-
     override suspend fun enter(entry: CodeEntry, name: String) = withContext(NonCancellable) {
         val store = RelayHub.store(context)
         when (entry) {
             is CodeEntry.Invite -> {
                 if (RelayHub.state.value.device != null && !RelayHub.leaveWait(context)) return@withContext
-                joinInvite(store, entry.server, entry.code, name, category(), entry.host)
+                joinInvite(store, entry.server, entry.code, name, deviceCategory(context), entry.host)
                 forgetInvitation(entry.code)
             }
-            is CodeEntry.Join -> join(store, entry.server, entry.code, name, category())
+            is CodeEntry.Join -> join(store, entry.server, entry.code, name, deviceCategory(context))
             else -> return@withContext
         }
         RelayHub.reload(context)
         RelayHub.ensureStarted(context)
+        if (entry is CodeEntry.Invite) {
+            withTimeoutOrNull(QUICK_WELCOME_MS) { RelayHub.state.first { it.invite == null } }
+        }
     }
 
     private fun forgetInvitation(code: String) {
@@ -60,6 +60,13 @@ class PhoneEntrance(private val context: Context) : Entrance {
 
     override fun share(message: String) = shareText(context, message)
 }
+
+private const val QUICK_WELCOME_MS = 2_000L
+
+fun deviceCategory(context: Context): String = deviceCategory(
+    context.resources.configuration.smallestScreenWidthDp,
+    context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE),
+)
 
 fun shareText(context: Context, message: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)

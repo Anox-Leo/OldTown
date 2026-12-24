@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class ServiceStatus(val running: Boolean = false, val stops: Int = 0)
@@ -48,6 +50,7 @@ class RelayService : LifecycleService() {
     private var loop: Job? = null
     private var network: NetworkWatcher? = null
     private var peopleLoaded = false
+    private val peopleLock = Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -158,6 +161,7 @@ class RelayService : LifecycleService() {
             stopSelf()
             return
         }
+        if (!RelayHub.state.value.loaded) RelayHub.reload(this)
         client = started
         RelayHub.setDevice(started.device())
         RelayHub.setGroup(started.group())
@@ -174,6 +178,7 @@ class RelayService : LifecycleService() {
                     failures = 0
                     RelayHub.setConnection(Connection.Connected(event.pending))
                     checkRoot(started)
+                    deliverFirstMessage()
                 }
                 is Event.Disconnected -> {
                     failures += 1
@@ -226,11 +231,10 @@ class RelayService : LifecycleService() {
                     refreshPeople(started)
                 }
                 is Event.Joined -> {
-                    RelayHub.inviteAccepted()
+                    readPeople(started)
                     RelayHub.setPairingFailure(null)
                     RelayHub.setGroup(started.group())
-                    RelayHub.notify(Notice.Joined)
-                    refreshPeople(started)
+                    welcomed(event.inviter)
                 }
                 is Event.InviteFailed ->
                     RelayHub.setPairingFailure(PairingFailure.Invite(Failure(ErrorKind.INVITE_FAILED, event.reason)))
@@ -250,14 +254,33 @@ class RelayService : LifecycleService() {
         }
     }
 
+    private suspend fun welcomed(inviter: String?) {
+        val hadMessage = RelayHub.addressFirstMessage(this, inviter)
+        val name = RelayHub.state.value.people.firstOrNull { it.userId == inviter }?.name
+        val joined = Notice.Joined(inviter, name, hadMessage)
+        RelayHub.notify(joined)
+        RelayHub.inviteAccepted()
+        if (shouldNotify(Foreground.mainVisible, processInForeground())) Notifications.showWelcomed(this, joined)
+        deliverFirstMessage()
+    }
+
+    private fun deliverFirstMessage() {
+        lifecycleScope.launch(Dispatchers.IO) { RelayHub.deliverFirstMessage(this@RelayService) }
+    }
+
+    private suspend fun readPeople(client: OtClient) = peopleLock.withLock {
+        try {
+            RelayHub.setPeople(client.people())
+            RelayHub.reloadPhotos(this@RelayService)
+        } catch (e: OtException) {
+            Log.w(TAG, "annuaire illisible : ${e.message}")
+        }
+    }
+
     private fun refreshPeople(client: OtClient) {
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                RelayHub.setPeople(client.people())
-                RelayHub.reloadPhotos(this@RelayService)
-            } catch (e: OtException) {
-                Log.w(TAG, "annuaire illisible : ${e.message}")
-            }
+            readPeople(client)
+            RelayHub.deliverFirstMessage(this@RelayService)
             val s = RelayHub.state.value
             Shortcuts.update(this@RelayService, s.group, s.history, s.people)
         }

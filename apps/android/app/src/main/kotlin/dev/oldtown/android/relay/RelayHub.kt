@@ -21,6 +21,7 @@ import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonItem
 import dev.oldtown.core.ProfilePhotos
+import dev.oldtown.core.StoreException
 import dev.oldtown.core.Received
 import dev.oldtown.core.deviceState
 import dev.oldtown.core.forgetDevice
@@ -34,6 +35,7 @@ import dev.oldtown.android.update.Updater
 import dev.oldtown.android.update.Updating
 import dev.oldtown.android.update.offerToShow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -47,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 data class Failure(val kind: ErrorKind, val detail: String? = null)
 
@@ -64,7 +67,7 @@ sealed interface Connection {
 sealed interface Notice {
     data class PairingCompleted(val name: String) : Notice
     data class PersonJoined(val name: String, val deviceName: String, val fingerprint: String) : Notice
-    data object Joined : Notice
+    data class Joined(val inviter: String?, val name: String?, val hadMessage: Boolean) : Notice
 }
 
 sealed interface PairingFailure {
@@ -108,6 +111,8 @@ data class HubState(
     val rootMissing: String? = null,
     val alerts: List<DirectoryAlert> = emptyList(),
     val invite: InviteWait? = null,
+    val firstMessage: String? = null,
+    val firstMessageLost: Boolean = false,
     val photos: ProfilePhotos = NO_PHOTOS,
     val offlineSince: Long? = null,
     val pairingFailure: PairingFailure? = null,
@@ -135,8 +140,27 @@ object RelayHub {
 
     fun store(context: Context) = KeystoreSecretStore.get(context)
 
+    private val welcomes = AtomicInteger()
+
+    @Volatile
+    private var firstMessages: FirstMessageBox? = null
+
+    private fun firstMessageBox(context: Context): FirstMessageBox = firstMessages ?: synchronized(this) {
+        firstMessages ?: FirstMessageBox(store(context)) { kept ->
+            _state.update { it.copy(firstMessage = kept?.text) }
+        }.also { firstMessages = it }
+    }
+
+    private suspend fun readFirstMessage(context: Context) = try {
+        firstMessageBox(context).read()
+    } catch (e: StoreException) {
+        Log.w(TAG, "premier message illisible : ${e.javaClass.simpleName}")
+        null
+    }
+
     suspend fun reload(context: Context) = withContext(Dispatchers.IO) {
         val store = store(context)
+        val welcomesBefore = welcomes.get()
         val device = deviceState(store)
         val group = if (device != null) groupSnapshot(store) else null
         val items = if (device != null) history(store) else emptyList()
@@ -146,6 +170,8 @@ object RelayHub {
         val updates = if (device != null) updateState(store) else null
         val shown = offerToShow(updates?.received, context.packageName, Updater.installedCode(context))
         val lost = LostItems.count(context)
+        if (device != null) readFirstMessage(context)
+        val messageLost = device != null && FirstMessageLoss.happened(context)
         _state.update {
             val known = device != null
             it.copy(
@@ -157,7 +183,9 @@ object RelayHub {
                 history = items,
                 loaded = true,
                 opened = openedAt,
-                invite = invite,
+                invite = if (welcomes.get() == welcomesBefore) invite else null,
+                firstMessage = if (known) it.firstMessage else null,
+                firstMessageLost = messageLost,
                 photos = photos,
                 update = shown,
                 proposal = updates?.proposed,
@@ -329,8 +357,12 @@ object RelayHub {
 
     suspend fun forget(context: Context) {
         stopAndWait(context)
-        withContext(Dispatchers.IO) { forgetDevice(store(context)) }
+        withContext(Dispatchers.IO) {
+            forgetDevice(store(context))
+            firstMessageBox(context).clear()
+        }
         LostItems.clear(context)
+        FirstMessageLoss.clear(context)
         _state.update { it.copy(lostItems = 0, pairingFailure = null, storageError = null, transfers = emptyList()) }
         reload(context)
     }
@@ -359,7 +391,72 @@ object RelayHub {
 
     internal fun setRootMissing(name: String?) = _state.update { it.copy(rootMissing = name) }
 
-    internal fun inviteAccepted() = _state.update { it.copy(invite = null) }
+    internal fun inviteAccepted() {
+        welcomes.incrementAndGet()
+        _state.update { it.copy(invite = null) }
+    }
+
+    suspend fun keepFirstMessage(context: Context, text: String): Boolean {
+        try {
+            withContext(Dispatchers.IO) { firstMessageBox(context).keep(text) }
+        } catch (e: StoreException) {
+            Log.w(TAG, "premier message non gardé : ${e.javaClass.simpleName}")
+            return false
+        }
+        OldTownApp.scope.launch { deliverFirstMessage(context) }
+        return true
+    }
+
+    suspend fun withdrawFirstMessage(context: Context): String? = try {
+        withContext(Dispatchers.IO) { firstMessageBox(context).withdraw() }
+    } catch (e: StoreException) {
+        Log.w(TAG, "premier message non repris : ${e.javaClass.simpleName}")
+        null
+    }
+
+    internal suspend fun addressFirstMessage(context: Context, inviter: String?): Boolean = try {
+        val delivery = firstMessageBox(context).arrived(inviter)
+        if (delivery == Delivery.LOST) firstMessageLost(context)
+        delivery != Delivery.NOTHING
+    } catch (e: StoreException) {
+        Log.w(TAG, "premier message non adressé : ${e.javaClass.simpleName}")
+        false
+    }
+
+    internal suspend fun deliverFirstMessage(context: Context) {
+        val s = _state.value
+        if (!s.loaded || s.device == null || s.invite != null || s.connection !is Connection.Connected) return
+        val client = _client.value ?: return
+        try {
+            val delivery = firstMessageBox(context).deliver({ reachableAdmin(_state.value.people, _state.value.me?.userId) }) { text, to ->
+                sendFirst(client, text, to)
+            }
+            if (delivery == Delivery.LOST) firstMessageLost(context)
+        } catch (e: StoreException) {
+            Log.w(TAG, "premier message non envoyé : ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun sendFirst(client: OtClient, text: String, to: String): Sending = try {
+        withTimeout(FIRST_MESSAGE_TIMEOUT_MS) { client.sendTextToUser(text, to) }
+        Sending.SENT
+    } catch (e: OtException) {
+        Log.w(TAG, "premier message non envoyé : ${e.kind.wire}")
+        refusedSending(e.kind)
+    } catch (e: TimeoutCancellationException) {
+        Log.w(TAG, "premier message non envoyé : ${e.javaClass.simpleName}")
+        Sending.LATER
+    }
+
+    private fun firstMessageLost(context: Context) {
+        FirstMessageLoss.note(context)
+        _state.update { it.copy(firstMessageLost = true) }
+    }
+
+    fun dismissFirstMessageLoss(context: Context) {
+        FirstMessageLoss.clear(context)
+        _state.update { it.copy(firstMessageLost = false) }
+    }
 
     internal fun addAlert(alert: DirectoryAlert) = _state.update { s ->
         s.copy(alerts = (listOf(alert) + s.alerts.filter { it != alert }).take(MAX_ALERTS))
@@ -458,6 +555,7 @@ object RelayHub {
     private const val TAG = "OldTown"
     private const val CLIENT_TIMEOUT_MS = 10_000L
     private const val STOP_TIMEOUT_MS = 5_000L
+    private const val FIRST_MESSAGE_TIMEOUT_MS = 90_000L
     private const val HISTORY_LEN = 100
     private const val MAX_ALERTS = 20
 }

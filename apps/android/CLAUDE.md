@@ -160,9 +160,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
   appareil de service). « Ajouter un appareil » (`ui/AddDeviceScreen`)
   montre un QR code et « Copier le code » (le lien complet), ou scanne
-  celui du nouvel appareil. Au premier lancement après l'appairage, une
-  seule demande groupée : notifications, photos et vidéos (note 0080), puis
-  la batterie (`permissionsToAsk`).
+  celui du nouvel appareil. Rien n'est demandé à l'entrée : notifications
+  puis batterie à l'appui sur « Me prévenir » (plus bas), photos et vidéos
+  par la galerie, caméra au scan.
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
 - **Entrer** (`ui/onboarding`, notes 0084, 0092, 0093) : `Welcome.kt` tient
@@ -187,6 +187,26 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   nu demande l'adresse, derrière « Coller le code » seulement. Boutons de
   ces écrans : `Parts.kt` (ils s'agrandissent avec le texte) ; dessins :
   `Illustrations.kt`, aux couleurs des tokens.
+- **Attendre et écrire** (`ui/onboarding/Waiting.kt`) : tant que
+  `HubState.invite` existe, `WaitingScreen` remplace tout l'écran. Le
+  premier message est gardé chiffré (`relay/FirstMessage`,
+  `FirstMessageBox`, nom `first_message` du `KeystoreSecretStore`, que
+  `RelayHub.forget` efface lui-même) : rien ne part avant l'arrivée. À
+  `Event.Joined`, `RelayService` relit l'annuaire, écrit la cible
+  (`inviter`, jamais le prénom du lien), annonce l'arrivée
+  (`Notice.Joined`, notification « … vous a accueilli » si l'appli n'est
+  pas visible), puis envoie. Une erreur passagère garde le message, réessayé
+  à la connexion et à chaque lecture de l'annuaire ; un refus ou l'absence
+  d'`inviter` l'efface et le dit (`FirstMessageLoss`). Arrêt entre l'envoi
+  et l'effacement : il part deux fois, accepté. La conversation s'ouvre avec
+  ce qui était tapé (`draftAtArrival`) ; accueil en moins de 2 s : l'écran
+  d'attente ne paraît pas. `inviteDead` (échange échoué, appareil refusé,
+  48 h) montre « Cette invitation ne marche plus. » : l'appareil est oublié
+  avant d'en demander une autre. `AddedScreen` suit un appairage. La carte
+  `NotifyCard` (attente, première conversation après un envoi, appareil
+  relié) passe par `LocalNotifyAsk`, fourni par `MainActivity` ; la première
+  réponse pose `permissions_asked_v1` et `askedThisRun`, et elle ne revient
+  plus.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;
@@ -267,7 +287,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   (`retryTransfer`, `cancelTransfer`), aussi en actions de la
   notification ; un téléchargement d'office raté ne notifie pas, la bulle
   garde « Télécharger ». Bannières notifications et batterie sur le
-  principal seulement, sauf la session du premier lancement.
+  principal seulement, sauf la session où l'on a répondu à la carte « Me prévenir ».
   Alertes de l'annuaire, messages perdus et erreurs d'enregistrement de
   l'admin : dans Réglages, avec une pastille sur « Réglages ». Empreinte
   d'une personne qui rejoint : admin seulement.
@@ -290,7 +310,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `@After` n'efface rien si le test a été sauté.
 - **Captures** (Roborazzi sur Robolectric, sous JVM) : `screens/ScreensCaptureTest`
   rend les écrans avec les données fictives de `screens/Sample` (Alice, Bob),
-  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée. `./gradlew recordRoborazziDebug --tests
+  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée et de l'attente. `./gradlew recordRoborazziDebug --tests
   '*ScreensCaptureTest*'` écrit les PNG dans `app/build/outputs/roborazzi`
   (non versionnés) ; `test` ne fait que les rendre. Un écran ne lance pas
   d'appel réseau dans sa composition : la présence passe par

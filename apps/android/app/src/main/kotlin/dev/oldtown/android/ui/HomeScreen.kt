@@ -56,7 +56,6 @@ import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.notify.isPrimary
-import dev.oldtown.android.relay.PairingFailure
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.ErrorBanner
@@ -79,7 +78,7 @@ fun connectionLabel(hub: HubState): Pair<String, Color> {
     val c = Ot.colors
     val waiting = hub.group == null
     return when (val conn = hub.connection) {
-        is Connection.Connected -> if (waiting) "En attente du parrain" to c.warningForeground else "Connecté" to c.success
+        is Connection.Connected -> if (waiting) "Presque prêt" to c.warningForeground else "Connecté" to c.success
         is Connection.Reconnecting ->
             if (conn.failures >= Notifications.UNREACHABLE_AFTER) "Injoignable" to c.dangerForeground
             else "Reconnexion…" to c.warningForeground
@@ -361,15 +360,12 @@ private fun Alerts(hub: HubState, notifications: Boolean, battery: Boolean) {
         if (hub.group == null) {
             val failure = hub.pairingFailure
             if (failure != null) {
-                val place = if (failure is PairingFailure.Invite) ErrorPlace.INVITE else ErrorPlace.JOIN
                 ErrorBanner(
-                    userError(failure.failure.kind, here.copy(place = place), failure.failure.detail),
+                    userError(failure.failure.kind, here.copy(place = ErrorPlace.JOIN), failure.failure.detail),
                     onAction = { if (it == ErrorAction.RESTART) scope.launch { RelayHub.forget(context) } },
                     onDismiss = { RelayHub.setPairingFailure(null) },
                     modifier = Modifier.testTag("pairing-failed"),
                 )
-            } else if (hub.invite != null) {
-                Banner("Presque prêt : la personne qui vous a invité doit ouvrir OldTown pour vous accueillir.")
             } else {
                 Banner("Presque prêt : ouvrez OldTown sur votre autre appareil.")
             }
