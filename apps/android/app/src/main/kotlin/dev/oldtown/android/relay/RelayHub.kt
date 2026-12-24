@@ -16,6 +16,7 @@ import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.DeviceState
 import dev.oldtown.core.Group
+import dev.oldtown.core.InviteWait
 import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonItem
@@ -25,6 +26,7 @@ import dev.oldtown.core.deviceState
 import dev.oldtown.core.forgetDevice
 import dev.oldtown.core.groupSnapshot
 import dev.oldtown.core.history
+import dev.oldtown.core.pendingInvite
 import dev.oldtown.core.profilePhotos
 import dev.oldtown.core.UpdateOffer
 import dev.oldtown.core.updateState
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class Failure(val kind: ErrorKind, val detail: String? = null)
 
@@ -104,7 +107,7 @@ data class HubState(
     val opened: Map<String, Long> = emptyMap(),
     val rootMissing: String? = null,
     val alerts: List<DirectoryAlert> = emptyList(),
-    val invitePending: Boolean = false,
+    val invite: InviteWait? = null,
     val photos: ProfilePhotos = NO_PHOTOS,
     val offlineSince: Long? = null,
     val pairingFailure: PairingFailure? = null,
@@ -138,7 +141,7 @@ object RelayHub {
         val group = if (device != null) groupSnapshot(store) else null
         val items = if (device != null) history(store) else emptyList()
         val openedAt = if (device != null) dev.oldtown.core.opened(store) else emptyMap()
-        val pending = device != null && dev.oldtown.core.pendingInvite(store) != null
+        val invite = if (device != null) pendingInvite(store) else null
         val photos = if (device != null) profilePhotos(store) else NO_PHOTOS
         val updates = if (device != null) updateState(store) else null
         val shown = offerToShow(updates?.received, context.packageName, Updater.installedCode(context))
@@ -154,7 +157,7 @@ object RelayHub {
                 history = items,
                 loaded = true,
                 opened = openedAt,
-                invitePending = pending,
+                invite = invite,
                 photos = photos,
                 update = shown,
                 proposal = updates?.proposed,
@@ -305,8 +308,27 @@ object RelayHub {
         if (c == null) restart(context) else c.reconnectNow()
     }
 
-    suspend fun forget(context: Context) {
+    suspend fun leaveWait(context: Context): Boolean {
+        stopAndWait(context)
+        if (withContext(Dispatchers.IO) { pendingInvite(store(context)) } == null) {
+            reload(context)
+            ensureStarted(context)
+            return false
+        }
+        forget(context)
+        return true
+    }
+
+    private suspend fun stopAndWait(context: Context) {
         stop(context)
+        withTimeoutOrNull(STOP_TIMEOUT_MS) {
+            RelayService.status.first { !it.running }
+            RelayService.closing?.join()
+        }
+    }
+
+    suspend fun forget(context: Context) {
+        stopAndWait(context)
         withContext(Dispatchers.IO) { forgetDevice(store(context)) }
         LostItems.clear(context)
         _state.update { it.copy(lostItems = 0, pairingFailure = null, storageError = null, transfers = emptyList()) }
@@ -337,7 +359,7 @@ object RelayHub {
 
     internal fun setRootMissing(name: String?) = _state.update { it.copy(rootMissing = name) }
 
-    internal fun setInvitePending(pending: Boolean) = _state.update { it.copy(invitePending = pending) }
+    internal fun inviteAccepted() = _state.update { it.copy(invite = null) }
 
     internal fun addAlert(alert: DirectoryAlert) = _state.update { s ->
         s.copy(alerts = (listOf(alert) + s.alerts.filter { it != alert }).take(MAX_ALERTS))
@@ -435,6 +457,7 @@ object RelayHub {
 
     private const val TAG = "OldTown"
     private const val CLIENT_TIMEOUT_MS = 10_000L
+    private const val STOP_TIMEOUT_MS = 5_000L
     private const val HISTORY_LEN = 100
     private const val MAX_ALERTS = 20
 }

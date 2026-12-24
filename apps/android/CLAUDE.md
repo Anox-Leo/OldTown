@@ -158,19 +158,35 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   de l'avatar d'une personne (`photoOf`, `channelPhoto`) : accueil,
   en-tête de la conversation, feuille de partage. Administration dans
   `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
-  appareil de service). Appairage sans terminal (note 0084) :
-  l'accueil d'un nouvel appareil (`ui/OnboardingScreen`) demande la
-  catégorie (« Téléphone » coché, ou « Tablette », passée à `join` et
-  `joinInvite`) et le nom, puis scanne un QR ou lit un code collé
-  (`readCode` : un lien copié porte l'adresse du relais, un code nu seul
-  la demande) ; le lien `oldtown://invite` remplit le code sans rien
-  envoyer avant un appui. « Ajouter un appareil » (`ui/AddDeviceScreen`)
-  montre un QR et « Copier le code » (le lien complet), ou scanne le QR
-  du nouvel appareil. Au premier lancement après l'appairage, une seule
-  demande groupée : notifications, photos et vidéos (note 0080), puis la
-  batterie (`permissionsToAsk`).
+  appareil de service). « Ajouter un appareil » (`ui/AddDeviceScreen`)
+  montre un QR code et « Copier le code » (le lien complet), ou scanne
+  celui du nouvel appareil. Au premier lancement après l'appairage, une
+  seule demande groupée : notifications, photos et vidéos (note 0080), puis
+  la batterie (`permissionsToAsk`).
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
+- **Entrer** (`ui/onboarding`, notes 0084, 0092, 0093) : `Welcome.kt` tient
+  les écrans (`Step`, une pile gardée à la rotation), `OnboardingRules.kt`
+  les règles pures, `Entrance` ce qui touche au téléphone (presse-papiers,
+  nom, `join`, `joinInvite`, partage), remplacé par `FakeEntrance` dans les
+  tests. Une invitation arrive par le presse-papiers (lu à l'appui sur
+  « J'ai reçu une invitation », jamais au démarrage), par un lien
+  (`oldtown://invite`, ou `https` sur la page d'invitation) ou par un QR
+  code. **Un lien n'entre jamais seul** : il mène à l'écran de
+  l'invitation, où l'on touche [Entrer] ; après l'entrée, le presse-papiers
+  est vidé s'il contient encore cette invitation. `inviteHost`
+  (`build.gradle.kts`) vaut `invite_page_host()` du cœur (`ManifestTest`,
+  qui refuse aussi les permissions que Play Protect bloque : SMS, écoute
+  des notifications, accessibilité). `openFrom` ignore un intent relancé
+  depuis les applis récentes. Pendant l'attente, le lien déjà utilisé ne
+  fait rien et un nouveau montre l'invitation (`linkOutcome`) ; [Entrer]
+  oublie alors l'attente (`RelayHub.leaveWait`, qui arrête le service, puis
+  revérifie qu'elle dure encore : on n'efface jamais un membre). Nom et
+  catégorie sont devinés (`deviceName`, `deviceCategory`) ; un nom pris est
+  réessayé avec « … 2 » à « … 4 » (`withFreeName`), puis demandé. Un code
+  nu demande l'adresse, derrière « Coller le code » seulement. Boutons de
+  ces écrans : `Parts.kt` (ils s'agrandissent avec le texte) ; dessins :
+  `Illustrations.kt`, aux couleurs des tokens.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;
@@ -274,7 +290,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `@After` n'efface rien si le test a été sauté.
 - **Captures** (Roborazzi sur Robolectric, sous JVM) : `screens/ScreensCaptureTest`
   rend les écrans avec les données fictives de `screens/Sample` (Alice, Bob),
-  en nuit et en parchemin. `./gradlew recordRoborazziDebug --tests
+  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée. `./gradlew recordRoborazziDebug --tests
   '*ScreensCaptureTest*'` écrit les PNG dans `app/build/outputs/roborazzi`
   (non versionnés) ; `test` ne fait que les rendre. Un écran ne lance pas
   d'appel réseau dans sa composition : la présence passe par

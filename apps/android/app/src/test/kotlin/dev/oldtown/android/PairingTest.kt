@@ -19,7 +19,7 @@ class PairingTest {
     @Test
     fun aCopiedLinkCarriesTheServer() {
         assertEquals(CodeEntry.Join("wss://relais:7878", "ot1-abc"), readCode(" oldtown://pair?x ", "", ::classify))
-        assertEquals(CodeEntry.Invite("wss://relais:7878", "inv-abc", "Alice"), readCode("oldtown://invite?x", "", ::classify))
+        assertEquals(CodeEntry.Invite("wss://relais:7878", "inv-abc", "Alice", "Bob"), readCode("oldtown://invite?x", "", ::classify))
     }
 
     @Test

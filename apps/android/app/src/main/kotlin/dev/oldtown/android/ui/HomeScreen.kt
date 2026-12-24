@@ -368,7 +368,7 @@ private fun Alerts(hub: HubState, notifications: Boolean, battery: Boolean) {
                     onDismiss = { RelayHub.setPairingFailure(null) },
                     modifier = Modifier.testTag("pairing-failed"),
                 )
-            } else if (hub.invitePending) {
+            } else if (hub.invite != null) {
                 Banner("Presque prêt : la personne qui vous a invité doit ouvrir OldTown pour vous accueillir.")
             } else {
                 Banner("Presque prêt : ouvrez OldTown sur votre autre appareil.")

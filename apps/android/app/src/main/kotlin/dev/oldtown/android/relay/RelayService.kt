@@ -226,7 +226,7 @@ class RelayService : LifecycleService() {
                     refreshPeople(started)
                 }
                 is Event.Joined -> {
-                    RelayHub.setInvitePending(false)
+                    RelayHub.inviteAccepted()
                     RelayHub.setPairingFailure(null)
                     RelayHub.setGroup(started.group())
                     RelayHub.notify(Notice.Joined)
@@ -294,7 +294,7 @@ class RelayService : LifecycleService() {
         val c = client ?: return
         client = null
         RelayHub.detach()
-        OldTownApp.scope.launch {
+        closing = OldTownApp.scope.launch {
             withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { c.shutdown() }
             c.close()
         }
@@ -319,6 +319,10 @@ class RelayService : LifecycleService() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_TRANSFER_ID = "transfer_id"
         const val EXTRA_AUTO = "auto"
+        @Volatile
+        internal var closing: Job? = null
+            private set
+
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"

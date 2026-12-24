@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,10 @@ import dev.oldtown.android.ui.admin.AdminScreen
 import dev.oldtown.android.ui.admin.InviteScreen
 import dev.oldtown.android.ui.admin.PersonAdminScreen
 import dev.oldtown.android.ui.admin.UpdatesScreen
+import dev.oldtown.android.ui.onboarding.LinkOutcome
+import dev.oldtown.android.ui.onboarding.OnboardingScreen
+import dev.oldtown.android.ui.onboarding.isInviteLink
+import dev.oldtown.android.ui.onboarding.linkOutcome
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -50,8 +55,12 @@ import dev.oldtown.android.update.UpdateStart
 import dev.oldtown.android.update.Updater
 import dev.oldtown.android.update.Updating
 import dev.oldtown.android.update.updateStart
+import dev.oldtown.core.classifyQr
+import dev.oldtown.core.invitePageHost
+import dev.oldtown.core.isPendingInvite
 import kotlinx.coroutines.flow.MutableStateFlow
 
+private const val ENTRANCE = "onboarding"
 private const val PERSON_JOINED_MS = 12_000L
 
 class MainActivity : ComponentActivity() {
@@ -69,10 +78,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFrom(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.getStringExtra(EXTRA_CHANNEL)?.let { openChannel.value = conversationOf(it) }
         if (intent.getBooleanExtra(EXTRA_START_UPDATE, false)) startUpdate.value = true
         val data = intent.data
-        if (intent.action == Intent.ACTION_VIEW && data?.scheme == "oldtown" && data.host == "invite") {
+        if (intent.action == Intent.ACTION_VIEW && isInviteLink(data?.scheme, data?.host, data?.path, ::invitePageHost)) {
             openInvite.value = intent.dataString
         }
     }
@@ -146,11 +156,22 @@ private fun App() {
             MainActivity.openChannel.value = null
         }
     }
-    LaunchedEffect(invite, hub.loaded, hub.device) {
-        if (invite != null && hub.loaded && hub.device != null) {
-            briefs.show(userError(ErrorKind.ALREADY_USING, ErrorContext(ErrorPlace.INVITE, admin = hub.isAdmin)))
-            MainActivity.openInvite.value = null
+    var renewing by rememberSaveable { mutableStateOf(false) }
+    var entering by remember { mutableStateOf(false) }
+    LaunchedEffect(invite, hub.loaded, hub.device, hub.invite, entering) {
+        val link = invite
+        if (link == null || !hub.loaded || entering || hub.device == null) return@LaunchedEffect
+        when (linkOutcome(link, paired = true, waiting = hub.invite != null, ::classifyQr) { isPendingInvite(RelayHub.store(context), it) }) {
+            LinkOutcome.SHOW -> renewing = true
+            LinkOutcome.IGNORE -> MainActivity.openInvite.value = null
+            LinkOutcome.ALREADY_USING -> {
+                briefs.show(userError(ErrorKind.ALREADY_USING, ErrorContext(ErrorPlace.INVITE, admin = hub.isAdmin)))
+                MainActivity.openInvite.value = null
+            }
         }
+    }
+    LaunchedEffect(hub.device, hub.invite, entering) {
+        if (!entering && hub.device != null && hub.invite == null) renewing = false
     }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -188,13 +209,19 @@ private fun App() {
     Box(Modifier.fillMaxSize().background(Ot.colors.screen).safeDrawingPadding()) {
         val current: Any? = when {
             !hub.loaded -> null
-            hub.device == null -> "onboarding"
+            hub.device == null || renewing || entering -> ENTRANCE
             else -> stack.lastOrNull() ?: "home"
         }
         AnimatedContent(current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
             when (screen) {
                 null -> Box(Modifier.fillMaxSize())
-                "onboarding" -> OnboardingScreen(invite, onInviteRead = { MainActivity.openInvite.value = null })
+                ENTRANCE -> OnboardingScreen(
+                    link = invite,
+                    onLinkRead = { MainActivity.openInvite.value = null },
+                    onEntering = { entering = it },
+                    onEntered = { renewing = false },
+                    onLeave = if (hub.device != null) ({ renewing = false }) else null,
+                )
                 "home" -> HomeScreen(hub, open = { stack.add(it) })
                 Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                 Screen.AddDevice -> AddDeviceScreen(hub.isAdmin, onBack = pop)
