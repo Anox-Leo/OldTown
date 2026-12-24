@@ -1,11 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   computed,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
@@ -28,6 +30,10 @@ export function linkBetween(users: readonly AdminUser[], a: string, b: string): 
   return ab && ba ? 'both' : ab || ba ? 'one-way' : 'none';
 }
 
+export function invitationMessage(link: string): string {
+  return `Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : ${link}`;
+}
+
 export function gridPairs<T>(rows: readonly T[]): [T, T][] {
   const pairs: [T, T][] = [];
   rows.forEach((a, i) => rows.slice(i + 1).forEach((b) => pairs.push([a, b])));
@@ -43,7 +49,7 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
     @if (!state().admin) {
       <p class="muted">Réservé à l'appareil de l'admin, une fois l'annuaire publié.</p>
     } @else {
-      <section class="card">
+      <section #top class="card">
         <h2>Inviter une personne</h2>
         @if (invitation(); as inv) {
           @if (joined(); as j) {
@@ -53,30 +59,34 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
             </p>
             <button (click)="invitation.set(undefined)">Inviter quelqu'un d'autre</button>
           } @else {
-            <p class="small">
-              Pour <strong>{{ inv.name }}</strong>, valable jusqu'au {{ day(inv.expiresAt) }}. Le
-              lien et le code contiennent un secret : ne les donnez qu'à elle (SMS, en main propre).
-            </p>
             <div class="invite">
-              <div class="qr"><app-qr [qr]="inv.qr" label="QR d'invitation" /></div>
+              <div class="qr"><app-qr [qr]="inv.qr" label="QR code d'invitation" /></div>
               <div class="grow">
-                <label for="link">Lien</label>
+                <strong>Invitation pour {{ inv.name }}</strong>
+                <p class="small muted">Valable jusqu'au {{ day(inv.expiresAt) }}</p>
                 <div class="row">
-                  <input id="link" class="grow mono" [value]="inv.link" readonly />
-                  <button (click)="copy(inv.link)">Copier</button>
+                  <button class="primary" (click)="copy(message(inv.link))">
+                    {{
+                      copied() === message(inv.link) ? 'Invitation copiée' : "Copier l'invitation"
+                    }}
+                  </button>
+                  <button class="link" (click)="copy(inv.link)">
+                    {{ copied() === inv.link ? 'Lien copié' : 'Copier le lien' }}
+                  </button>
                 </div>
-                <label for="code"
-                  >Code seul (CLI :
-                  <code>ot invite join &lt;code&gt; --server &lt;url&gt;</code>)</label
-                >
-                <div class="row">
-                  <input id="code" class="grow mono" [value]="inv.code" readonly />
-                  <button (click)="copy(inv.code)">Copier</button>
-                </div>
-                <p class="small muted">
-                  En attente de sa demande. Cette page peut se fermer : l'extension la certifiera à
-                  son arrivée.
+                <p class="small warning">
+                  Ce lien marche une seule fois. Ne l'envoyez qu'à {{ inv.name }}.
                 </p>
+                <p class="small muted">En attente de son arrivée. Vous pouvez fermer cette page.</p>
+                <details class="small">
+                  <summary>Code</summary>
+                  <div class="row">
+                    <input class="grow mono" [value]="inv.code" readonly aria-label="Code" />
+                    <button (click)="copy(inv.code)">
+                      {{ copied() === inv.code ? 'Copié' : 'Copier' }}
+                    </button>
+                  </div>
+                </details>
               </div>
             </div>
             <button (click)="invitation.set(undefined)">Fermer</button>
@@ -259,6 +269,19 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
       flex: none;
       width: 180px;
     }
+    .invite p {
+      margin: 0 0 12px;
+    }
+    .invite .row {
+      margin-bottom: 12px;
+    }
+    summary {
+      color: var(--muted);
+      cursor: pointer;
+    }
+    details .row {
+      margin-top: 8px;
+    }
     .links {
       display: flex;
       flex-wrap: wrap;
@@ -314,6 +337,8 @@ export class AdminComponent {
   >(undefined);
   protected readonly renaming = signal<string | undefined>(undefined);
   protected readonly revoking = signal<string | undefined>(undefined);
+  protected readonly copied = signal<string | undefined>(undefined);
+  protected readonly message = invitationMessage;
   protected name = '';
   protected newName = '';
 
@@ -332,6 +357,7 @@ export class AdminComponent {
     return j && j.user === this.invitation()?.user ? j : undefined;
   });
 
+  private readonly top = viewChild.required<ElementRef<HTMLElement>>('top');
   private linksTouched = false;
 
   constructor() {
@@ -422,15 +448,23 @@ export class AdminComponent {
       links: [...this.links()],
     });
     if (inv) {
-      this.invitation.set(inv);
+      this.show(inv);
       this.name = '';
-      this.bg.joined.set(undefined);
     }
   }
 
   protected async reinvite(u: AdminUser): Promise<void> {
     const inv = await this.act<InvitationView>('people', { type: 'reinvite', user: u.id });
-    if (inv) this.invitation.set(inv);
+    if (inv) {
+      this.show(inv);
+      this.top().nativeElement.scrollIntoView?.();
+    }
+  }
+
+  private show(inv: InvitationView): void {
+    this.bg.joined.set(undefined);
+    this.copied.set(undefined);
+    this.invitation.set(inv);
   }
 
   protected startRename(u: AdminUser): void {
@@ -460,6 +494,7 @@ export class AdminComponent {
   protected async copy(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
+      this.copied.set(text);
     } catch (e) {
       this.bg.tell(e, { place: 'copy' });
     }
