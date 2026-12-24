@@ -47,7 +47,7 @@ async fn bob(admin: &Client, admin_events: &mut Events, alice: &UserId, url: &st
         .await
         .unwrap();
     let keyring = Arc::new(MemoryKeyring::new());
-    save_pending_invite(&*keyring, &code, &redeemed, "bob-phone").unwrap();
+    save_pending_invite(&*keyring, &code, &redeemed, "bob-phone", None).unwrap();
     let dev =
         TestDevice { id: redeemed.device_id.clone(), name: "bob-phone".into(), identity, keyring };
     let (client, mut events) = online(&dev, url).await;
@@ -79,7 +79,10 @@ async fn joined(events: &mut Events) -> UserId {
     let ev =
         wait_for(events, |e| matches!(e, Event::Joined { .. } | Event::InviteFailed { .. })).await;
     match ev {
-        Event::Joined { user } => user,
+        Event::Joined { user, inviter } => {
+            assert_eq!(inviter, None, "un service n'écrit pas à l'admin de lui-même");
+            user
+        }
         other => panic!("bienvenue de service refusée : {other:?}"),
     }
 }

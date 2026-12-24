@@ -95,7 +95,8 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
             try {
                 when (entry) {
                     is CodeEntry.Join -> join(RelayHub.store(context), entry.server, entry.code, name.trim(), kind)
-                    is CodeEntry.Invite -> joinInvite(RelayHub.store(context), entry.server, entry.code, name.trim(), kind)
+                    is CodeEntry.Invite ->
+                        joinInvite(RelayHub.store(context), entry.server, entry.code, name.trim(), kind, entry.host)
                     else -> Unit
                 }
                 RelayHub.reload(context)
@@ -131,7 +132,7 @@ fun OnboardingScreen(invite: String? = null, onInviteRead: () -> Unit = {}) {
     fun scanned(text: String) {
         when (val k = classifyQr(text)) {
             is QrKind.Join -> joinWith(CodeEntry.Join(k.serverUrl, k.code))
-            is QrKind.Invite -> joinWith(CodeEntry.Invite(k.serverUrl, k.code))
+            is QrKind.Invite -> joinWith(CodeEntry.Invite(k.serverUrl, k.code, k.host))
             is QrKind.Sponsor -> {
                 error = userError(ErrorKind.WRONG_QR, here)
                 step = Step.Intro

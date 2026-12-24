@@ -257,6 +257,11 @@ export class Engine {
     return json ? (JSON.parse(json) as Pending) : undefined;
   }
 
+  private pendingInvite(): { host?: string; since?: number } {
+    const json = this.vault.pendingInvite();
+    return json ? (JSON.parse(json) as { host?: string; since?: number }) : {};
+  }
+
   state(): StateView {
     const group = this.group();
     const pending = this.pending();
@@ -271,7 +276,7 @@ export class Engine {
     } else if (pending?.kind === 'join') {
       pendingView = { kind: 'join' };
     } else if (!group && this.device?.invited) {
-      pendingView = { kind: 'invite' };
+      pendingView = { kind: 'invite', ...this.pendingInvite() };
     }
     const people = this.people.people();
     const me = this.people.me();
@@ -669,6 +674,7 @@ export class Engine {
             name: this.device.name,
             serverUrl: this.device.serverUrl,
             ...(this.device.kind ? { kind: this.device.kind } : {}),
+            welcomed: true,
           };
           await this.deps.kv.set({ [DEVICE]: this.device });
         }
@@ -814,7 +820,11 @@ export class Engine {
 
   async setupInvite(text: string, name: string, kind: ComputerKind = 'laptop'): Promise<StateView> {
     this.ensureNotInGroup();
-    const invite = JSON.parse(parseInvite(text.trim())) as { server_url: string; code: string };
+    const invite = JSON.parse(parseInvite(text)) as {
+      server_url: string;
+      code: string;
+      host?: string;
+    };
     const url = checkServerUrl(invite.server_url);
     const deviceName = name.trim();
     if (!deviceName) throw new OtFailure('internal', 'nom de l’appareil vide');
@@ -837,6 +847,7 @@ export class Engine {
         redeemed.device,
         redeemed.inviter,
         deviceName,
+        invite.host,
       );
     } catch (e) {
       await this.resetDevice();

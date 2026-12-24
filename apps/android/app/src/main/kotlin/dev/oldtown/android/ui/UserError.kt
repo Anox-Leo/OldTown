@@ -73,6 +73,7 @@ enum class ErrorAction(val wire: String, val label: String) {
     GRANT_RELAY("grant_relay", "Autoriser"),
     RESCAN("rescan", "Scanner à nouveau"),
     SHARE("share", "Partager"),
+    ASK_INVITE("ask_invite", "En demander une autre"),
     OK("ok", "OK"),
 }
 
@@ -242,6 +243,8 @@ private fun failed(context: ErrorContext, cls: ErrorClass = ErrorClass.RETRY): U
     }
 }
 
+private fun deadInvite() = onObject(ErrorClass.SILENT, "Cette invitation ne marche plus.", ErrorAction.ASK_INVITE)
+
 private fun told(context: ErrorContext, text: String, actions: List<ErrorAction> = emptyList()): UserError {
     val display = if (isSend(context.place) || context.place == ErrorPlace.SPONSOR) {
         ErrorDisplay.ON_OBJECT
@@ -297,13 +300,21 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
             told(context, "${someone(context)} doit mettre OldTown à jour pour recevoir vos messages.")
         }
         ErrorKind.NOT_LINKED -> told(context, "${someone(context)} ne peut pas recevoir vos messages.")
-        ErrorKind.QUOTA ->
-            told(context, "Trop de messages en attente pour ${context.name ?: "cette personne"} : réessayez plus tard.")
+        ErrorKind.QUOTA -> when (place) {
+            ErrorPlace.JOIN, ErrorPlace.SPONSOR, ErrorPlace.PAIR_OFFER -> gesture(
+                "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+                emptyList(),
+                ErrorDisplay.ON_OBJECT,
+            )
+            else ->
+                told(context, "Trop de messages en attente pour ${context.name ?: "cette personne"} : réessayez plus tard.")
+        }
         ErrorKind.TOO_LARGE -> told(context, if (isSend(place)) "Message trop long." else "Fichier trop gros.")
         ErrorKind.CODE_EXPIRED -> when (place) {
             ErrorPlace.SPONSOR ->
                 onObject(ErrorClass.RETRY, "Ce code a expiré. Affichez-en un nouveau sur l'autre appareil.", ErrorAction.RESCAN)
             ErrorPlace.PAIR_OFFER -> onObject(ErrorClass.RETRY, "Le code a expiré.", ErrorAction.RESTART)
+            ErrorPlace.INVITE -> deadInvite()
             else -> onObject(ErrorClass.RETRY, "Ce code a expiré ou a déjà servi : demandez-en un nouveau.")
         }
         ErrorKind.NAME_TAKEN -> if (place == ErrorPlace.SPONSOR) {
@@ -312,7 +323,7 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
             onObject(ErrorClass.RETRY, "Ce nom est déjà pris : choisissez-en un autre.")
         }
         ErrorKind.BAD_CODE -> when (place) {
-            ErrorPlace.SPONSOR -> onObject(ErrorClass.RETRY, "Ce QR est incomplet : réessayez.", ErrorAction.RESCAN)
+            ErrorPlace.SPONSOR -> onObject(ErrorClass.RETRY, "Ce QR code est incomplet : réessayez.", ErrorAction.RESCAN)
             ErrorPlace.INVITE -> onObject(ErrorClass.SILENT, "Ce lien n'est pas une invitation OldTown.")
             else -> onObject(ErrorClass.RETRY, "Ce code est incomplet : vérifiez-le.")
         }
@@ -337,8 +348,7 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
             UserError(ErrorClass.SILENT, ErrorDisplay.NONE)
         }
         ErrorKind.KEYS_LOST -> gesture("OldTown doit être réinstallé sur $here.", listOf(ErrorAction.REINSTALL))
-        ErrorKind.INVITE_FAILED ->
-            onObject(ErrorClass.SILENT, "L'invitation n'a pas abouti. Demandez-en une nouvelle.")
+        ErrorKind.INVITE_FAILED -> deadInvite()
         ErrorKind.PAIRING_FAILED -> onObject(ErrorClass.RETRY, "L'ajout de $here n'a pas abouti.", ErrorAction.RESTART)
         ErrorKind.DIRECTORY_ALERT -> UserError(ErrorClass.SILENT, ErrorDisplay.NONE)
         ErrorKind.UPDATE_REQUIRED -> gesture("Mettez OldTown à jour sur $here.", emptyList())
@@ -374,13 +384,13 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
         ErrorKind.WRONG_QR -> onObject(
             ErrorClass.SILENT,
             when (place) {
-                ErrorPlace.JOIN, ErrorPlace.INVITE -> "Ce QR se scanne depuis un appareil qui a déjà OldTown."
-                ErrorPlace.ADMIN -> "Ce n'est pas le QR d'un appareil à ajouter."
-                else -> "Ce QR ne sert pas à ajouter un appareil."
+                ErrorPlace.JOIN, ErrorPlace.INVITE -> "Ce QR code se scanne depuis un appareil qui a déjà OldTown."
+                ErrorPlace.ADMIN -> "Ce n'est pas le QR code d'un appareil à ajouter."
+                else -> "Ce QR code ne sert pas à ajouter un appareil."
             },
             ErrorAction.RESCAN,
         )
-        ErrorKind.NOT_OLDTOWN_QR -> onObject(ErrorClass.SILENT, "Ce n'est pas un QR OldTown.", ErrorAction.RESCAN)
+        ErrorKind.NOT_OLDTOWN_QR -> onObject(ErrorClass.SILENT, "Ce n'est pas un QR code OldTown.", ErrorAction.RESCAN)
         ErrorKind.ALREADY_USING -> UserError(
             ErrorClass.SILENT,
             ErrorDisplay.BRIEF,

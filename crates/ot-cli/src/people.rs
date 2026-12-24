@@ -307,12 +307,13 @@ pub async fn invite_join(
     if !ot_core::valid_device_name(&name) {
         bail!("nom invalide : 1 à 64 caractères imprimables");
     }
-    let (server, code) = if code.trim().starts_with(ot_core::INVITE_URI_PREFIX) {
-        let uri = InviteUri::parse(code)?;
-        (server.unwrap_or(uri.server_url), uri.code)
+    let (server, code, host) = if let Some(uri) = InviteUri::find(code)? {
+        (server.unwrap_or(uri.server_url), uri.code, uri.host)
+    } else if code.contains("://") {
+        bail!("lien d'invitation incomplet : le copier en entier, entre apostrophes");
     } else {
         let server = server.context("--server est requis avec un code ot2-… (pas avec un lien)")?;
-        (server, code.trim().to_owned())
+        (server, code.trim().to_owned(), None)
     };
     let parsed = InviteCode::parse(&code).map_err(|e| anyhow!("code d'invitation : {e}"))?;
     let identity = Identity::generate();
@@ -328,7 +329,7 @@ pub async fn invite_join(
         role: None,
     })?;
     ot_core::ensure_exchange_key(&home.keyring())?;
-    ot_core::save_pending_invite(&home.keyring(), &parsed, &redeemed, &name)?;
+    ot_core::save_pending_invite(&home.keyring(), &parsed, &redeemed, &name, host.as_deref())?;
     println!("Appareil « {name} » enregistré ({}).", redeemed.device_id);
     println!(
         "Empreinte de cet appareil : {} (à comparer avec celle que l'admin verra).",
@@ -373,7 +374,7 @@ pub async fn invite_join(
 async fn joined(events: &mut Events) -> Result<UserId> {
     loop {
         match events.next().await {
-            Some(Event::Joined { user }) => return Ok(user),
+            Some(Event::Joined { user, .. }) => return Ok(user),
             Some(Event::InviteFailed { reason }) => bail!("invitation refusée : {reason}"),
             Some(Event::AuthFailed { message, .. }) => {
                 eprintln!("authentification refusée : {message}")
@@ -496,14 +497,14 @@ async fn invite(
     println!("Invitation valable jusqu'au {until}, une seule fois. Elle contient un secret : la");
     println!("transmettre à cette personne seule, par un canal de confiance.");
     println!();
-    println!("  {}", invitation.uri);
+    println!("  {}", invitation.link);
     println!();
     println!("Sur son ordinateur :");
-    println!("  ot invite join '{}' --name <nom de l'appareil>", invitation.uri);
+    println!("  ot invite join '{}' --name <nom de l'appareil>", invitation.link);
     if qr {
         println!();
-        println!("Ou ce QR :");
-        print_qr(&invitation.uri)?;
+        println!("Ou ce QR code :");
+        print_qr(&invitation.link)?;
     }
     println!();
     println!("En attente de sa demande (Ctrl-C : l'invitation reste valable, un prochain");

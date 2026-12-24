@@ -138,7 +138,7 @@ object RelayHub {
         val group = if (device != null) groupSnapshot(store) else null
         val items = if (device != null) history(store) else emptyList()
         val openedAt = if (device != null) dev.oldtown.core.opened(store) else emptyMap()
-        val pending = device != null && dev.oldtown.core.invitePending(store)
+        val pending = device != null && dev.oldtown.core.pendingInvite(store) != null
         val photos = if (device != null) profilePhotos(store) else NO_PHOTOS
         val updates = if (device != null) updateState(store) else null
         val shown = offerToShow(updates?.received, context.packageName, Updater.installedCode(context))

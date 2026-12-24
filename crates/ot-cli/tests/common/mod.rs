@@ -165,9 +165,9 @@ pub async fn invite(
         args.extend(["--link", l]);
     }
     let (child, mut lines) = spawn(admin, &args);
-    let uri = line_starting(&mut lines, "oldtown://invite?").await;
+    let link = line_starting(&mut lines, ot_core::INVITE_PAGE).await;
     let home = root.join(device);
-    ot(&home, &["invite", "join", &uri, "--name", device]).await;
+    ot(&home, &["invite", "join", &link, "--name", device]).await;
     finished(child).await;
     home
 }

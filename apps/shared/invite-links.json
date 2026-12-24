@@ -1,0 +1,424 @@
+{
+  "cases": [
+    {
+      "name": "lien de la page",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "lien oldtown://",
+      "text": "oldtown://invite?s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "lien de la page sans prénoms",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": null
+      }
+    },
+    {
+      "name": "lien oldtown:// sans prénoms",
+      "text": "oldtown://invite?s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": null
+      }
+    },
+    {
+      "name": "un seul prénom",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénoms accentués",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Zo%C3%A9&g=Ana%C3%AFs",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Zoé",
+        "guest": "Anaïs"
+      }
+    },
+    {
+      "name": "espace en %20 dans un prénom",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice%20Martin&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice Martin",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "un + reste un +",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice+Carol&g=Bob%2BCarol",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice+Carol",
+        "guest": "Bob+Carol"
+      }
+    },
+    {
+      "name": "balise dans un prénom, rendue telle quelle",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=%3Cb%3EAlice%3C%2Fb%3E&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "<b>Alice</b>",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom de 64 caractères",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guest": null
+      }
+    },
+    {
+      "name": "prénom trop long ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom vide ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom entouré d'espaces ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=%20Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom avec un saut de ligne ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Ali%0Ace&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom avec un caractère de direction ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Ali%E2%80%AEce&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "prénom avec un caractère invisible ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=B%E2%80%8Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": null
+      }
+    },
+    {
+      "name": "% tronqué dans un prénom",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice%&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "% tronqué en fin de lien",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob%4",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": null
+      }
+    },
+    {
+      "name": "encodage invalide dans un prénom",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=%ZZ&g=%FF",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": null
+      }
+    },
+    {
+      "name": "paramètre inconnu ignoré",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob&x=1",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "% tronqué dans un paramètre inconnu",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob&x=%",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "paramètre coupé avant son =",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": null
+      }
+    },
+    {
+      "name": "chemin sans barre finale",
+      "text": "https://oldtown-app.netlify.app/i#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "autre hôte",
+      "text": "https://exemple.org/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "autre hôte, dans un dossier",
+      "text": "https://exemple.org/depot/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "paramètre de suivi avant le fragment",
+      "text": "https://oldtown-app.netlify.app/i/?fbclid=abc#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "relais avec un port, encodé",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss%3A%2F%2Frelais.exemple.net%3A7878&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": {
+        "server": "wss://relais.exemple.net:7878",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": null,
+        "guest": null
+      }
+    },
+    {
+      "name": "code en majuscules",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=OT2-AEAQCAIBAEAQCAIBAEBAEAQCAIBAEAQCAIBAEAQCAIBAGAYDAMBQGAYDAMBQGAYDAMBQG",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "OT2-AEAQCAIBAEAQCAIBAEBAEAQCAIBAEAQCAIBAEAQCAIBAGAYDAMBQGAYDAMBQGAYDAMBQG",
+        "host": null,
+        "guest": null
+      }
+    },
+    {
+      "name": "message entier avec guillemets",
+      "text": "Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : « https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob » À tout de suite !",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "message sur plusieurs lignes",
+      "text": "Bonjour Bob,\n\nhttps://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob\n\nAlice",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "guillemets collés au lien",
+      "text": "\"https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob\"",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "chevrons collés au lien",
+      "text": "<https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob>",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "ponctuation finale",
+      "text": "Voici le lien (https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob).",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "lien oldtown:// dans un message",
+      "text": "Le lien : oldtown://invite?s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob, à garder pour toi.",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "le premier lien lisible gagne",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-court puis https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": {
+        "server": "wss://relais.exemple.net",
+        "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+        "host": "Alice",
+        "guest": "Bob"
+      }
+    },
+    {
+      "name": "code tronqué",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgayd",
+      "expect": null
+    },
+    {
+      "name": "code absent",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&h=Alice",
+      "expect": null
+    },
+    {
+      "name": "relais absent",
+      "text": "https://oldtown-app.netlify.app/i/#c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice",
+      "expect": null
+    },
+    {
+      "name": "relais vide",
+      "text": "https://oldtown-app.netlify.app/i/#s=&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": null
+    },
+    {
+      "name": "% tronqué dans le relais",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais%&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": null
+    },
+    {
+      "name": "code d'appairage",
+      "text": "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot1-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": null
+    },
+    {
+      "name": "fragment perdu",
+      "text": "https://oldtown-app.netlify.app/i/",
+      "expect": null
+    },
+    {
+      "name": "autre chemin",
+      "text": "https://exemple.org/inviter/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": null
+    },
+    {
+      "name": "invitation passée en paramètres de la page",
+      "text": "https://oldtown-app.netlify.app/i/?s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": null
+    },
+    {
+      "name": "page sans chiffrement",
+      "text": "http://exemple.org/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob",
+      "expect": null
+    },
+    {
+      "name": "lien d'appairage",
+      "text": "oldtown://pair?s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": null
+    },
+    {
+      "name": "code seul",
+      "text": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",
+      "expect": null
+    },
+    {
+      "name": "texte sans lien",
+      "text": "Bonjour, tu as OldTown ?",
+      "expect": null
+    },
+    {
+      "name": "texte vide",
+      "text": "",
+      "expect": null
+    }
+  ]
+}
