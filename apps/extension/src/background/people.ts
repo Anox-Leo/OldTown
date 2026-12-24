@@ -1,4 +1,4 @@
-import { type Core, type QrCode, inviteUri, qrCode } from '../wasm/ot_wasm.js';
+import { type Core, type QrCode, inviteLink, qrCode } from '../wasm/ot_wasm.js';
 import type { DeviceView, GroupView, InvitationView, PersonView, QrView } from '../shared/api';
 import { type ClientEvent, RelayError, type RelayClient } from './client';
 import {
@@ -387,7 +387,7 @@ export class People {
     if (!device) throw new OtFailure('not_paired', 'appareil pas encore appairé');
     const code = core.createInvite(reply.user, name, reply.token, reply.expires_at);
     await this.host.persistVault();
-    const link = inviteUri(device.serverUrl, code);
+    const link = inviteLink(device.serverUrl, code, this.me()?.name, name);
     return { user: reply.user, name, code, link, qr: qrView(link), expiresAt: reply.expires_at };
   }
 

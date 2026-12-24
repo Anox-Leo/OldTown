@@ -190,6 +190,41 @@ async fn the_admin_phone_publishes_the_directory_only_on_request() {
 }
 
 #[tokio::test]
+async fn an_invited_phone_remembers_its_host_until_it_is_welcomed() {
+    let (url, relay_store) = relay().await;
+    let a_store = phone(&url, &relay_store).await;
+    let owner = relay_store.admin().await.unwrap().id;
+    relay_store.rename_user(&owner, "Alice").await.unwrap();
+    let a = OtClient::start(a_store, Vec::new()).unwrap();
+    next(&a, connected).await;
+    let AdminRoot::Ready { user_id: alice } = a.admin_root(true).await.unwrap() else {
+        panic!("annuaire publié attendu");
+    };
+    let invitation = a.invite("Bob".into(), vec![alice.clone()]).await.unwrap();
+    a.shutdown().await;
+    let QrKind::Invite { server_url, code, host, guest } = classify_qr(invitation.link) else {
+        panic!("invitation attendue");
+    };
+    assert_eq!((host.as_deref(), guest.as_deref()), (Some("Alice"), Some("Bob")));
+
+    let store = Arc::new(TestStore::default());
+    assert_eq!(pending_invite(store.clone()).unwrap(), None);
+    assert!(!is_pending_invite(store.clone(), code.clone()).unwrap());
+    join_invite(store.clone(), server_url, code.clone(), "pixel".into(), None, host).await.unwrap();
+    let wait = pending_invite(store.clone()).unwrap().unwrap();
+    assert_eq!(wait.host.as_deref(), Some("Alice"));
+    assert!(wait.redeemed_at_ms.is_some_and(|at| at > 0));
+    assert!(is_pending_invite(store.clone(), code.clone()).unwrap());
+    let other = ot_core::InviteCode {
+        token: [1; 10],
+        secret: ot_core::crypto::PairingSecret::generate(),
+        anchor: [2; 16],
+    };
+    assert!(!is_pending_invite(store.clone(), other.encode().to_string()).unwrap());
+    assert!(!is_pending_invite(store, "ot2-court".into()).unwrap());
+}
+
+#[tokio::test]
 async fn phone_sponsors_by_reverse_qr() {
     let (url, relay_store) = relay().await;
     let a_store = phone(&url, &relay_store).await;
@@ -582,12 +617,25 @@ fn qr_helpers() {
     let uri = ot_core::InviteUri {
         server_url: "wss://relais:7878".into(),
         code: code.encode().to_string(),
+        host: Some("Alice".into()),
+        guest: None,
+    };
+    let invite = QrKind::Invite {
+        server_url: "wss://relais:7878".into(),
+        code: code.encode().to_string(),
+        host: Some("Alice".into()),
+        guest: None,
+    };
+    let message = format!("Touche ce lien :\n« {} ».", uri.link());
+    for text in [uri.encode(), uri.link(), message] {
+        assert_eq!(classify_qr(text), invite);
     }
-    .encode();
-    assert_eq!(
-        classify_qr(uri),
-        QrKind::Invite { server_url: "wss://relais:7878".into(), code: code.encode().to_string() }
-    );
+    assert!(uri.link().starts_with(&format!("https://{}/i/#", invite_page_host())));
+    let page = ot_core::INVITE_PAGE;
+    for cut in [format!("{page}#s=wss://r&c=ot2-court"), format!("lien : {page}#c=ot2-court !")] {
+        assert!(matches!(classify_qr(cut), QrKind::Invalid { .. }));
+    }
+    assert_eq!(classify_qr(page.into()), QrKind::Unknown, "fragment perdu en route");
     let qr = qr_code("oldtown://pair?s=wss://relais&c=ot1-…".into()).unwrap();
     assert_eq!(qr.modules.len(), (qr.size * qr.size) as usize);
     assert!(qr.modules.iter().any(|&m| m) && qr.modules.iter().any(|&m| !m));

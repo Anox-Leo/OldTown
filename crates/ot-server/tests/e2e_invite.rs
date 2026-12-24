@@ -20,6 +20,8 @@ struct Admin {
 
 async fn admin() -> Admin {
     let store = Store::in_memory().await.unwrap();
+    let owner = store.admin().await.unwrap().id;
+    store.rename_user(&owner, "Alice").await.unwrap();
     let a1 = add_device(&store, "alice-phone").await;
     let a2 = add_device(&store, "alice-laptop").await;
     make_group(&[&a1, &a2]);
@@ -50,7 +52,7 @@ async fn redeem(url: &str, code: &str, name: &str) -> (TestDevice, InviteRedeeme
     let redeemed =
         within(redeem_invite(url, &TlsRoots::default(), &identity, name, &parsed)).await.unwrap();
     let keyring = Arc::new(MemoryKeyring::new());
-    save_pending_invite(&*keyring, &parsed, &redeemed, name).unwrap();
+    save_pending_invite(&*keyring, &parsed, &redeemed, name, None).unwrap();
     let dev = TestDevice { id: redeemed.device_id.clone(), name: name.into(), identity, keyring };
     (dev, redeemed)
 }
@@ -93,6 +95,9 @@ async fn invited_person_is_certified_and_talks_both_ways() {
     assert!(invitation.uri.starts_with("oldtown://invite?s="));
     let uri = ot_core::InviteUri::parse(&invitation.uri).unwrap();
     assert_eq!(uri.code, invitation.code);
+    assert_eq!((uri.host.as_deref(), uri.guest.as_deref()), (Some("Alice"), Some("Bob")));
+    assert!(invitation.link.starts_with(ot_core::INVITE_PAGE));
+    assert_eq!(ot_core::InviteUri::parse(&invitation.link).unwrap(), uri);
 
     let (b1, redeemed) = redeem(&url, &invitation.code, "bob-phone").await;
     assert_eq!((&redeemed.user, &redeemed.inviter), (&invitation.user, &net.a[0].id));
@@ -106,7 +111,8 @@ async fn invited_person_is_certified_and_talks_both_ways() {
     assert_eq!((&user, name.as_str(), device_name.as_str()), (&bob, "Bob", "bob-phone"));
     assert_eq!(fingerprint, ot_core::crypto::fingerprint(&b1.identity.public_key()));
     let ev = wait_for(&mut eb1, |e| matches!(e, Event::Joined { .. })).await;
-    assert!(matches!(ev, Event::Joined { user } if user == bob));
+    let Event::Joined { user, inviter } = ev else { unreachable!() };
+    assert_eq!((user, inviter.as_ref()), (bob.clone(), Some(&alice)));
     assert!(within(cb1.group()).await.unwrap().is_some(), "groupe créé");
     assert!(b1.keyring.load_pending_invite().unwrap().is_none(), "invitation terminée");
     assert!(net.a[0].keyring.load_invites().unwrap().is_empty());
@@ -138,6 +144,19 @@ async fn invited_person_is_certified_and_talks_both_ways() {
     })
     .await;
     no_event(&mut ea2, |e| matches!(e, Event::DirectoryFork), Duration::from_millis(300)).await;
+    net.server.stop().await;
+}
+
+#[tokio::test]
+async fn an_unlinked_admin_is_not_given_as_the_inviter() {
+    let net = admin().await;
+    let url = net.server.url();
+    let (ca1, _ea1) = online(&net.a[0], &url).await;
+    let invitation = within(ca1.invite("Bob", Vec::new())).await.unwrap();
+    let (b1, _) = redeem(&url, &invitation.code, "bob-phone").await;
+    let (_cb1, mut eb1) = online(&b1, &url).await;
+    let ev = wait_for(&mut eb1, |e| matches!(e, Event::Joined { .. })).await;
+    assert!(matches!(ev, Event::Joined { inviter: None, .. }), "{ev:?}");
     net.server.stop().await;
 }
 

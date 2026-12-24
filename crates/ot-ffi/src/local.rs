@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ot_core::{
-    DeviceId, Identity, InviteCode, InviteUri, KeyringError, PairUri, StoreKeyring, TlsRoots, Ulid,
+    DeviceId, Identity, InviteCode, KeyringError, PairUri, StoreKeyring, TlsRoots, Ulid,
     valid_device_name,
 };
 use ot_proto::b64;
@@ -10,8 +10,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::types::millis;
 use crate::{
-    DeviceState, Group, OtError, ProfilePhotos, Received, SecretStore, UpdateState, on_runtime,
+    DeviceState, Group, InviteWait, OtError, ProfilePhotos, Received, SecretStore, UpdateState,
+    on_runtime,
 };
 
 pub(crate) const DEVICE: &str = "device.json";
@@ -320,6 +322,7 @@ pub async fn join_invite(
     code: String,
     name: String,
     kind: Option<String>,
+    host: Option<String>,
 ) -> Result<DeviceState, OtError> {
     on_runtime(async move {
         let kind = chosen_kind(kind)?;
@@ -336,22 +339,17 @@ pub async fn join_invite(
             });
         }
         let server_url = check_server_url(&server_url)?;
-        let uri = InviteUri::parse(&InviteUri { server_url, code }.encode())?;
-        let code = InviteCode::parse(&uri.code)
-            .map_err(|e| OtError::BadCode { message: e.to_string() })?;
+        let code =
+            InviteCode::parse(&code).map_err(|e| OtError::BadCode { message: e.to_string() })?;
         let identity = Identity::generate();
         let redeemed =
-            ot_core::redeem_invite(&uri.server_url, &TlsRoots::default(), &identity, &name, &code)
+            ot_core::redeem_invite(&server_url, &TlsRoots::default(), &identity, &name, &code)
                 .await?;
         local.forget()?;
         local.save_identity(&identity)?;
-        ot_core::save_pending_invite(&local.keyring(), &code, &redeemed, &name)?;
-        let device = DeviceState {
-            device_id: redeemed.device_id.to_string(),
-            name,
-            server_url: uri.server_url,
-            kind,
-        };
+        ot_core::save_pending_invite(&local.keyring(), &code, &redeemed, &name, host.as_deref())?;
+        let device =
+            DeviceState { device_id: redeemed.device_id.to_string(), name, server_url, kind };
         local.save_device(&device)?;
         Ok(device)
     })
@@ -398,9 +396,19 @@ pub fn clear_history(store: Arc<dyn SecretStore>) -> Result<(), OtError> {
 }
 
 #[uniffi::export]
-pub fn invite_pending(store: Arc<dyn SecretStore>) -> Result<bool, OtError> {
+pub fn pending_invite(store: Arc<dyn SecretStore>) -> Result<Option<InviteWait>, OtError> {
     use ot_core::Keyring;
-    Ok(Local::new(store).keyring().load_pending_invite()?.is_some())
+    let pending = Local::new(store).keyring().load_pending_invite()?;
+    Ok(pending
+        .map(|p| InviteWait { host: p.host.clone(), redeemed_at_ms: p.redeemed_at.map(millis) }))
+}
+
+#[uniffi::export]
+pub fn is_pending_invite(store: Arc<dyn SecretStore>, code: String) -> Result<bool, OtError> {
+    use ot_core::Keyring;
+    let Ok(code) = InviteCode::parse(&code) else { return Ok(false) };
+    let pending = Local::new(store).keyring().load_pending_invite()?;
+    Ok(pending.is_some_and(|p| p.is_for(&code)))
 }
 
 #[uniffi::export]

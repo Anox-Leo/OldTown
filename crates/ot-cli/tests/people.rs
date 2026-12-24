@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-use common::{admin, invite, line_starting, ot, ot_fails, ot_stdout, relay, service, spawn};
+use common::{
+    admin, finished, invite, line_starting, ot, ot_fails, ot_stdout, relay, service, spawn,
+};
 
 async fn received(home: &std::path::Path) -> serde_json::Value {
     let (_listen, mut lines) = spawn(home, &["listen", "--json"]);
@@ -12,6 +14,27 @@ async fn received(home: &std::path::Path) -> serde_json::Value {
         .await
         .expect("message reçu");
     serde_json::from_str(&line).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_link_of_an_earlier_version_still_lets_in() {
+    let root = TempDir::new().unwrap();
+    let (store, url) = relay(root.path()).await;
+    let alice = admin(&store, root.path(), &url).await;
+    let (child, mut lines) = spawn(&alice, &["admin", "invite", "Bob", "--link", "Alice"]);
+    let link = line_starting(&mut lines, ot_core::INVITE_PAGE).await;
+    assert!(link.ends_with("&h=Alice&g=Bob"), "{link}");
+    let bob = root.path().join("bob-cli");
+
+    let cut = ot_fails(&bob, &["invite", "join", ot_core::INVITE_PAGE, "--name", "bob-cli"]).await;
+    assert!(cut.contains("incomplet"), "{cut}");
+    let (_, query) = link.split_once('#').unwrap();
+    let (query, _) = query.split_once("&h=").unwrap();
+    let uri = format!("{}{query}", ot_core::INVITE_URI_PREFIX);
+    ot(&bob, &["invite", "join", &uri, "--name", "bob-cli"]).await;
+    finished(child).await;
+    let seen = ot_stdout(&bob, &["users"]).await;
+    assert!(seen.contains("Alice (admin)") && seen.contains("bob-cli"), "{seen}");
 }
 
 #[tokio::test]

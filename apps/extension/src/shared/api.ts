@@ -10,6 +10,7 @@ export interface DeviceView {
   serverUrl: string;
   kind?: ComputerKind;
   invited?: boolean;
+  welcomed?: boolean;
 }
 
 export interface PersonDeviceView {
@@ -58,7 +59,7 @@ export interface QrView {
 export type PendingView =
   | { kind: 'offer'; qr: QrView; text: string; expiresAt: string }
   | { kind: 'join' }
-  | { kind: 'invite' };
+  | { kind: 'invite'; host?: string; since?: number };
 
 export interface StateView {
   version: string;

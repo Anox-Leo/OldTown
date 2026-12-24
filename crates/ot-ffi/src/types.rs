@@ -376,7 +376,7 @@ pub enum Event {
     DirectoryFork,
     KeysChanged { user_id: String },
     PersonJoined { user_id: String, name: String, device_name: String, fingerprint: String },
-    Joined { user_id: String },
+    Joined { user_id: String, inviter: Option<String> },
     InviteFailed { reason: String },
     Read { user_id: String, until_ms: i64 },
     Profile { user_id: Option<String>, photo: Option<Vec<u8>> },
@@ -434,7 +434,14 @@ pub struct PersonInvite {
     pub user_id: String,
     pub code: String,
     pub uri: String,
+    pub link: String,
     pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InviteWait {
+    pub host: Option<String>,
+    pub redeemed_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -570,7 +577,7 @@ pub struct Sponsored {
 pub enum QrKind {
     Join { server_url: String, code: String },
     Sponsor { name: String, device_id: String },
-    Invite { server_url: String, code: String },
+    Invite { server_url: String, code: String, host: Option<String>, guest: Option<String> },
     Invalid { reason: String },
     Unknown,
 }
