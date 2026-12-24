@@ -38,8 +38,10 @@ class PhoneEntrance(private val context: Context) : Entrance {
         val store = RelayHub.store(context)
         when (entry) {
             is CodeEntry.Invite -> {
-                if (RelayHub.state.value.device != null && !RelayHub.leaveWait(context)) return@withContext
-                joinInvite(store, entry.server, entry.code, name, deviceCategory(context), entry.host)
+                val join: suspend () -> Unit = {
+                    joinInvite(store, entry.server, entry.code, name, deviceCategory(context), entry.host)
+                }
+                if (RelayHub.state.value.device == null) join() else if (!RelayHub.replaceWait(context, join)) return@withContext
                 forgetInvitation(entry.code)
             }
             is CodeEntry.Join -> join(store, entry.server, entry.code, name, deviceCategory(context))

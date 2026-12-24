@@ -347,6 +347,24 @@ object RelayHub {
         return true
     }
 
+    suspend fun replaceWait(context: Context, enter: suspend () -> Unit): Boolean {
+        stopAndWait(context)
+        if (withContext(Dispatchers.IO) { pendingInvite(store(context)) } == null) {
+            reload(context)
+            ensureStarted(context)
+            return false
+        }
+        try {
+            enter()
+        } catch (e: OtException) {
+            reload(context)
+            ensureStarted(context)
+            throw e
+        }
+        clearLocal(context)
+        return true
+    }
+
     private suspend fun stopAndWait(context: Context) {
         stop(context)
         withTimeoutOrNull(STOP_TIMEOUT_MS) {
@@ -357,14 +375,16 @@ object RelayHub {
 
     suspend fun forget(context: Context) {
         stopAndWait(context)
-        withContext(Dispatchers.IO) {
-            forgetDevice(store(context))
-            firstMessageBox(context).clear()
-        }
+        withContext(Dispatchers.IO) { forgetDevice(store(context)) }
+        clearLocal(context)
+        reload(context)
+    }
+
+    private suspend fun clearLocal(context: Context) {
+        withContext(Dispatchers.IO) { firstMessageBox(context).clear() }
         LostItems.clear(context)
         FirstMessageLoss.clear(context)
         _state.update { it.copy(lostItems = 0, pairingFailure = null, storageError = null, transfers = emptyList()) }
-        reload(context)
     }
 
     internal fun setPairingFailure(failure: PairingFailure?) = _state.update { it.copy(pairingFailure = failure) }

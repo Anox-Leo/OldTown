@@ -180,8 +180,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   des notifications, accessibilité). `openFrom` ignore un intent relancé
   depuis les applis récentes. Pendant l'attente, le lien déjà utilisé ne
   fait rien et un nouveau montre l'invitation (`linkOutcome`) ; [Entrer]
-  oublie alors l'attente (`RelayHub.leaveWait`, qui arrête le service, puis
-  revérifie qu'elle dure encore : on n'efface jamais un membre). Nom et
+  la prend alors avant d'oublier l'attente (`RelayHub.replaceWait`, qui
+  arrête le service, puis revérifie qu'elle dure encore : on n'efface jamais
+  un membre) : refusée ou hors ligne, la première invitation reste. Nom et
   catégorie sont devinés (`deviceName`, `deviceCategory`) ; un nom pris est
   réessayé avec « … 2 » à « … 4 » (`withFreeName`), puis demandé. Un code
   nu demande l'adresse, derrière « Coller le code » seulement. Boutons de
