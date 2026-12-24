@@ -29,6 +29,12 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   0022) : `pair_offer` côté nouvel appareil, `sponsor` côté parrain (trame
   `pair_register`, réponse en schéma `0x04`). Formats texte des QR et
   classement texte/lien dans `uri.rs`.
+- Lien d'invitation (note 0092, `uri.rs`) : `InviteUri::link` (`https`, la
+  page `INVITE_PAGE`) et `encode` (`oldtown://invite`), même requête ;
+  `find` le cherche dans un message entier. Les prénoms ne sont pas signés
+  (`is_shown_name` : affichage seulement) ; `Event::Joined.inviter` vient
+  de l'annuaire vérifié. Cas partagés avec la page :
+  `apps/shared/invite-links.json`.
 - Livraison au moins une fois : un message n'est acquitté qu'après avoir été
   remis à l'appli (ou rejeté définitivement, ou mis en quarantaine dans le
   `Keyring`), et `Dedup` écarte les doublons.

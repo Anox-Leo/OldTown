@@ -148,11 +148,13 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 On a group member, run `ot pair new --qr` (or, from a phone already set up,
-*Mes appareils* → *Ajouter un appareil*); in the app, say whether it is a
-phone or a tablet, pick a name and scan the QR code (*Scanner le QR*), or
-paste the copied code (*Saisir le code*). Accept notifications, photos and
-videos, and the battery optimization exemption: the app keeps a connection
-to the relay to receive messages.
+*Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*); in the
+app, *J'ai déjà OldTown sur un autre appareil*, then scan the QR code, or
+paste the copied code (*Coller le code*). The app guesses the device's name
+and whether it is a phone or a tablet; both can be changed later in *Mes
+appareils*. Then tap *Me prévenir* to accept notifications and the battery
+optimization exemption: the app keeps a connection to the relay to receive
+messages.
 
 ### 4. Chrome or Brave extension
 
@@ -165,10 +167,12 @@ cd apps/extension && npm ci && npm run build      # output: dist/extension
 ```
 
 Open `chrome://extensions` (or `brave://extensions`), enable *Developer
-mode*, *Load unpacked*, pick `dist/extension`. In the popup, enter the relay
-URL, say whether the computer is a laptop or a desktop, pick a name, then
-*Afficher un QR à scanner* (show a QR code); on the phone, *Mes appareils*
-→ *Ajouter un appareil* (my devices → add a device) and scan it.
+mode*, *Load unpacked*, pick `dist/extension`. A welcome tab opens:
+*OldTown est sur mon téléphone*, then show the camera the QR code of the
+phone (*Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*).
+Without a camera, *Pas de caméra*: copy the address shown by the phone
+under *Scanner le nouvel appareil*, then scan the computer's QR code with
+the phone.
 
 ### 5. More computers with the command line
 
@@ -195,13 +199,13 @@ device; the others adopt it by themselves:
 
 Invite someone from an admin device:
 
-- **Android**: settings → *Administration* → *Inviter*: a QR code to scan
-  in person, or a link to send;
+- **Android**: settings → *Administration* → *Inviter*: a message to send
+  with its link, or a QR code to scan in person;
 - **extension**: settings → *Ouvrir l'administration*;
 - **command line**:
 
 ```sh
-ot admin invite Bob --link Alice     # prints an oldtown://invite?… link (and --qr)
+ot admin invite Bob --link Alice     # prints a web link (and --qr)
 ```
 
 The invitation holds a secret: give it to Bob only. Bob follows
@@ -246,20 +250,19 @@ target: `OT_DIAG_TO` (my devices) or `OT_DIAG_TO_USER` (people).
 
 ### Join someone's OldTown
 
-Someone who runs OldTown sent you an invitation: a QR code, or an
-`oldtown://invite?…` link. It is valid 48 hours, once, and holds a secret:
-do not share it.
+Someone who runs OldTown sent you an invitation: a link, or its QR code.
+It is valid 48 hours, once, and holds a secret: do not share it.
 
-1. Install the Android app or the extension (sections 3 and 4, or the
-   files your host gives you).
-2. **Android**: on the first screen, say whether it is a phone or a
-   tablet and pick a name, then scan the QR code (*Scanner le QR*), or
-   paste the link (*Saisir le code*). A link opened from a text message
-   fills it in; nothing is sent before you tap *Rejoindre*. **Extension**:
-   *J'ai reçu une invitation*, then paste the link.
-3. Wait for the admin's device to welcome you (it must be online). The
-   admin sees your device's name and a short fingerprint: compare it aloud
-   if you can.
+1. **On an Android phone**, open the link: the page shows what to tap to
+   install the app from this repository's latest release, then *Entrer
+   dans OldTown*. **On a computer**, the page shows a QR code for your
+   phone, or the way to the extension: *J'ai reçu une invitation*, then
+   *Coller mon invitation*.
+2. Tap *Entrer*: nothing is sent before.
+3. Wait for the admin's device to welcome you (it must be online). On
+   Android, you can already write a first message: it leaves by itself.
+   The admin sees your device's name and a short fingerprint: compare it
+   aloud if you can.
 
 Your other devices then join your own group as usual (sections 3 to 5).
 The admin sees who writes to you and when, never what.
@@ -393,6 +396,7 @@ revoke it on the relay. Threat model and limits: [SECURITY.md](SECURITY.md).
 | `crates/ot-wasm` | The client core compiled to WebAssembly for the extension |
 | `apps/android` | Android app (Kotlin, Jetpack Compose) |
 | `apps/extension` | Chrome extension (Manifest V3, Angular, TypeScript protocol client) |
+| `apps/site` | Invitation page (static, hosted on Netlify). It never sends the invitation anywhere: the link carries it after the `#`. A fork that signs its own app hosts its own page: change the address in `crates/ot-core/src/uri.rs`, `apps/site/i/invite.js` and `apps/android/app/build.gradle.kts`, and the certificate in `apps/site/.well-known/assetlinks.json` |
 | `deploy/` | systemd units, Caddyfile, Docker image and compose file |
 | `assets/diagrams/` | PlantUML sources of the diagrams above |
 

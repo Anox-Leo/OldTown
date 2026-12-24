@@ -19,7 +19,8 @@ appareils, `muted` des services), `refresh_directory`, envois à une
 personne (`send_text_to_user`, `send_file_to_user`, l'élément porte
 `to_user` et `to_device`), `admin_root(create)` (D51 : adopte une racine
 publiée, ne la crée que si `create`), administration, invitation
-(`join_invite`, `invite_pending`), non-lus (`opened`, `mark_opened`).
+(`join_invite`, `pending_invite`, `is_pending_invite`, `invite_page_host` ;
+une invitation en attente n'est remplacée qu'une fois la suivante acceptée), non-lus (`opened`, `mark_opened`).
 Lu partout (note 0079) : `OtClient::start` reçoit les capacités que
 l'appli sait afficher (`read-v1`…) ; `mark_read` range l'ouverture et, si
 elle avance, prévient mes autres appareils ; un « lu » reçu met à jour

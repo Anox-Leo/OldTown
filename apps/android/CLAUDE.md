@@ -138,10 +138,10 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   bouton radio, renommer (`renameDevice`), retirer (`removeDevice` :
   nouvelle clé et révocation ; un appareil ne se retire pas lui-même,
   on le retire depuis un autre), ajouter ; pour l'admin, « Ligne de
-  commande » et « Inconnus du groupe ». Confirmations
+  commande » et « Appareils inconnus ». Confirmations
   en une phrase, pronom selon la catégorie (`pronoun`). Plus de
-  « Joignable » ni de choix de catégorie dans les écrans (notes 0079,
-  0084). Réglages (`ui/SettingsScreen`, sections par
+  « Joignable » (note 0079) ; la catégorie se corrige dans « Renommer »
+  (note 0093, `deviceEdit`, `saveEdit` : seulement ce qui change). Réglages (`ui/SettingsScreen`, sections par
   `settingsSections`) : pour tous, téléphone (notifications, batterie),
   services, apparence (« Système », « Nuit », « Parchemin »,
   `AppearanceStore`, préférence locale), historique ; l'admin a en plus
@@ -157,10 +157,12 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `Event.Profile` et à chaque lecture de l'annuaire) remplacent la lettre
   de l'avatar d'une personne (`photoOf`, `channelPhoto`) : accueil,
   en-tête de la conversation, feuille de partage. Administration dans
-  `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
+  `ui/admin` (personnes, inviter par lien `https` ou QR code, liens en interrupteurs,
   appareil de service). « Ajouter un appareil » (`ui/AddDeviceScreen`)
   montre un QR code et « Copier le code » (le lien complet), ou scanne
-  celui du nouvel appareil. Rien n'est demandé à l'entrée : notifications
+  celui du nouvel appareil, avec l'adresse à y recopier
+  (`addressToCopy`). Luminosité au maximum tant qu'un QR code est affiché
+  (`pairing/FullBrightness`). Rien n'est demandé à l'entrée : notifications
   puis batterie à l'appui sur « Me prévenir » (plus bas), photos et vidéos
   par la galerie, caméra au scan.
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
@@ -311,7 +313,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `@After` n'efface rien si le test a été sauté.
 - **Captures** (Roborazzi sur Robolectric, sous JVM) : `screens/ScreensCaptureTest`
   rend les écrans avec les données fictives de `screens/Sample` (Alice, Bob),
-  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée et de l'attente. `./gradlew recordRoborazziDebug --tests
+  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée et de l'attente,
+  `InviteCaptureTest` ceux de l'invitation et des appareils. `./gradlew recordRoborazziDebug --tests
   '*ScreensCaptureTest*'` écrit les PNG dans `app/build/outputs/roborazzi`
   (non versionnés) ; `test` ne fait que les rendre. Un écran ne lance pas
   d'appel réseau dans sa composition : la présence passe par

@@ -99,7 +99,7 @@ l'interface.
   (`badge`, `totalUnread`) : « ! » pour un refus du relais ou après
   2 minutes sans connexion, sinon le ✓ d'un envoi 2 s, sinon le nombre de
   non-lus des personnes et de mes appareils (pas des services). Avatar (type déclaré au relais, note 0068 : l'extension
-  déclare `laptop` ou `desktop`, choisi à l'appairage, note 0084 ; sans type, pictogramme neutre ; couleur tirée de l'id :
+  déclare `laptop` à l'entrée, corrigeable dans « Renommer », note 0093 ; sans type, pictogramme neutre ; couleur tirée de l'id :
   `devices.ts`) et dernier message ; un clic ouvre la conversation
   (`chat.ts`, canal ouvert = `recipient`) : flèche de retour, présence
   (`channelOnline` : `devices` et `refresh-directory` toutes les 15 s),
@@ -136,13 +136,15 @@ l'interface.
   réglages de l'admin). **Réglages** (`options.html`, H2) : « Mes
   appareils », une seule liste (`my-devices.ts`, règle `myDevices`) avec
   le principal (radio, confirmation), renommer (`rename-device` :
-  `device_update {name}`, `renameMember`, journal) et retirer, puis
+  `device_update {name}`, `renameMember`, journal) et corriger la catégorie
+  (`update-device {kind}`), en n'envoyant que ce qui change (`deviceEdit`,
+  `saveEdit`), et retirer, puis
   « Oublier cet appareil » ; services, apparence, raccourcis, historique.
   L'admin a en plus `admin-settings.ts` : cet appareil et l'URL du relais,
-  annuaire, inconnus du groupe, ligne de commande, administration,
+  annuaire, appareils inconnus, ligne de commande, administration,
   version. Plus de section des codes ni de « Nouvelle clé de groupe ».
-  Page `admin.html` (admin seulement) : inviter,
-  personnes, grille du réseau (une case par paire, les deux sens), services.
+  Page `admin.html` (admin seulement) : inviter (message entier à copier,
+  lien, QR code, code replié), personnes, grille du réseau (une case par paire, les deux sens), services.
 - **Élément reçu perdu** (note 0067) : il est acquitté quoi qu'il arrive,
   comme dans `ot-core`. Un échec de son traitement (stockage) est réessayé
   trois fois, puis compté (`lostItems`) et signalé dans la popup jusqu'à

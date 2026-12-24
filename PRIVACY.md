@@ -1,6 +1,6 @@
 # Privacy policy of the OldTown extension
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-24.
 
 OldTown sends texts, links and files between a person's own devices and
 the people they are linked to, through a relay chosen by the user (their
@@ -13,7 +13,8 @@ advertising and no tracking.
 | Data | Why | Where it goes |
 | --- | --- | --- |
 | Texts, links, page addresses, images and files you choose to send, and those you receive | To deliver them | End-to-end encrypted to the recipients, through the relay, which cannot read them |
-| The clipboard | Read only on the *send the clipboard* shortcut; written when you copy an item or receive a one-time code | Same as above when sent |
+| The clipboard | Read only on the *send the clipboard* shortcut and on *Coller mon invitation* (paste my invitation); written when you copy an item or receive a one-time code | Same as above when sent; an invitation is read locally, then sent to its relay when you enter |
+| The camera | Only after a click on *Allumer la caméra*, to read the QR code of your phone; turned off as soon as it is read, or when you leave the page | Images are decoded locally, never stored nor sent |
 | One-time codes relayed to you | To copy them and, if you allowed it, fill the code field of the active page | Stay in your browser; the page's address is compared with the sender's site locally |
 | Names of people and devices, optional profile photo | To show who writes | Names are visible to the relay; the photo is end-to-end encrypted |
 | Encryption keys and recent history | To work and to show conversations | Stay in your browser, encrypted at rest |
