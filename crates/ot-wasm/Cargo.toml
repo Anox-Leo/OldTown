@@ -19,6 +19,7 @@ ot-proto.workspace = true
 getrandom = { workspace = true, features = ["wasm_js"] }
 js-sys.workspace = true
 qrcode.workspace = true
+rqrr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

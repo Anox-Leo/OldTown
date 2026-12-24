@@ -13,14 +13,16 @@ l'interface.
   `transfer.ts` les fichiers, sans API Chrome), `src/offscreen/` (copie
   dans le presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
-  `src/app/` (popup, réglages et administration, Angular), `src/shared/` (`api.ts` messages
+  `src/app/` (popup, réglages et administration, Angular ; page d'accueil
+  dans `src/app/welcome/`), `src/shared/` (`api.ts` messages
   interface ↔ service worker, `files.ts` adresses des fichiers reçus,
   `opfs.ts` fichiers, `origins.ts` permissions d'hôte), `src/wasm/` (liaisons générées par
   `npm run wasm`, **jamais versionnées**), `test/` (tests du service worker sous Node),
   `manifest.json`, `scripts/` (build).
 - **Build** : `npm run build` = WebAssembly (`cargo build --profile wasm`
   puis `wasm-bindgen --target web`), `ng build` (popup `index.html`,
-  réglages `options.html`, administration `admin.html`), puis esbuild pour `background.js`,
+  réglages `options.html`, administration `admin.html`, accueil
+  `welcome.html`, copies d'`index.html`), puis esbuild pour `background.js`,
   `offscreen.js` et `send.js`. Résultat non empaqueté : `dist/extension`.
   `npm run deploy -- <dossier>` (`scripts/deploy.sh`) construit et copie
   dans le dossier chargé par le navigateur (jamais de chemin personnel dans
@@ -39,6 +41,26 @@ l'interface.
   retire `key`, `publish-store.mts` envoie (workflow `web-store.yml`).
   Une permission obligatoire de plus désactiverait l'extension jusqu'à
   l'accord de la personne : toute nouvelle permission est optionnelle.
+- **Accueil** (`welcome.html`, `src/app/welcome/`) : ouvert par
+  `onInstalled` à l'installation seulement, sans appareil configuré
+  (`opensWelcome`) ; la popup non configurée n'a que « Commencer »
+  (`start.ts`), qui ouvre ou retrouve cet onglet (`openWelcome`,
+  `runtime.getContexts`, sans permission). Trois chemins : téléphone
+  (`phone.ts`, caméra), sans caméra (`computer.ts`, QR code à viser, ou
+  code tapé), invitation (`invitation.ts`) ; puis l'attente
+  (`pairing.ts`) et la fin (`done.ts`). Règles pures dans
+  `shared/onboarding.ts` (adresse, noms, échéance de 48 h).
+  La page charge elle-même `ot-wasm`, à la demande (`reader.ts`), pour les
+  seules fonctions pures `decodeQr` et `parseInvite` : clés, coffre et
+  connexion restent au service worker. Caméra (`scanner.ts`) : dix images
+  par seconde au plus, une fois l'image entière réduite à 640 px, une fois
+  son centre sans réduction ; flux coupé dès la lecture, au départ de
+  l'écran et onglet masqué. Chrome demande l'accès dans l'onglet : aucune
+  permission dans le manifeste (`test/onboarding.test.ts`). Un nom
+  d'appareil déjà pris est réessayé avec « 2 » à « 4 » (`nameAttempts`),
+  puis demandé.
+  Mots de l'interface : « QR code », « cryptés » ; jamais relais, clé,
+  jeton, URL, parrain, certificat ni groupe.
 - **Un seul propriétaire de la connexion** (note 0009) : le service worker.
   La popup et les réglages passent par `chrome.runtime.sendMessage` et un
   port (`POPUP_PORT`, état poussé ; pas de notification tant qu'il est
@@ -204,7 +226,8 @@ l'interface.
   (`test/frames.test.ts`) ; les vecteurs de `ot-crypto` sont rejoués
   (`test/vectors.test.ts`).
 - **Permissions** (`manifest.json`) : `activeTab`, `alarms`,
-  `clipboardRead` (raccourci « presse-papiers » seulement),
+  `clipboardRead` (raccourci « presse-papiers » et « Coller mon
+  invitation », sur un geste),
   `contextMenus`, `downloads` (« Enregistrer sous » d'un fichier reçu,
   note 0087), `notifications`, `offscreen`, `scripting` (remplissage
   des codes, note 0045), `storage` ;
@@ -228,6 +251,7 @@ l'interface.
   la sert en local et la rend dans Chromium sans service worker : un faux
   `chrome` (`scripts/capture/fake-chrome.mjs`) pousse l'état et répond aux
   requêtes d'après les scénarios de `scripts/capture/scenarios.mjs`
+  (`welcome(…)` pour l'accueil, avec presse-papiers et caméra simulés)
   (données fictives : Alice, Bob), en nuit et en parchemin. PNG dans
   `captures/`, jamais versionnés. `npm run capture -- accueil` pour un seul
   scénario, `--no-build` pour réutiliser la construction. Navigateur une

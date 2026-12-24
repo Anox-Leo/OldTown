@@ -38,6 +38,7 @@ import type {
 } from '../shared/api';
 import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
+import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import {
@@ -788,17 +789,19 @@ export class Engine {
     this.ensureNotInGroup();
     const join = JSON.parse(parseJoin(text)) as { server_url: string | null; code: string };
     const url = checkServerUrl(join.server_url ?? serverUrl);
-    const deviceName = name.trim();
     await this.resetDevice();
     this.vault.ensureIdentity();
     await this.persistVault();
     let redeemed: { device_id: string; sponsor: string };
+    let deviceName: string;
     try {
-      redeemed = await this.redeem(
-        url,
-        (nonce) => this.vault.pairRedeemFrame(nonce, join.code, deviceName),
-        (f) =>
-          f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+      [deviceName, redeemed] = await this.withFreeName(name, (attempt) =>
+        this.redeem(
+          url,
+          (nonce) => this.vault.pairRedeemFrame(nonce, join.code, attempt),
+          (f) =>
+            f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+        ),
       );
     } catch (e) {
       await this.resetDevice();
@@ -863,6 +866,23 @@ export class Engine {
     this.startClient();
     this.changed();
     return this.state();
+  }
+
+  private async withFreeName<T>(
+    name: string,
+    redeem: (attempt: string) => Promise<T>,
+  ): Promise<[string, T]> {
+    const [first = '', ...others] = nameAttempts(name);
+    let attempt = first;
+    for (const next of others) {
+      try {
+        return [attempt, await redeem(attempt)];
+      } catch (e) {
+        if (kindOf(e) !== 'name_taken') throw e;
+        attempt = next;
+      }
+    }
+    return [attempt, await redeem(attempt)];
   }
 
   private redeem<T>(

@@ -12,11 +12,13 @@ import {
   userChannel,
 } from '../shared/api';
 import { humanSize } from '../shared/format';
+import { opensWelcome } from '../shared/onboarding';
 import { postSummary } from '../shared/post';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
 import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath, saveName } from '../shared/files';
+import { openWelcome } from '../shared/welcome-tab';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
@@ -156,13 +158,20 @@ self.addEventListener('fetch', (fetchEvent) => {
   );
 });
 
-chrome.runtime.onInstalled.addListener(() => void wake());
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  void wake();
+  void welcome(reason).catch((e: unknown) => log('onglet d’accueil', e));
+});
 chrome.runtime.onStartup.addListener(() => void wake());
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== KEEPALIVE_ALARM) return;
   void wake();
   void updater.check().catch(updateFailed);
 });
+
+async function welcome(reason: string): Promise<void> {
+  if (opensWelcome(reason, (await engine()).state().phase)) await openWelcome();
+}
 
 async function wake(): Promise<void> {
   await chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });

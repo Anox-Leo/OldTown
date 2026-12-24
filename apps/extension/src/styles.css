@@ -148,3 +148,141 @@ label {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
+
+body {
+  --draw-sky: var(--grouped);
+  --draw-far: var(--border);
+  --draw-ground: var(--input-border);
+  --draw-frame: color-mix(in srgb, var(--tile) 82%, var(--on-avatar));
+  --draw-unlit: color-mix(in srgb, var(--tile) 65%, var(--on-avatar));
+  --draw-soft: color-mix(in srgb, var(--tile) 14%, var(--on-avatar));
+  --draw-glass: color-mix(in srgb, var(--tile) 45%, black);
+  --draw-flap: color-mix(in srgb, var(--mark) 80%, black);
+  --draw-hand: color-mix(in srgb, var(--mark) 20%, var(--on-avatar));
+}
+
+body.welcome {
+  min-height: 100vh;
+  font-size: var(--text-title);
+}
+
+body.welcome h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+body.welcome p {
+  margin: 0;
+}
+
+body.welcome label {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+body.welcome input,
+body.welcome textarea {
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+}
+
+body.welcome .split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+body.welcome .split > app-drawing {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+body.welcome .column {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  max-width: 540px;
+  padding: 72px 64px;
+}
+
+body.welcome .full {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-height: 100vh;
+  padding: 64px 32px 40px;
+  text-align: center;
+}
+
+body.welcome form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 400px;
+  text-align: left;
+}
+
+body.welcome app-error-state {
+  --text-small: var(--text-body);
+}
+
+body.welcome .actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+body.welcome .split button:not(app-error-state *),
+body.welcome .full button:not(app-error-state *) {
+  min-height: 54px;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--grouped);
+  font-weight: 600;
+}
+
+body.welcome .actions .primary {
+  min-width: 300px;
+}
+
+body.welcome button.primary:not(app-error-state *) {
+  background: var(--primary);
+}
+
+body.welcome button.link:not(app-error-state *) {
+  min-height: 32px;
+  padding: 4px 8px;
+  background: none;
+}
+
+body.welcome .back {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  font-weight: 600;
+}
+
+@media (max-width: 860px) {
+  body.welcome .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.welcome .split > app-drawing {
+    display: none;
+  }
+
+  body.welcome .column {
+    max-width: none;
+    padding: 72px 24px 40px;
+  }
+}
