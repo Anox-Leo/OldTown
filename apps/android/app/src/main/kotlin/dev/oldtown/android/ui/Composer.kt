@@ -73,10 +73,11 @@ fun Composer(
     galleryOpen: Boolean,
     onClip: () -> Unit,
     focus: FocusRequester,
+    initialText: String = "",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable(channel) { mutableStateOf("") }
+    var text by rememberSaveable(channel) { mutableStateOf(initialText) }
     var error by remember { mutableStateOf<UserError?>(null) }
     var waiting by rememberSaveable(channel) { mutableStateOf<String?>(null) }
     val ready = hub.group != null

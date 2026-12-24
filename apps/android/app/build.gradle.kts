@@ -47,6 +47,7 @@ android {
         versionName = "1.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += rustAbis }
+        manifestPlaceholders["inviteHost"] = "oldtown-app.netlify.app"
     }
 
     val signing = localProps.getProperty("oldtown.signing.storeFile")?.let { path ->

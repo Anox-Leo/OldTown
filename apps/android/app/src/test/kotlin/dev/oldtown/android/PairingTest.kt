@@ -19,7 +19,7 @@ class PairingTest {
     @Test
     fun aCopiedLinkCarriesTheServer() {
         assertEquals(CodeEntry.Join("wss://relais:7878", "ot1-abc"), readCode(" oldtown://pair?x ", "", ::classify))
-        assertEquals(CodeEntry.Invite("wss://relais:7878", "inv-abc", "Alice"), readCode("oldtown://invite?x", "", ::classify))
+        assertEquals(CodeEntry.Invite("wss://relais:7878", "inv-abc", "Alice", "Bob"), readCode("oldtown://invite?x", "", ::classify))
     }
 
     @Test
@@ -38,13 +38,7 @@ class PairingTest {
     }
 
     @Test
-    fun photosAndVideosAreAskedWithTheNotifications() {
-        val media = listOf(
-            Manifest.permission.POST_NOTIFICATIONS,
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO,
-        )
-        assertEquals(media, permissionsToAsk(33))
-        assertEquals(media + Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED, permissionsToAsk(34))
+    fun onlyNotificationsAreAskedByTheCard() {
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), permissionsToAsk())
     }
 }
