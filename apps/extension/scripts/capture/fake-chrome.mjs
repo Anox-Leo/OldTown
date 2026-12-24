@@ -1,4 +1,14 @@
-export function installFakeChrome({ theme, state, items, replies, failures, granted }) {
+export function installFakeChrome({
+  theme,
+  state,
+  items,
+  replies,
+  failures,
+  granted,
+  pinned,
+  clipboard,
+  camera,
+}) {
   localStorage.setItem('theme', theme);
   const listeners = [];
   const port = {
@@ -28,8 +38,39 @@ export function installFakeChrome({ theme, state, items, replies, failures, gran
       getURL: (path) => `/${path}`,
     },
     tabs: { create: async () => ({}) },
-    windows: { create: async () => ({}) },
+    windows: { create: async () => ({}), update: noop },
     permissions: { contains: async () => granted, request: async () => granted },
-    action: { openPopup: noop },
+    action: { openPopup: noop, getUserSettings: async () => ({ isOnToolbar: pinned }) },
   };
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      writeText: noop,
+      readText: async () => {
+        if (clipboard === undefined) throw new Error('lecture refusée');
+        return clipboard;
+      },
+    },
+  });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: {
+      getUserMedia: async () => {
+        if (!camera) throw new Error('caméra absente');
+        const canvas = document.createElement('canvas');
+        canvas.width = 1280;
+        canvas.height = 960;
+        const ctx = canvas.getContext('2d');
+        const paint = () => {
+          ctx.fillStyle = '#6d7389';
+          ctx.fillRect(0, 0, 1280, 960);
+          ctx.fillStyle = '#10121f';
+          ctx.fillRect(430, 160, 420, 800);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(480, 330, 320, 320);
+        };
+        paint();
+        setInterval(paint, 100);
+        return canvas.captureStream(10);
+      },
+    },
+  });
 }

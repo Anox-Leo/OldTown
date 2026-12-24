@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ const types = {
   '.png': 'image/png',
   '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
 };
 
 const args = process.argv.slice(2);
@@ -46,6 +47,7 @@ if (!args.includes('--no-build')) {
     copyFileSync(path.join(app, 'src/pages', page), path.join(root, page));
   }
   copyFileSync(path.join(app, 'src/tokens.css'), path.join(root, 'tokens.css'));
+  cpSync(path.join(app, 'src/wasm'), path.join(root, 'wasm'), { recursive: true });
 }
 
 const server = createServer((req, res) => {
@@ -79,7 +81,8 @@ for (const scenario of chosen) {
       locale: 'fr-FR',
       timezoneId: 'Europe/Paris',
     });
-    await page.clock.setFixedTime(now);
+    if (scenario.clock) await page.clock.install({ time: now });
+    else await page.clock.setFixedTime(now);
     page.on('pageerror', (e) => {
       failed = true;
       console.error(`${scenario.name} (${label}) : ${e.message}`);
@@ -91,6 +94,9 @@ for (const scenario of chosen) {
       replies: withThumbs(scenario.replies ?? {}),
       failures: scenario.failures ?? {},
       granted: scenario.granted ?? true,
+      pinned: scenario.pinned ?? true,
+      clipboard: scenario.clipboard,
+      camera: scenario.camera ?? false,
     });
     await page.goto(`${base}/${scenario.page ?? 'index.html'}`);
     await page.waitForSelector(scenario.ready ?? 'app-root > *');

@@ -214,19 +214,113 @@ function settings(name, over, act) {
   };
 }
 
+const unconfigured = {
+  ...ready,
+  phase: 'unconfigured',
+  device: undefined,
+  group: undefined,
+  people: [],
+  me: undefined,
+  connection: 'offline',
+};
+
+const pairing = {
+  ...unconfigured,
+  phase: 'pairing',
+  device: { id: 'dev_mac', name: 'Chrome Mac', serverUrl: 'wss://relais.exemple.net' },
+  connection: 'online',
+};
+
+const invited = {
+  ...pairing,
+  device: { ...pairing.device, invited: true },
+  pending: { kind: 'invite', host: 'Alice', since: now - 60_000 },
+};
+
+const INVITE =
+  'Je t’invite sur OldTown. Touche ce lien : oldtown://invite?' +
+  's=wss://relais.exemple.net:7878' +
+  '&c=ot2-ae4tqnzwgu2dgmrrgbqxk5dsmuqgs3twmvxhi2lpnyqwk3lqojsws3tumuqgm2ldoruxm' +
+  '&h=Alice&g=Camille';
+
+const PRETEND_QR = pretendQr();
+
+function pretendQr() {
+  const size = 29;
+  const modules = Array.from({ length: size * size }, (_, i) => ((i * 48271) % 997) % 2);
+  return { size, modules };
+}
+
+const toPhone = (page) => page.click('text=OldTown est sur mon téléphone');
+const toComputer = async (page) => {
+  await toPhone(page);
+  await page.click('text=Pas de caméra');
+};
+const toCode = async (page) => {
+  await toComputer(page);
+  await page.click('text=J’ai un code');
+};
+const toInvitation = (page) => page.click('text=J’ai reçu une invitation');
+
+const welcome = (name, scenario = {}) => ({
+  name,
+  page: 'welcome.html',
+  width: 1200,
+  height: 760,
+  state: unconfigured,
+  ready: 'app-welcome > *',
+  ...scenario,
+});
+
 export const scenarios = [
-  {
-    name: 'appairage',
-    state: {
-      ...ready,
-      phase: 'unconfigured',
-      device: undefined,
-      group: undefined,
-      people: [],
-      me: undefined,
-      connection: 'offline',
+  { name: 'commencer', state: unconfigured },
+  { name: 'commencer-attente', state: invited },
+  { name: 'commencer-suite', state: { ...pairing, pending: { kind: 'join' } } },
+  welcome('accueil-bienvenue'),
+  welcome('accueil-ni-l-un-ni-l-autre', { act: (page) => page.click('text=Ni l’un ni l’autre') }),
+  welcome('accueil-telephone', { act: toPhone }),
+  welcome('accueil-camera', {
+    camera: true,
+    act: async (page) => {
+      await toPhone(page);
+      await page.click('text=Allumer la caméra');
+      await page.waitForFunction(() => document.querySelector('video')?.videoWidth);
+      await page.waitForTimeout(400);
     },
-  },
+  }),
+  welcome('accueil-sans-camera', { act: toComputer }),
+  welcome('accueil-qr', {
+    state: {
+      ...pairing,
+      pending: { kind: 'offer', qr: PRETEND_QR, text: '', expiresAt: at(-9) },
+    },
+  }),
+  welcome('accueil-code', { act: toCode }),
+  welcome('accueil-invitation', { act: toInvitation }),
+  welcome('accueil-invitation-collee', {
+    clipboard: INVITE,
+    act: async (page) => {
+      await toInvitation(page);
+      await page.click('text=Coller mon invitation');
+      await page.waitForSelector('text=vous');
+    },
+  }),
+  welcome('accueil-invitation-champ', {
+    act: async (page) => {
+      await toInvitation(page);
+      await page.click('text=Coller mon invitation');
+      await page.waitForSelector('#invite');
+    },
+  }),
+  welcome('accueil-instant', { state: { ...pairing, pending: { kind: 'join' } } }),
+  welcome('accueil-ouvrez-telephone', {
+    state: { ...pairing, pending: { kind: 'join' } },
+    clock: true,
+    act: (page) => page.clock.runFor(11_000),
+  }),
+  welcome('accueil-attente', { state: invited }),
+  welcome('accueil-pret', { state: ready }),
+  welcome('accueil-pret-epingler', { state: ready, pinned: false }),
   { name: 'accueil', state: ready, items, replies: { devices: relay } },
   { name: 'accueil-photos', state: ready, items, replies: { devices: relay, photos } },
   {
@@ -471,25 +565,6 @@ const failedUpload = {
   errorKind: 'interrupted',
 };
 
-const unconfigured = {
-  ...ready,
-  phase: 'unconfigured',
-  device: undefined,
-  group: undefined,
-  people: [],
-  me: undefined,
-  connection: 'offline',
-};
-
-const pairing = {
-  ...ready,
-  phase: 'pairing',
-  group: undefined,
-  people: [],
-  me: undefined,
-  connection: 'online',
-};
-
 const offline = {
   connection: 'offline',
   offlineSince: now - 5 * 60_000,
@@ -569,31 +644,43 @@ scenarios.push(
     ],
     act: openBob,
   },
-  {
-    name: 'erreur-appairage',
-    state: unconfigured,
-    failures: {
-      'setup-code': { kind: 'offline', error: 'connexion au relais impossible' },
-    },
+  welcome('accueil-hors-ligne', {
+    failures: { 'setup-code': { kind: 'offline', error: 'connexion au relais impossible' } },
     act: async (page) => {
-      await page.click("text=J'ai un code d'appairage");
+      await toCode(page);
       await page.fill('#code', 'ot1-abcd');
-      await page.click('button.primary.wide');
+      await page.fill('#address', 'oldtown.exemple.net');
+      await page.click('form .primary');
       await page.waitForSelector('app-error-state');
     },
-  },
-  {
-    name: 'erreur-appairage-adresse',
-    state: unconfigured,
-    failures: {
-      'setup-offer': { kind: 'bad_url', error: 'URL du relais invalide' },
-    },
+  }),
+  welcome('accueil-nom-pris', {
+    failures: { 'setup-code': { kind: 'name_taken', error: 'nom déjà pris' } },
     act: async (page) => {
-      await page.fill('#url', 'relais');
-      await page.click('button.primary.wide');
+      await toCode(page);
+      await page.fill('#code', 'oldtown://pair?s=wss://relais.exemple.net&c=ot1-abcd');
+      await page.click('form .primary');
+      await page.waitForSelector('#name');
+    },
+  }),
+  welcome('accueil-trop-d-appareils', {
+    failures: { 'setup-code': { kind: 'too_many_devices', error: 'quota' } },
+    act: async (page) => {
+      await toCode(page);
+      await page.fill('#code', 'oldtown://pair?s=wss://relais.exemple.net&c=ot1-abcd');
+      await page.click('form .primary');
       await page.waitForSelector('app-error-state');
     },
-  },
+  }),
+  welcome('accueil-adresse-invalide', {
+    failures: { 'setup-offer': { kind: 'bad_url', error: 'adresse invalide' } },
+    act: async (page) => {
+      await toComputer(page);
+      await page.fill('#address', 'oldtown exemple');
+      await page.click('form .primary');
+      await page.waitForSelector('app-error-state');
+    },
+  }),
   {
     name: 'erreur-cles',
     state: {
@@ -602,16 +689,30 @@ scenarios.push(
       connectionError: 'secret vault illisible (clé de stockage perdue ou valeur altérée)',
     },
   },
-  {
-    name: 'erreur-invitation',
-    state: {
-      ...pairing,
-      device: { ...ready.device, invited: true },
-      pending: { kind: 'invite' },
-      inviteError: 'certificat qui ne désigne pas cet appareil',
+  welcome('accueil-invitation-expiree', {
+    clipboard: INVITE,
+    failures: { 'setup-invite': { kind: 'code_expired', error: 'invitation expirée' } },
+    act: async (page) => {
+      await toInvitation(page);
+      await page.click('text=Coller mon invitation');
+      await page.click('text=Entrer');
+      await page.waitForSelector('app-error-state');
     },
-  },
-  { name: 'erreur-qr-expire', state: { ...pairing, pending: undefined, connection: 'offline' } },
+  }),
+  welcome('accueil-pas-une-invitation', {
+    clipboard: 'Rendez-vous à midi',
+    act: async (page) => {
+      await toInvitation(page);
+      await page.click('text=Coller mon invitation');
+      await page.waitForSelector('app-error-state');
+    },
+  }),
+  welcome('accueil-attente-echouee', {
+    state: { ...invited, inviteError: 'certificat qui ne désigne pas cet appareil' },
+  }),
+  welcome('accueil-qr-expire', {
+    state: { ...pairing, pending: undefined, connection: 'offline' },
+  }),
   {
     ...settings('erreur-principal', {}),
     failures: { 'update-device': { kind: 'busy', error: 'journal publié en conflit' } },

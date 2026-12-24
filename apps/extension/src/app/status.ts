@@ -6,19 +6,19 @@ export interface Status {
 }
 
 export function connectionStatus(state: StateView, longOutage = false): Status {
-  if (state.phase === 'unconfigured') return { text: 'Pas encore appairé', tone: 'muted' };
+  if (state.phase === 'unconfigured') return { text: 'Pas encore relié', tone: 'muted' };
   const waitingSponsor = state.phase === 'pairing';
   switch (state.connection) {
     case 'online':
       return waitingSponsor
-        ? { text: 'En attente du parrain', tone: 'warning' }
+        ? { text: 'En attente de l’autre appareil', tone: 'warning' }
         : { text: 'Connecté', tone: 'ok' };
     case 'connecting':
       return { text: 'Connexion…', tone: 'muted' };
     case 'auth_failed':
       return waitingSponsor
         ? { text: 'En attente du téléphone', tone: 'muted' }
-        : { text: 'Refusé par le relais', tone: 'danger' };
+        : { text: 'Accès refusé', tone: 'danger' };
     case 'offline':
       return longOutage
         ? { text: 'Hors ligne', tone: 'danger' }
@@ -33,6 +33,10 @@ export function suggestedName(platform: string, browser = 'Chrome'): string {
   if (p.includes('linux') || p.includes('x11')) return `${browser} Linux`;
   if (p.includes('cros')) return 'Chromebook';
   return browser;
+}
+
+export function deviceName(): string {
+  return suggestedName(navigator.platform, 'brave' in navigator ? 'Brave' : 'Chrome');
 }
 
 export function shortTime(iso: string, now = new Date()): string {

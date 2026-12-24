@@ -93,13 +93,16 @@ describe('App (popup)', () => {
     expect(render().textContent).toContain('Chargement');
   });
 
-  it('premier lancement : réglage du relais', () => {
+  it('premier lancement : seulement [Commencer]', () => {
     const el = render({ phase: 'unconfigured' });
-    expect(el.querySelector('#url')).toBeTruthy();
-    expect(el.textContent).toContain('Afficher un QR');
+    expect(el.textContent).toContain('Bienvenue dans OldTown');
+    expect([...el.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Commencer',
+    ]);
+    expect(el.querySelector('input')).toBeNull();
   });
 
-  it('QR inversé affiché pendant l’appairage', () => {
+  it('entrée commencée : renvoie à l’onglet, sans QR code dans la fenêtre', () => {
     const el = render({
       phase: 'pairing',
       device: { id: 'dev_x', name: 'Chrome Mac', serverUrl: 'wss://relais' },
@@ -110,8 +113,8 @@ describe('App (popup)', () => {
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       },
     });
-    expect(el.querySelector('app-qr svg')).toBeTruthy();
-    expect(el.textContent).toContain('Ajouter un appareil');
+    expect(el.querySelector('app-qr')).toBeNull();
+    expect(el.querySelector('button')?.textContent).toContain('Continuer');
   });
 
   it('dans le groupe : accueil, liste des conversations', () => {

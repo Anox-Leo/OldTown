@@ -255,6 +255,20 @@ describe('extension contre ot-server', () => {
     }
   });
 
+  it('un nom déjà pris est numéroté, avec le même code', async () => {
+    const other = profile();
+    const twin = await open(other);
+    try {
+      const invitation = await phone.pairNew();
+      await twin.setupCode(invitation.code, relay.url, 'chrome');
+      expect(twin.state().device?.name).toBe('chrome 2');
+      await eventually('groupe adopté', () => twin.state().phase === 'ready' || undefined);
+      await invitation.done;
+    } finally {
+      twin.close();
+    }
+  });
+
   it('un code invalide est refusé sans rien garder', async () => {
     const other = profile();
     const third = await open(other);
