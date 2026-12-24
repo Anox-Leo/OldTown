@@ -20,7 +20,7 @@ import { DrawingComponent, PinDrawingComponent } from './drawings';
         <h1>{{ title() }}</h1>
         <button class="primary" (click)="open()">Ouvrir mes messages</button>
         @if (pinned() === false) {
-          <p class="muted">Pour retrouver OldTown, épinglez-le en haut à droite :</p>
+          <p class="muted">Pour retrouver OldTown, épinglez-le en haut à droite&nbsp;:</p>
           <app-pin-drawing />
         }
       </div>

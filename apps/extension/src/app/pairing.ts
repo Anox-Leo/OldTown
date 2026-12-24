@@ -25,13 +25,8 @@ export interface Left {
   address?: string;
 }
 
-interface InviteWait {
-  host?: string | null;
-  since?: number | null;
-}
-
 export function waitingFor(pending: PendingView): string {
-  const host = (pending as InviteWait).host ?? 'La personne qui vous a invité';
+  const host = (pending.kind === 'invite' && pending.host) || 'La personne qui vous a invité';
   return `${host} doit ouvrir OldTown pour vous accueillir.`;
 }
 
@@ -126,8 +121,7 @@ export class PairingComponent implements OnDestroy {
     const place = s.pending?.kind === 'invite' ? 'invite' : 'join';
     const context = { place, admin: false, device: 'computer' } as const;
     if (s.pending?.kind === 'invite') {
-      const since = (s.pending as InviteWait).since ?? undefined;
-      if (refused || s.inviteError !== undefined || inviteOver(since, this.bg.now()))
+      if (refused || s.inviteError !== undefined || inviteOver(s.pending.since, this.bg.now()))
         return userError('invite_failed', context);
     }
     if (s.pending?.kind === 'join' && refused) return userError('pairing_failed', context);

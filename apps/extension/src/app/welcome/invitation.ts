@@ -81,7 +81,7 @@ export class InvitationComponent {
   });
   protected readonly over = computed(() => {
     const e = this.error();
-    return (e?.actions as string[] | undefined)?.includes('ask_invite') ? e : undefined;
+    return e?.actions.includes('ask_invite') ? e : undefined;
   });
   private readonly bg = inject(BackgroundService);
   private readonly reader = inject(ReaderService);
@@ -129,7 +129,7 @@ export class InvitationComponent {
 
   protected act(action: ErrorAction): void {
     this.error.set(undefined);
-    if ((action as string) === 'ask_invite') {
+    if (action === 'ask_invite') {
       this.invitation.set(undefined);
       this.asking.set(true);
     } else if (this.invitation()) {

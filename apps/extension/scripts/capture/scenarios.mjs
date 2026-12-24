@@ -238,9 +238,9 @@ const invited = {
 };
 
 const INVITE =
-  'Je t’invite sur OldTown. Touche ce lien : oldtown://invite?' +
+  'Je t’invite sur OldTown. Touche ce lien : https://invitation.exemple.net/i/#' +
   's=wss://relais.exemple.net:7878' +
-  '&c=ot2-ae4tqnzwgu2dgmrrgbqxk5dsmuqgs3twmvxhi2lpnyqwk3lqojsws3tumuqgm2ldoruxm' +
+  '&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg' +
   '&h=Alice&g=Camille';
 
 const PRETEND_QR = pretendQr();
@@ -320,6 +320,13 @@ export const scenarios = [
   }),
   welcome('accueil-attente', { state: invited }),
   welcome('accueil-pret', { state: ready }),
+  welcome('accueil-pret-invite', {
+    state: {
+      ...ready,
+      device: { ...ready.device, welcomed: true },
+      people: people.map((p) => (p.user === ready.me ? { ...p, name: 'Camille' } : p)),
+    },
+  }),
   welcome('accueil-pret-epingler', { state: ready, pinned: false }),
   { name: 'accueil', state: ready, items, replies: { devices: relay } },
   { name: 'accueil-photos', state: ready, items, replies: { devices: relay, photos } },
@@ -664,7 +671,7 @@ scenarios.push(
     },
   }),
   welcome('accueil-trop-d-appareils', {
-    failures: { 'setup-code': { kind: 'too_many_devices', error: 'quota' } },
+    failures: { 'setup-code': { kind: 'quota', error: 'quota_exceeded' } },
     act: async (page) => {
       await toCode(page);
       await page.fill('#code', 'oldtown://pair?s=wss://relais.exemple.net&c=ot1-abcd');
@@ -696,7 +703,7 @@ scenarios.push(
       await toInvitation(page);
       await page.click('text=Coller mon invitation');
       await page.click('text=Entrer');
-      await page.waitForSelector('app-error-state');
+      await page.waitForSelector('app-stopped');
     },
   }),
   welcome('accueil-pas-une-invitation', {

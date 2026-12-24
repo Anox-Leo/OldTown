@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import { ASK_INVITE, DESCRIPTION } from '../../shared/onboarding';
 import { BackgroundService } from '../background.service';
@@ -75,7 +68,7 @@ const BEFORE: Record<Step, Step> = {
             <app-drawing name="message" />
             <div class="column">
               <h1>Commencez par votre téléphone</h1>
-              <p>On entre dans OldTown avec une invitation. Demandez-la à un proche :</p>
+              <p>On entre dans OldTown avec une invitation. Demandez-la à un proche&nbsp;:</p>
               <app-ask-message [message]="ask" />
             </div>
           </div>
@@ -108,19 +101,13 @@ export class WelcomeComponent {
   protected readonly address = signal('');
   private readonly bg = inject(BackgroundService);
   protected readonly phase = computed(() => this.bg.state()?.phase);
-  protected readonly cameInvited = signal(false);
+  protected readonly cameInvited = computed(() => this.bg.state()?.device?.welcomed === true);
   protected readonly done = computed(() => {
     const s = this.bg.state();
     if (!this.cameInvited()) return 'Cet ordinateur est relié.';
     const me = s?.people.find((p) => p.user === s.me)?.name;
     return me ? `Vous y êtes, ${me}.` : 'Vous y êtes.';
   });
-
-  constructor() {
-    effect(() => {
-      if (this.bg.state()?.pending?.kind === 'invite') this.cameInvited.set(true);
-    });
-  }
 
   protected back(): void {
     this.invitation.set(undefined);
@@ -134,7 +121,6 @@ export class WelcomeComponent {
   }
 
   protected leave({ to, address }: Left): void {
-    this.cameInvited.set(false);
     this.invitation.set(undefined);
     this.asking.set(to === 'ask');
     this.address.set(address ?? '');

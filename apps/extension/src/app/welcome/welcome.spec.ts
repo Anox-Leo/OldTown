@@ -364,7 +364,7 @@ describe('accueil', () => {
       phase: 'pairing',
       connection: 'online',
       device: { ...DEVICE, invited: true },
-      pending: { kind: 'invite', host: 'Alice', since } as StateView['pending'],
+      pending: { kind: 'invite', host: 'Alice', since },
       ...over,
     });
 
@@ -405,6 +405,17 @@ describe('accueil', () => {
         vi.useRealTimers();
       }
     });
+
+    it('un neuvième appareil : la limite est nommée', async () => {
+      const { bg, el, fixture } = setup();
+      bg.fail = new RequestError('quota_exceeded', 'quota');
+      await click(fixture, 'OldTown est sur mon téléphone');
+      await click(fixture, 'Pas de caméra');
+      await click(fixture, 'J’ai un code');
+      type(fixture, '#code', PAIR);
+      await click(fixture, 'Continuer');
+      expect(el.textContent).toContain('Vous avez déjà 8 appareils.');
+    });
   });
 
   describe('E5 : c’est prêt', () => {
@@ -422,9 +433,13 @@ describe('accueil', () => {
     });
 
     it('après une invitation, le nom vient de l’annuaire', async () => {
-      const { bg, el, fixture } = setup({ phase: 'pairing', pending: { kind: 'invite' } });
       const me = { user: 'usr_c', name: 'Camille', role: 'member', muted: false, devices: [] };
-      bg.state.set({ ...EMPTY, phase: 'ready', me: 'usr_c', people: [me as never] });
+      const { el, fixture } = setup({
+        phase: 'ready',
+        device: { ...DEVICE, welcomed: true },
+        me: 'usr_c',
+        people: [me as never],
+      });
       await settle(fixture);
       expect(el.textContent).toContain('Vous y êtes, Camille.');
     });
