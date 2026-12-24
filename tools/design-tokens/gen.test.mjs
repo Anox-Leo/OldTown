@@ -155,6 +155,12 @@ test('mêmes rôles dans les deux thèmes, référence inconnue refusée', () =>
   assert.throws(() => render(tokens), /jeton inconnu : color\.nuit\.123/);
 });
 
+test('le site et l\'extension reçoivent les mêmes variables CSS', () => {
+  const files = render(load());
+  assert.equal(OUTPUTS.site, 'apps/site/tokens.css');
+  assert.equal(files[OUTPUTS.site], files[OUTPUTS.css]);
+});
+
 test('thème clair : celui du système, ou choisi par data-theme', () => {
   const css = render(load())[OUTPUTS.css];
   assert.match(css, /@media \(prefers-color-scheme: light\) \{\n {2}:root:not\(\[data-theme='dark'\]\) \{/);
@@ -163,9 +169,9 @@ test('thème clair : celui du système, ou choisi par data-theme', () => {
   assert.deepEqual(block(":root:not([data-theme='dark'])"), block(":root[data-theme='light']"));
 });
 
-test('aucun commentaire dans les sorties de l\'extension et d\'Android', () => {
+test('aucun commentaire dans les sorties de l\'extension, du site et d\'Android', () => {
   const files = render(load());
-  for (const key of ['css', 'ts', 'kotlin']) {
+  for (const key of ['css', 'site', 'ts', 'kotlin']) {
     assert.doesNotMatch(files[OUTPUTS[key]], /\/\/|\/\*/);
   }
   for (const key of ['androidLight', 'androidDark']) {

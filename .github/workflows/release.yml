@@ -3,7 +3,9 @@ name: Release
 # Sur un tag vX.Y.Z : vérifie que les versions concordent, crée un brouillon
 # de release GitHub, y attache les binaires (ot pour Linux, macOS, Windows ;
 # ot-server pour Linux), l'extension (.zip), l'APK signée et SHA256SUMS. Le
-# brouillon se relit puis se publie à la main.
+# brouillon se relit puis se publie à la main. L'APK y est deux fois : sous son
+# nom versionné, lu par les mises à jour, et sous oldtown.apk, adresse stable
+# de la page d'invitation (apps/site).
 #
 # Secrets requis pour l'APK (Settings → Secrets and variables → Actions) :
 #   ANDROID_KEYSTORE_BASE64   fichier .jks en base64
@@ -177,14 +179,23 @@ jobs:
       - name: Gradle
         working-directory: apps/android
         run: ./gradlew --console=plain assembleRelease
-      - name: Envoi
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # Le certificat doit être celui d'assetlinks.json, sinon les liens
+      # d'invitation n'ouvrent plus l'appli. keytool ne lit pas les signatures
+      # v2 et v3.
+      - name: Certificat
         run: |
           apk=apps/android/app/build/outputs/apk/release/app-release.apk
           [ -f "$apk" ] || { echo "::error::APK non signée"; exit 1; }
+          want=$(jq -r '.[0].target.sha256_cert_fingerprints[0]' apps/site/.well-known/assetlinks.json | tr -d ':' | tr 'A-F' 'a-f')
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' | sort -u)
+          [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::certificat $got différent d'assetlinks.json ($want)"; exit 1; }
           cp "$apk" "oldtown-$TAG.apk"
-          gh release upload "$TAG" "oldtown-$TAG.apk" --clobber
+          cp "$apk" oldtown.apk
+      - name: Envoi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "oldtown-$TAG.apk" oldtown.apk --clobber
       - name: Nettoyage
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks" apps/android/local.properties
