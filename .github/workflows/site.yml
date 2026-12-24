@@ -1,0 +1,61 @@
+name: Site
+
+# Page d'invitation (apps/site) : tests seulement, Netlify publie. Fonctions
+# pures avec Node seul, puis la page dans Chromium avec les en-têtes de
+# _headers ; Playwright vient des dépendances de l'extension.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/site/**"
+      - "apps/shared/invite-links.json"
+      - "netlify.toml"
+      - "design/**"
+      - "tools/design-tokens/**"
+      - "branding/**"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths:
+      - "apps/site/**"
+      - "apps/shared/invite-links.json"
+      - "netlify.toml"
+      - "design/**"
+      - "tools/design-tokens/**"
+      - "branding/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Tests de la page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/extension/package-lock.json
+      - name: Jetons de design
+        run: |
+          node tools/design-tokens/gen.mjs --check
+          node --test 'tools/design-tokens/*.test.mjs'
+      - name: Fonctions pures et fichiers
+        run: node --test 'apps/site/tests/*.test.mjs'
+      - name: Chromium
+        working-directory: apps/extension
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps --only-shell chromium
+      - name: Page dans le navigateur
+        run: node --test apps/site/tests/browser.mjs
