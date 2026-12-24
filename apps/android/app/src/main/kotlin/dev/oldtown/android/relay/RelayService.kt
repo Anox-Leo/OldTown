@@ -223,7 +223,7 @@ class RelayService : LifecycleService() {
                     refreshPeople(started)
                 }
                 is Event.PersonJoined -> {
-                    val joined = Notice.PersonJoined(event.name, event.deviceName, event.fingerprint)
+                    val joined = Notice.PersonJoined(event.userId, event.name, event.deviceName, event.fingerprint)
                     RelayHub.notify(joined)
                     if (shouldNotify(Foreground.mainVisible, processInForeground())) {
                         Notifications.showPersonJoined(this, joined, RelayHub.state.value.isAdmin)

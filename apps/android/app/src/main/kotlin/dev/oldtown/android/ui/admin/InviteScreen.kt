@@ -137,7 +137,7 @@ fun ColumnScope.InvitationCard(invite: PersonInvite, name: String) {
     val context = LocalContext.current
     var joined by remember(invite) { mutableStateOf<Notice.PersonJoined?>(null) }
     LaunchedEffect(invite) {
-        joined = RelayHub.notices.filterIsInstance<Notice.PersonJoined>().first()
+        joined = RelayHub.notices.filterIsInstance<Notice.PersonJoined>().first { it.userId == invite.userId }
     }
     val arrived = joined
     if (arrived != null) {
