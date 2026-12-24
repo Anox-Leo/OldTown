@@ -249,6 +249,32 @@ async fn a_new_device_of_a_person_is_published_and_seen_by_others() {
 }
 
 #[tokio::test]
+async fn one_device_too_many_keeps_its_quota_error() {
+    let store = Store::in_memory().await.unwrap();
+    let a1 = add_device(&store, "alice-phone").await;
+    make_group(&[&a1]);
+    let mut config = test_config();
+    config.users.max_devices = 1;
+    let server = TestServer::start(store, config).await;
+    let url = server.url();
+    let (ca1, _ea1) = online(&a1, &url).await;
+    let alice = within(ca1.admin_init()).await.unwrap();
+    let invitation = within(ca1.invite("Bob", vec![alice])).await.unwrap();
+    let (b1, _) = redeem(&url, &invitation.code, "bob-phone").await;
+    let (cb1, mut eb1) = online(&b1, &url).await;
+    wait_for(&mut eb1, |e| matches!(e, Event::Joined { .. })).await;
+
+    let pairing = within(cb1.pair_create()).await.unwrap();
+    let identity = ot_core::Identity::generate();
+    let roots = TlsRoots::default();
+    let refused = within(redeem_pairing(&url, &roots, &identity, "bob-laptop", &pairing.code))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind(), ot_core::ErrorKind::Quota, "{refused}");
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn admin_renames_revokes_and_reinvites() {
     let net = admin().await;
     let url = net.server.url();
