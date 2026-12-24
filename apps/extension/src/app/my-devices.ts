@@ -5,7 +5,18 @@ import type { StateView } from '../shared/api';
 import { type ErrorAction, type ErrorPlace, type UserError, kindOf } from '../shared/user-error';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
-import { type MyDeviceRow, avatarColor, myDevices, pronoun, validDeviceName } from './devices';
+import {
+  CATEGORIES,
+  type Category,
+  type DeviceEdit,
+  type MyDeviceRow,
+  avatarColor,
+  categoryOf,
+  deviceEdit,
+  myDevices,
+  pronoun,
+  saveEdit,
+} from './devices';
 import { ErrorStateComponent } from './errors';
 import { IconComponent } from './icon';
 
@@ -91,8 +102,23 @@ type Dialog =
               maxlength="64"
               autocomplete="off"
               aria-label="Nom de l'appareil"
-              (keydown.enter)="rename($any(d).row)"
+              (keydown.enter)="save($any(d).row)"
             />
+            <div class="categories" role="radiogroup" aria-label="Catégorie">
+              @for (c of categories; track c.kind) {
+                <label class="category">
+                  <input
+                    type="radio"
+                    name="category"
+                    [value]="c.kind"
+                    [checked]="newCategory() === c.kind"
+                    (change)="newCategory.set(c.kind)"
+                  />
+                  <app-icon [name]="c.kind" />
+                  {{ c.label }}
+                </label>
+              }
+            </div>
             @if (dialogError(); as e) {
               <app-error-state class="in-dialog" [error]="e" />
             }
@@ -100,10 +126,10 @@ type Dialog =
               <button class="text" (click)="close()">Annuler</button>
               <button
                 class="text accent"
-                [disabled]="busy() || !canRename($any(d).row)"
-                (click)="rename($any(d).row)"
+                [disabled]="busy() || !editOf($any(d).row)"
+                (click)="save($any(d).row)"
               >
-                Renommer
+                Enregistrer
               </button>
             </div>
           }
@@ -234,6 +260,30 @@ type Dialog =
       margin: 0;
       color: var(--muted);
     }
+    .categories {
+      display: flex;
+      flex-direction: column;
+    }
+    .category {
+      display: flex;
+      align-items: center;
+      gap: var(--space-md);
+      margin: 0;
+      padding: var(--space-sm) 0;
+      color: var(--fg);
+      font-size: inherit;
+      cursor: pointer;
+    }
+    .category input {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      margin: 0;
+      accent-color: var(--primary);
+    }
+    .category app-icon {
+      color: var(--muted);
+    }
     .btns {
       display: flex;
       justify-content: flex-end;
@@ -268,6 +318,8 @@ export class MyDevicesComponent {
     { device: string; error: UserError; again: () => Promise<boolean> } | undefined
   >(undefined);
   protected readonly dialogError = signal<UserError | undefined>(undefined);
+  protected readonly categories = CATEGORIES;
+  protected readonly newCategory = signal<Category | undefined>(undefined);
   protected newName = '';
 
   protected color(r: MyDeviceRow): string {
@@ -284,13 +336,14 @@ export class MyDevicesComponent {
 
   protected openRename(r: MyDeviceRow): void {
     this.newName = r.device.name;
+    this.newCategory.set(categoryOf(r.device));
     this.dialogError.set(undefined);
     this.dialog.set({ kind: 'rename', row: r });
     setTimeout(() => document.querySelector<HTMLInputElement>('#rename')?.select());
   }
 
-  protected canRename(r: MyDeviceRow): boolean {
-    return validDeviceName(this.newName, r.device.name);
+  protected editOf(r: MyDeviceRow): DeviceEdit | undefined {
+    return deviceEdit(r.device, this.newName, this.newCategory());
   }
 
   protected close(): void {
@@ -346,17 +399,26 @@ export class MyDevicesComponent {
     );
   }
 
-  protected rename(r: MyDeviceRow): Promise<boolean> | undefined {
-    if (!this.canRename(r)) return undefined;
-    return this.renameTo(r, this.newName.trim());
+  protected save(r: MyDeviceRow): Promise<boolean> | undefined {
+    const edit = this.editOf(r);
+    if (!edit || this.busy()) return undefined;
+    return this.send(r, edit);
   }
 
-  private renameTo(r: MyDeviceRow, name: string): Promise<boolean> {
+  private send(r: MyDeviceRow, edit: DeviceEdit): Promise<boolean> {
+    const device = r.device.device_id;
+    let left = edit;
     return this.act(
       r,
       'device',
-      () => this.bg.request({ type: 'rename-device', device: r.device.device_id, name }),
-      () => this.renameTo(r, name),
+      () =>
+        saveEdit(
+          edit,
+          (name) => this.bg.request({ type: 'rename-device', device, name }),
+          (kind) => this.bg.request({ type: 'update-device', device, settings: { kind } }),
+          (rest) => (left = rest),
+        ),
+      () => this.send(r, left),
     );
   }
 

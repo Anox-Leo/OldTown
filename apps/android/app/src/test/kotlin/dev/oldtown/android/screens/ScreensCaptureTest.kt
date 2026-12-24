@@ -26,7 +26,6 @@ import dev.oldtown.android.ui.ItemSheet
 import dev.oldtown.android.ui.LocalPresence
 import dev.oldtown.android.ui.LocalThumbnails
 import dev.oldtown.android.ui.MyDevicesScreen
-import dev.oldtown.android.ui.OnboardingScreen
 import dev.oldtown.android.ui.SettingsScreen
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorKind
@@ -249,11 +248,6 @@ class ScreensCaptureTest(private val theme: String) {
     @Test
     fun settingsAsAdmin() = capture("reglages-admin") {
         SettingsScreen(Sample.admin, onBack = {})
-    }
-
-    @Test
-    fun onboarding() = capture("appairage") {
-        OnboardingScreen()
     }
 
     @Test

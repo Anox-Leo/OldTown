@@ -527,6 +527,11 @@ impl Secure {
         Ok(code)
     }
 
+    pub fn admin_name(&self) -> Option<String> {
+        let (_, admin) = self.directory.admin.as_ref()?;
+        UserCert::read_unverified(&admin.cert).ok().map(|c| c.name)
+    }
+
     pub fn invites_to_certify(&self) -> Vec<UserId> {
         self.invites.iter().filter(|r| r.guest.is_some()).map(|r| r.user.clone()).collect()
     }
@@ -734,6 +739,7 @@ impl Secure {
             return;
         }
         let user = p.user.clone();
+        let inviter = self.reachable_admin();
         if self.keys.is_none() {
             let member = Member {
                 device_id: self.me.clone(),
@@ -754,7 +760,13 @@ impl Secure {
         }
         self.pending_invite = None;
         tracing::info!(user = %user, "invitation terminée : personne certifiée");
-        fx.push(Effect::Emit(Event::Joined { user }));
+        fx.push(Effect::Emit(Event::Joined { user, inviter }));
+    }
+
+    fn reachable_admin(&self) -> Option<UserId> {
+        let admin = self.directory.admin_id()?;
+        let person = self.people.iter().find(|p| &p.id == admin)?;
+        (!person.devices.is_empty()).then(|| admin.clone())
     }
 
     pub fn next_entry(&self, what: &Publish) -> Result<NextEntry, ClientError> {

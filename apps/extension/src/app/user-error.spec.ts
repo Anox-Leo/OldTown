@@ -113,5 +113,6 @@ describe('kindOf et actionLabel', () => {
     expect(actionLabel('retry')).toBe('Réessayer');
     expect(actionLabel('reinstall')).toBe('Le réinstaller');
     expect(actionLabel('rescan')).toBe('Scanner à nouveau');
+    expect(actionLabel('ask_invite')).toBe('En demander une autre');
   });
 });

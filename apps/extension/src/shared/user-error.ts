@@ -68,6 +68,7 @@ export type ErrorAction =
   | 'grant_relay'
   | 'rescan'
   | 'share'
+  | 'ask_invite'
   | 'ok';
 export type ErrorPlace =
   | 'send'
@@ -129,6 +130,7 @@ const LABELS: Record<ErrorAction, string> = {
   grant_relay: 'Autoriser',
   rescan: 'Scanner à nouveau',
   share: 'Partager',
+  ask_invite: 'En demander une autre',
   ok: 'OK',
 };
 
@@ -296,6 +298,13 @@ function failed(context: ErrorContext, cls: ErrorClass = 'retry'): Shown {
   }
 }
 
+const DEAD_INVITE: Shown = {
+  class: 'silent',
+  display: 'on_object',
+  text: 'Cette invitation ne marche plus.',
+  actions: ['ask_invite'],
+};
+
 function told(context: ErrorContext, text: string, actions: ErrorAction[] = []): Shown {
   return {
     class: 'silent',
@@ -376,6 +385,13 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
     case 'not_linked':
       return told(context, `${someone(context)} ne peut pas recevoir vos messages.`);
     case 'quota':
+      if (place === 'join' || place === 'sponsor' || place === 'pair_offer') {
+        return gesture(
+          'Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».',
+          [],
+          'on_object',
+        );
+      }
       return told(
         context,
         `Trop de messages en attente pour ${context.name ?? 'cette personne'} : réessayez plus tard.`,
@@ -399,6 +415,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
           actions: ['restart'],
         };
       }
+      if (place === 'invite') return DEAD_INVITE;
       return {
         class: 'retry',
         display: 'on_object',
@@ -420,7 +437,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
         return {
           class: 'retry',
           display: 'on_object',
-          text: 'Ce QR est incomplet : réessayez.',
+          text: 'Ce QR code est incomplet : réessayez.',
           actions: ['rescan'],
         };
       }
@@ -478,12 +495,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
     case 'keys_lost':
       return gesture(`OldTown doit être réinstallé sur ${here}.`, ['reinstall']);
     case 'invite_failed':
-      return {
-        class: 'silent',
-        display: 'on_object',
-        text: "L'invitation n'a pas abouti. Demandez-en une nouvelle.",
-        actions: [],
-      };
+      return DEAD_INVITE;
     case 'pairing_failed':
       return {
         class: 'retry',
@@ -534,17 +546,17 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
         display: 'on_object',
         text:
           place === 'join' || place === 'invite'
-            ? 'Ce QR se scanne depuis un appareil qui a déjà OldTown.'
+            ? 'Ce QR code se scanne depuis un appareil qui a déjà OldTown.'
             : place === 'admin'
-              ? "Ce n'est pas le QR d'un appareil à ajouter."
-              : 'Ce QR ne sert pas à ajouter un appareil.',
+              ? "Ce n'est pas le QR code d'un appareil à ajouter."
+              : 'Ce QR code ne sert pas à ajouter un appareil.',
         actions: ['rescan'],
       };
     case 'not_oldtown_qr':
       return {
         class: 'silent',
         display: 'on_object',
-        text: "Ce n'est pas un QR OldTown.",
+        text: "Ce n'est pas un QR code OldTown.",
         actions: ['rescan'],
       };
     case 'already_using':

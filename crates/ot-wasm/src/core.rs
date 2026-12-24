@@ -99,6 +99,8 @@ pub enum EventOut {
     },
     Joined {
         user: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inviter: Option<String>,
     },
     InviteFailed {
         reason: String,
@@ -336,7 +338,9 @@ impl EventOut {
             Event::PersonJoined { user, name, device_name, fingerprint } => {
                 Self::PersonJoined { user: user.to_string(), name, device_name, fingerprint }
             }
-            Event::Joined { user } => Self::Joined { user: user.to_string() },
+            Event::Joined { user, inviter } => {
+                Self::Joined { user: user.to_string(), inviter: inviter.map(|i| i.to_string()) }
+            }
             Event::InviteFailed { reason } => Self::InviteFailed { reason },
             Event::Read { user, until } => Self::Read { user: user.to_string(), until },
             Event::Profile { user, photo } => {

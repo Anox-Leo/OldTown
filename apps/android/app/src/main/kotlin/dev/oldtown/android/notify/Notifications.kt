@@ -37,6 +37,7 @@ import dev.oldtown.android.ui.NO_CHANNEL
 import dev.oldtown.android.ui.channelOf
 import dev.oldtown.android.ui.notificationsToClear
 import dev.oldtown.android.ui.postSummary
+import dev.oldtown.android.ui.userChannel
 import dev.oldtown.core.Received
 import dev.oldtown.core.UpdateOffer
 
@@ -52,6 +53,7 @@ object Notifications {
     private const val UPDATE_ID = 4
     private const val UPDATE_READY_ID = 5
     private const val UPDATE_DONE_ID = 6
+    private const val WELCOMED_ID = 7
     private const val CHANNEL_UPDATES = "updates"
     private const val UPDATE_PREFS = "ot_updates"
     private const val NOTIFIED_CODE = "notified_code"
@@ -111,8 +113,11 @@ object Notifications {
 
     private fun openConversation(context: Context, item: Received, id: Int): PendingIntent {
         val channel = channelOf(item, RelayHub.state.value.device?.deviceId)
-        if (channel == NO_CHANNEL) return openApp(context)
-        return PendingIntent.getActivity(
+        return if (channel == NO_CHANNEL) openApp(context) else openChannel(context, channel, id)
+    }
+
+    private fun openChannel(context: Context, channel: String, id: Int): PendingIntent =
+        PendingIntent.getActivity(
             context,
             id,
             Intent(context, MainActivity::class.java)
@@ -120,7 +125,6 @@ object Notifications {
                 .putExtra(MainActivity.EXTRA_CHANNEL, channel),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-    }
 
     fun statusText(context: Context, connection: Connection, waitingSponsor: Boolean): String =
         context.getString(
@@ -186,6 +190,27 @@ object Notifications {
         }
         NotificationManagerCompat.from(context).notify(PERSON_JOINED_ID, builder.build())
     }
+
+    fun showWelcomed(context: Context, joined: Notice.Joined) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val title = when {
+            joined.name != null -> context.getString(R.string.welcomed_title, joined.name)
+            else -> context.getString(R.string.welcomed_title_unknown)
+        }
+        val open = joined.inviter?.let { openChannel(context, userChannel(it), WELCOMED_ID) } ?: openApp(context)
+        val builder = NotificationCompat.Builder(context, CHANNEL_PEOPLE)
+            .setSmallIcon(R.drawable.ic_stat_oldtown)
+            .setColor(context.getColor(R.color.ot_mark))
+            .setContentTitle(title)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+        NotificationManagerCompat.from(context).notify(WELCOMED_ID, builder.build())
+    }
+
+    fun clearWelcomed(context: Context) = NotificationManagerCompat.from(context).cancel(WELCOMED_ID)
 
     fun showMessage(context: Context, item: Received) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=

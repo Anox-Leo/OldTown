@@ -110,6 +110,8 @@ cargo deny check
 
 Plus, selon les dossiers touchés : `./gradlew lint test assembleDebug` dans
 `apps/android`, `npm run lint && npm test` dans `apps/extension`,
+les tests d'`apps/site` (`apps/site/CLAUDE.md`) si la page ou le lien
+d'invitation change,
 `python3 -m unittest discover -s tests -t .` dans `tools/otp-relay`, `node tools/design-tokens/gen.mjs --check` et
 `node --test 'tools/design-tokens/*.test.mjs'` si `design/` ou une couleur
 change. Une commande qui ne passe pas se signale avec

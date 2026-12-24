@@ -36,4 +36,6 @@
     <string name="channel_people_desc">Messages des autres personnes et des services, et arrivées des personnes invitées.</string>
     <string name="person_joined_title">%1$s a rejoint OldTown</string>
     <string name="person_joined_text">Depuis %1$s. Empreinte à comparer de vive voix : %2$s</string>
+    <string name="welcomed_title">%1$s vous a accueilli</string>
+    <string name="welcomed_title_unknown">Vous avez rejoint OldTown</string>
 </resources>

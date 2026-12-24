@@ -40,14 +40,15 @@ export class QrComponent {
     return `-4 -4 ${s + 8} ${s + 8}`;
   });
 
-  protected readonly path = computed(() => {
-    const { size, modules } = this.qr();
-    let d = '';
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (modules[y * size + x]) d += `M${x} ${y}h1v1h-1z`;
-      }
+  protected readonly path = computed(() => qrPath(this.qr()));
+}
+
+export function qrPath({ size, modules }: QrView): string {
+  let d = '';
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (modules[y * size + x]) d += `M${x} ${y}h1v1h-1z`;
     }
-    return d;
-  });
+  }
+  return d;
 }

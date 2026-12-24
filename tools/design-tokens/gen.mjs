@@ -11,6 +11,7 @@ export const OUTPUTS = {
   kotlin: 'apps/android/app/src/main/kotlin/dev/oldtown/android/ui/theme/Tokens.kt',
   androidLight: 'apps/android/app/src/main/res/values/tokens.xml',
   androidDark: 'apps/android/app/src/main/res/values-night/tokens.xml',
+  site: 'apps/site/tokens.css',
   specimen: 'design/specimen.html',
 };
 export const THEMES = ['dark', 'light'];
@@ -321,6 +322,7 @@ export function render(tokens) {
     [OUTPUTS.kotlin]: kotlin(tokens),
     [OUTPUTS.androidLight]: androidRes(tokens, 'light'),
     [OUTPUTS.androidDark]: androidRes(tokens, 'dark'),
+    [OUTPUTS.site]: css(tokens),
     [OUTPUTS.specimen]: specimen(tokens),
   };
 }

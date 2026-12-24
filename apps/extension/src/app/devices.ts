@@ -275,6 +275,54 @@ export function validDeviceName(name: string, current: string): boolean {
   return n.length > 0 && [...n].length <= 64 && n !== current && !/\p{Cc}/u.test(n);
 }
 
+export type Category = 'phone' | 'tablet' | 'laptop' | 'desktop';
+
+export const CATEGORIES: readonly { kind: Category; label: string }[] = [
+  { kind: 'phone', label: 'Téléphone' },
+  { kind: 'tablet', label: 'Tablette' },
+  { kind: 'laptop', label: 'Ordinateur portable' },
+  { kind: 'desktop', label: 'Ordinateur fixe' },
+];
+
+export function categoryOf(device: PersonDeviceView): Category | undefined {
+  return CATEGORIES.find((c) => c.kind === device.kind)?.kind;
+}
+
+export interface DeviceEdit {
+  name?: string;
+  category?: Category;
+}
+
+export function deviceEdit(
+  device: PersonDeviceView,
+  name: string,
+  category: Category | undefined,
+): DeviceEdit | undefined {
+  const edit: DeviceEdit = {};
+  if (name.trim() !== device.name) {
+    if (!validDeviceName(name, device.name)) return undefined;
+    edit.name = name.trim();
+  }
+  if (category && category !== categoryOf(device)) edit.category = category;
+  return edit.name === undefined && edit.category === undefined ? undefined : edit;
+}
+
+export async function saveEdit(
+  edit: DeviceEdit,
+  rename: (name: string) => Promise<unknown>,
+  categorize: (category: Category) => Promise<unknown>,
+  onLeft: (left: DeviceEdit) => void,
+): Promise<void> {
+  if (edit.name !== undefined) {
+    await rename(edit.name);
+    onLeft({ category: edit.category });
+  }
+  if (edit.category !== undefined) {
+    await categorize(edit.category);
+    onLeft({});
+  }
+}
+
 export function totalUnread(
   members: readonly MemberView[],
   items: readonly Item[],

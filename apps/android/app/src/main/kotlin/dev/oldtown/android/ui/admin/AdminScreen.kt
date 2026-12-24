@@ -156,6 +156,10 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
     var reinvited by remember { mutableStateOf<PersonInvite?>(null) }
     val u = users?.firstOrNull { it.userId == userId }
     val isMe = userId == hub.me?.userId
+    val scroll = rememberScrollState()
+    LaunchedEffect(reinvited) {
+        if (reinvited != null) scroll.animateScrollTo(0)
+    }
 
     fun act(block: suspend () -> Unit) {
         busy = true
@@ -170,7 +174,7 @@ fun PersonAdminScreen(hub: HubState, userId: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(u?.name ?: "Personne", onBack)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             (error ?: loadError)?.let {

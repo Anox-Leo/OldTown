@@ -38,6 +38,7 @@ import type {
 } from '../shared/api';
 import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
+import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import {
@@ -256,6 +257,11 @@ export class Engine {
     return json ? (JSON.parse(json) as Pending) : undefined;
   }
 
+  private pendingInvite(): { host?: string; since?: number } {
+    const json = this.vault.pendingInvite();
+    return json ? (JSON.parse(json) as { host?: string; since?: number }) : {};
+  }
+
   state(): StateView {
     const group = this.group();
     const pending = this.pending();
@@ -270,7 +276,7 @@ export class Engine {
     } else if (pending?.kind === 'join') {
       pendingView = { kind: 'join' };
     } else if (!group && this.device?.invited) {
-      pendingView = { kind: 'invite' };
+      pendingView = { kind: 'invite', ...this.pendingInvite() };
     }
     const people = this.people.people();
     const me = this.people.me();
@@ -668,6 +674,7 @@ export class Engine {
             name: this.device.name,
             serverUrl: this.device.serverUrl,
             ...(this.device.kind ? { kind: this.device.kind } : {}),
+            welcomed: true,
           };
           await this.deps.kv.set({ [DEVICE]: this.device });
         }
@@ -782,17 +789,19 @@ export class Engine {
     this.ensureNotInGroup();
     const join = JSON.parse(parseJoin(text)) as { server_url: string | null; code: string };
     const url = checkServerUrl(join.server_url ?? serverUrl);
-    const deviceName = name.trim();
     await this.resetDevice();
     this.vault.ensureIdentity();
     await this.persistVault();
     let redeemed: { device_id: string; sponsor: string };
+    let deviceName: string;
     try {
-      redeemed = await this.redeem(
-        url,
-        (nonce) => this.vault.pairRedeemFrame(nonce, join.code, deviceName),
-        (f) =>
-          f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+      [deviceName, redeemed] = await this.withFreeName(name, (attempt) =>
+        this.redeem(
+          url,
+          (nonce) => this.vault.pairRedeemFrame(nonce, join.code, attempt),
+          (f) =>
+            f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+        ),
       );
     } catch (e) {
       await this.resetDevice();
@@ -811,7 +820,11 @@ export class Engine {
 
   async setupInvite(text: string, name: string, kind: ComputerKind = 'laptop'): Promise<StateView> {
     this.ensureNotInGroup();
-    const invite = JSON.parse(parseInvite(text.trim())) as { server_url: string; code: string };
+    const invite = JSON.parse(parseInvite(text)) as {
+      server_url: string;
+      code: string;
+      host?: string;
+    };
     const url = checkServerUrl(invite.server_url);
     const deviceName = name.trim();
     if (!deviceName) throw new OtFailure('internal', 'nom de l’appareil vide');
@@ -834,6 +847,7 @@ export class Engine {
         redeemed.device,
         redeemed.inviter,
         deviceName,
+        invite.host,
       );
     } catch (e) {
       await this.resetDevice();
@@ -852,6 +866,23 @@ export class Engine {
     this.startClient();
     this.changed();
     return this.state();
+  }
+
+  private async withFreeName<T>(
+    name: string,
+    redeem: (attempt: string) => Promise<T>,
+  ): Promise<[string, T]> {
+    const [first = '', ...others] = nameAttempts(name);
+    let attempt = first;
+    for (const next of others) {
+      try {
+        return [attempt, await redeem(attempt)];
+      } catch (e) {
+        if (kindOf(e) !== 'name_taken') throw e;
+        attempt = next;
+      }
+    }
+    return [attempt, await redeem(attempt)];
   }
 
   private redeem<T>(

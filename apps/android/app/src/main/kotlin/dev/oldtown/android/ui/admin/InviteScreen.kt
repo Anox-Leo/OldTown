@@ -5,17 +5,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,15 +36,14 @@ import dev.oldtown.android.ui.ErrorAction
 import dev.oldtown.android.ui.ErrorContext
 import dev.oldtown.android.ui.ErrorPlace
 import dev.oldtown.android.ui.UserError
+import dev.oldtown.android.ui.WideButton
 import dev.oldtown.android.ui.attempt
 import dev.oldtown.android.ui.components.ErrorState
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.BannerKind
 import dev.oldtown.android.ui.components.ButtonKind
 import dev.oldtown.android.ui.components.Divider
-import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.ListRow
-import dev.oldtown.android.ui.components.Mark
 import dev.oldtown.android.ui.components.OtButton
 import dev.oldtown.android.ui.components.OtCard
 import dev.oldtown.android.ui.components.OtIcons
@@ -53,8 +51,8 @@ import dev.oldtown.android.ui.components.OtSwitch
 import dev.oldtown.android.ui.components.OtTextField
 import dev.oldtown.android.ui.components.SectionLabel
 import dev.oldtown.android.ui.components.TopBar
+import dev.oldtown.android.ui.pairing.FullBrightness
 import dev.oldtown.android.ui.pairing.QrImage
-import dev.oldtown.android.ui.theme.Mono
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.core.PersonInvite
 import java.text.DateFormat
@@ -139,7 +137,7 @@ fun ColumnScope.InvitationCard(invite: PersonInvite, name: String) {
     val context = LocalContext.current
     var joined by remember(invite) { mutableStateOf<Notice.PersonJoined?>(null) }
     LaunchedEffect(invite) {
-        joined = RelayHub.notices.filterIsInstance<Notice.PersonJoined>().first()
+        joined = RelayHub.notices.filterIsInstance<Notice.PersonJoined>().first { it.userId == invite.userId }
     }
     val arrived = joined
     if (arrived != null) {
@@ -149,38 +147,39 @@ fun ColumnScope.InvitationCard(invite: PersonInvite, name: String) {
         )
         return
     }
-    Mark(32.dp, Modifier.align(Alignment.CenterHorizontally))
-    QrImage(invite.uri, Modifier.padding(horizontal = 24.dp).testTag("invite-qr"))
-    OtCard {
-        Text("Pour ${name.ifBlank { "la personne invitée" }}", style = MaterialTheme.typography.labelMedium, color = Ot.colors.foreground)
-        Spacer(Modifier.height(6.dp))
-        SelectionContainer {
-            Text(invite.code, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono), color = Ot.colors.foreground)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Valable jusqu'au ${expiry(invite.expiresAtMs)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ot.colors.muted,
-                modifier = Modifier.weight(1f),
-            )
-            GhostIcon(OtIcons.Copy, "Copier le lien", {
-                Clipboard.copy(context, invite.uri, sensitive = true)
-            }, tint = Ot.colors.muted)
-            GhostIcon(OtIcons.Share, "Envoyer le lien", {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.uri)
-                context.startActivity(Intent.createChooser(send, null))
-            }, tint = Ot.colors.muted)
-        }
-    }
-    Banner(
-        "Le QR, le lien et le code contiennent un secret : à elle seule. Ce téléphone l'accueillera dès sa " +
-            "demande reçue, même plus tard : il doit rester dans OldTown.",
-        BannerKind.Warning,
+    var showQr by remember(invite) { mutableStateOf(false) }
+    Text("Invitation pour $name", style = MaterialTheme.typography.titleLarge, color = Ot.colors.foreground)
+    Text(
+        "Valable jusqu'au ${expiry(invite.expiresAtMs)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = Ot.colors.muted,
     )
+    OtButton(
+        "Envoyer l'invitation",
+        {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invitationMessage(invite.link))
+            context.startActivity(Intent.createChooser(send, null))
+        },
+        Modifier.fillMaxWidth().testTag("invite-send"),
+        icon = OtIcons.Share,
+    )
+    if (showQr) {
+        FullBrightness()
+        QrImage(invite.link, Modifier.padding(horizontal = 24.dp).testTag("invite-qr"))
+    } else {
+        WideButton("Montrer un QR code", OtIcons.QrCode, onClick = { showQr = true })
+    }
+    TextButton(
+        onClick = { Clipboard.copy(context, invite.link, sensitive = true) },
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+    ) {
+        Text("Copier le lien", style = MaterialTheme.typography.labelLarge, color = Ot.colors.primaryText)
+    }
+    Banner("Ce lien marche une seule fois. Ne l'envoyez qu'à $name.", BannerKind.Warning)
     Text("En attente de son arrivée…", style = MaterialTheme.typography.bodySmall, color = Ot.colors.muted)
 }
+
+fun invitationMessage(link: String): String = "Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : $link"
 
 private fun expiry(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRENCH).format(Date(ms))
