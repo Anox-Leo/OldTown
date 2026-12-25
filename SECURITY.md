@@ -146,7 +146,8 @@ vulnerability*), not a public issue.
   can receive the invitation when *Entrer dans OldTown* is tapped.
 - A first installation rests on GitHub and on Play Protect. The permission
   to install unknown apps stays granted to the browser until it is turned
-  off.
+  off. The app asks for the same permission for itself, at its first use, to
+  install the updates approved by the admin.
 - A device's name is guessed from the phone's own, which may contain a
   person's name; the relay, the admin and linked people see it. It can be
   changed in *Mes appareils*.

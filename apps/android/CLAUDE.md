@@ -163,7 +163,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   celui du nouvel appareil, avec l'adresse à y recopier
   (`addressToCopy`). Luminosité au maximum tant qu'un QR code est affiché
   (`pairing/FullBrightness`). Rien n'est demandé à l'entrée : notifications
-  puis batterie à l'appui sur « Me prévenir » (plus bas), photos et vidéos
+  puis batterie à l'appui sur « Me prévenir », puis l'installation des mises
+  à jour sur une seconde carte (plus bas), photos et vidéos
   par la galerie, caméra au scan.
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
@@ -206,10 +207,14 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   d'attente ne paraît pas. `inviteDead` (échange échoué, appareil refusé,
   48 h) montre « Cette invitation ne marche plus. » : l'appareil est oublié
   avant d'en demander une autre. `AddedScreen` suit un appairage. La carte
-  `NotifyCard` (attente, première conversation après un envoi, appareil
+  « Me prévenir » de `SetupCards` (attente, première conversation après un envoi, appareil
   relié) passe par `LocalNotifyAsk`, fourni par `MainActivity` ; la première
   réponse pose `permissions_asked_v1` et `askedThisRun`, et elle ne revient
-  plus.
+  plus. Suit alors, aux mêmes endroits, la carte des mises à jour
+  (`LocalUpdatesAsk`, `updates_to_ask_v1`), en release seulement et si
+  l'installation n'est pas déjà permise (`asksForUpdates`) : [Autoriser]
+  ouvre le réglage d'Android, et elle reste jusqu'à l'accord ou « Plus
+  tard ». Sans accord, la première mise à jour le demande.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;

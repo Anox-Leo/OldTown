@@ -89,7 +89,7 @@ describe('invitation de l’admin', () => {
     await click("Copier l'invitation");
     await click('Copier le lien');
     expect(copied).toEqual([
-      `Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : ${LINK}`,
+      `Je t'invite sur OldTown. Clique sur ce lien depuis ton téléphone : ${LINK}`,
       LINK,
     ]);
     const details = el.querySelector('details');

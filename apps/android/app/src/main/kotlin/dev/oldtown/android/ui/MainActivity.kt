@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
@@ -50,8 +51,10 @@ import dev.oldtown.android.ui.onboarding.AddedScreen
 import dev.oldtown.android.ui.onboarding.FIRST_MESSAGE_LOST
 import dev.oldtown.android.ui.onboarding.LinkOutcome
 import dev.oldtown.android.ui.onboarding.LocalNotifyAsk
+import dev.oldtown.android.ui.onboarding.LocalUpdatesAsk
 import dev.oldtown.android.ui.onboarding.NotifyAsk
 import dev.oldtown.android.ui.onboarding.OnboardingScreen
+import dev.oldtown.android.ui.onboarding.UpdatesAsk
 import dev.oldtown.android.ui.onboarding.WaitingScreen
 import dev.oldtown.android.ui.onboarding.deviceCategory
 import dev.oldtown.android.ui.onboarding.draftAtArrival
@@ -64,6 +67,7 @@ import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.update.UpdateStart
 import dev.oldtown.android.update.Updater
 import dev.oldtown.android.update.Updating
+import dev.oldtown.android.update.asksForUpdates
 import dev.oldtown.android.update.updateStart
 import dev.oldtown.core.classifyQr
 import dev.oldtown.core.invitePageHost
@@ -204,10 +208,24 @@ private fun App() {
         if (!SystemState.batteryExempt(context)) SystemState.requestBatteryExemption(context)
     }
     var notifyAnswered by remember { mutableStateOf(SystemState.notifyAnswered(context)) }
+    var updatesToAsk by remember { mutableStateOf(SystemState.updatesToAsk(context) && !Updater.canInstall(context)) }
     val notifyAsk = NotifyAsk(notifyAnswered) { wanted ->
         SystemState.answerNotify(context)
         notifyAnswered = true
+        updatesToAsk = asksForUpdates(context.packageName, Updater.canInstall(context))
+        SystemState.setUpdatesToAsk(context, updatesToAsk)
         if (wanted) permissions.launch(permissionsToAsk().toTypedArray())
+    }
+    val updatesAnswered = {
+        updatesToAsk = false
+        SystemState.setUpdatesToAsk(context, false)
+    }
+    val updatesAsk = UpdatesAsk(updatesToAsk) { wanted ->
+        if (!wanted || !Updater.openUnknownSources(context)) updatesAnswered()
+    }
+    LifecycleResumeEffect(Unit) {
+        if (updatesToAsk && Updater.canInstall(context)) updatesAnswered()
+        onPauseOrDispose {}
     }
 
     LaunchedEffect(hub.loaded, hub.device == null) {
@@ -274,7 +292,7 @@ private fun App() {
             added -> ADDED
             else -> stack.lastOrNull() ?: "home"
         }
-        CompositionLocalProvider(LocalNotifyAsk provides notifyAsk) {
+        CompositionLocalProvider(LocalNotifyAsk provides notifyAsk, LocalUpdatesAsk provides updatesAsk) {
             AnimatedContent(current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
                 when (screen) {
                     null -> Box(Modifier.fillMaxSize())

@@ -352,7 +352,7 @@
     },
     {
       "name": "message entier avec guillemets",
-      "text": "Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : « https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob » À tout de suite !",
+      "text": "Je t'invite sur OldTown. Clique sur ce lien depuis ton téléphone : « https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob » À tout de suite !",
       "expect": {
         "server": "wss://relais.exemple.net",
         "code": "ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg",

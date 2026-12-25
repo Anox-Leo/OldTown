@@ -102,7 +102,7 @@ class InviteCaptureTest(private val theme: String) {
         val chooser = shadowOf(compose.activity).nextStartedActivity
         val send = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         assertEquals(
-            "Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : $LINK",
+            "Je t'invite sur OldTown. Clique sur ce lien depuis ton téléphone : $LINK",
             send?.getStringExtra(Intent.EXTRA_TEXT),
         )
     }

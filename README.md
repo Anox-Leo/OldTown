@@ -154,7 +154,8 @@ paste the copied code (*Coller le code*). The app guesses the device's name
 and whether it is a phone or a tablet; both can be changed later in *Mes
 appareils*. Then tap *Me prévenir* to accept notifications and the battery
 optimization exemption: the app keeps a connection to the relay to receive
-messages.
+messages. The released app then offers to receive its new versions, which
+needs Android's permission to install apps.
 
 ### 4. Chrome or Brave extension
 

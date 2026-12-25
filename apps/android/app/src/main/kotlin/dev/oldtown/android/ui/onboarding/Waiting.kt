@@ -12,8 +12,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,7 +79,7 @@ fun WaitingScreen(
             if (kept != null) KeptMessage(kept, onEdit)
         },
     ) {
-        NotifyCard(notifyTitle(host ?: "la personne qui vous a invité"), Modifier.padding(bottom = OtTokens.Space.sm))
+        SetupCards(notifyTitle(host ?: "la personne qui vous a invité"), Modifier.padding(bottom = OtTokens.Space.sm))
         if (kept == null) {
             val text = typed ?: greeting(host)
             OtTextField(
@@ -117,6 +121,11 @@ private fun KeptMessage(text: String, onEdit: () -> Unit) {
 @Composable
 fun AddedScreen(hub: HubState, tablet: Boolean, onDone: () -> Unit) {
     val waiting = hub.group == null
+    val pending = setupPending()
+    var asked by rememberSaveable { mutableStateOf(pending) }
+    LaunchedEffect(pending) {
+        if (pending) asked = true else if (asked) onDone()
+    }
     StepPage(
         addedTitle(tablet),
         Modifier.testTag("added"),
@@ -124,10 +133,10 @@ fun AddedScreen(hub: HubState, tablet: Boolean, onDone: () -> Unit) {
         text = if (waiting) "Presque prêt : ouvrez OldTown sur votre autre appareil." else null,
         content = { ConnectionBanner(hub) },
     ) {
-        if (LocalNotifyAsk.current.answered) {
-            MainButton("Continuer", onDone, Modifier.testTag("added-done"))
+        if (pending || asked) {
+            SetupCards(notifyTitle(null))
         } else {
-            NotifyCard(notifyTitle(null), onAnswered = onDone)
+            MainButton("Continuer", onDone, Modifier.testTag("added-done"))
         }
     }
 }

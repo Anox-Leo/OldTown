@@ -53,7 +53,7 @@ test('chemin en /i ou /i/, sous un dossier, sur un autre hôte', () => {
 test('un message entier, ponctuation autour du lien', () => {
   const link = `${PAGE}#${BASE}&h=Alice&g=Bob`;
   for (const text of [
-    `Je t'invite sur OldTown.\nTouche ce lien : ${link}`,
+    `Je t'invite sur OldTown.\nClique sur ce lien : ${link}`,
     `« ${link} »`,
     `<${link}>.`,
     `(${link}) !`,

@@ -13,6 +13,7 @@ import dev.oldtown.android.update.shouldNotifyUpdate
 import dev.oldtown.android.update.updateStart
 import dev.oldtown.android.update.Verdict
 import dev.oldtown.android.update.apkUrl
+import dev.oldtown.android.update.asksForUpdates
 import dev.oldtown.android.update.deviceStatus
 import dev.oldtown.android.update.latestFromSums
 import dev.oldtown.android.update.offerToShow
@@ -146,6 +147,13 @@ class UpdateRulesTest {
         assertNull(offerToShow(offer, RELEASE_PACKAGE, 10301))
         assertNull(offerToShow(offer, "$RELEASE_PACKAGE.dev", 10200))
         assertNull(offerToShow(null, RELEASE_PACKAGE, 10200))
+    }
+
+    @Test
+    fun onlyTheReleaseAsksToInstallAndOnlyOnce() {
+        assertTrue(asksForUpdates(RELEASE_PACKAGE, canInstall = false))
+        assertFalse(asksForUpdates(RELEASE_PACKAGE, canInstall = true))
+        assertFalse(asksForUpdates("$RELEASE_PACKAGE.dev", canInstall = false))
     }
 
     @Test

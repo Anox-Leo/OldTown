@@ -35,6 +35,9 @@ fun apkUrl(version: String): String = "$RELEASES/download/v$version/${apkName(ve
 fun updateFeatures(applicationId: String, versionCode: Int): List<String> =
     if (applicationId == RELEASE_PACKAGE) listOf(FEATURE_UPDATE, "$ANDROID_BUILD$versionCode") else emptyList()
 
+fun asksForUpdates(applicationId: String, canInstall: Boolean): Boolean =
+    applicationId == RELEASE_PACKAGE && !canInstall
+
 fun offerToShow(offer: UpdateOffer?, applicationId: String, installedCode: Long): UpdateOffer? =
     offer?.takeIf { applicationId == RELEASE_PACKAGE && it.versionCode.toLong() > installedCode }
 
@@ -133,7 +136,7 @@ object UpdateTexts {
     const val OPEN = "Ouvrir"
     const val FAILED = "La mise à jour n'a pas abouti."
     const val RETRY = "Réessayer"
-    const val FINISH = "Touchez pour terminer la mise à jour."
+    const val FINISH = "Cliquez pour terminer la mise à jour."
     const val WAITING = "La mise à jour attend votre accord."
     const val CONTINUE = "Continuer"
 

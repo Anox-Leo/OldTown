@@ -29,12 +29,12 @@ export const STEPS = [
   { drawings: ['warning', 'downloaded'], text: `“${A.downloadAnyway}”, puis “${A.open}”.` },
   {
     drawings: ['allow'],
-    text: `“${A.allowSource}” : allumez l'interrupteur, puis touchez la flèche de retour.`,
+    text: `“${A.allowSource}” : allumez l'interrupteur, puis cliquez sur la flèche de retour.`,
   },
   { drawings: ['install'], text: `“${A.install}”.` },
   {
     drawings: ['scan'],
-    text: `“${A.scan}” : Google vérifie OldTown. Attendez, puis touchez “${A.install}”.`,
+    text: `“${A.scan}” : Google vérifie OldTown. Attendez, puis choisissez “${A.install}”.`,
   },
   { drawings: ['installed'], text: `“${A.open}”.` },
 ];
@@ -44,13 +44,13 @@ export const SITUATIONS = [
     id: 'warning',
     drawing: 'warning',
     title: 'Un avertissement sur le fichier',
-    answer: [{ text: `Touchez “${A.downloadAnyway}”.` }],
+    answer: [{ text: `Choisissez “${A.downloadAnyway}”.` }],
   },
   {
     id: 'nothing',
     drawing: 'shade',
     title: "Rien ne s'est passé",
-    answer: [{ text: `Tirez le haut de l'écran vers le bas et touchez “${A.file}”.` }],
+    answer: [{ text: `Tirez le haut de l'écran vers le bas et cliquez sur “${A.file}”.` }],
     downloadAgain: true,
   },
   {
@@ -58,7 +58,7 @@ export const SITUATIONS = [
     drawing: 'unknown',
     title: '“Applis inconnues” non autorisées',
     answer: [
-      { text: `Touchez “${A.settings}”, allumez l'interrupteur, puis la flèche de retour.` },
+      { text: `Choisissez “${A.settings}”, allumez l'interrupteur, puis cliquez sur la flèche de retour.` },
     ],
   },
   {
@@ -77,7 +77,7 @@ export const SITUATIONS = [
     id: 'scan',
     drawing: 'scan',
     title: `“${A.scan}”`,
-    answer: [{ text: `Touchez “${A.scan}”. Google la vérifie, puis touchez “${A.install}”.` }],
+    answer: [{ text: `Choisissez “${A.scan}”. Google la vérifie, puis choisissez “${A.install}”.` }],
   },
   {
     id: 'other',
