@@ -35,8 +35,8 @@ import {
   totalUnread,
   validDeviceName,
 } from './devices';
-import { isExpired, isGone } from '../shared/files';
-import { duration, mosaic, postSummary } from '../shared/post';
+import { isDisplayable, isExpired, isGone } from '../shared/files';
+import { duration, mosaic, postSummary, singleRatio, thumbRatio } from '../shared/post';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
@@ -713,5 +713,44 @@ describe('envoi groupé : aperçu (H3)', () => {
     expect(lastLine({ ...post, body: 'Dimanche' }).text).toBe('Dimanche');
     expect(filesOf(post).map((x) => x.name)).toEqual(['a.jpg']);
     expect(filesOf(item({ file: f('b.txt', 'text/plain') })).map((x) => x.name)).toEqual(['b.txt']);
+  });
+});
+
+describe('proportions d’une photo seule', () => {
+  const header = (format: string, tail: Record<number, number>) => {
+    const bytes = new Uint8Array(32);
+    [...`RIFF\0\0\0\0WEBP${format}`].forEach((c, i) => (bytes[i] = c.charCodeAt(0)));
+    for (const [i, b] of Object.entries(tail)) bytes[Number(i)] = b;
+    return btoa(String.fromCharCode(...bytes));
+  };
+  const lossy = (w: number, h: number) =>
+    header('VP8 ', { 26: w & 0xff, 27: w >> 8, 28: h & 0xff, 29: h >> 8 });
+
+  it('lit la taille dans l’en-tête des trois formes de WebP', () => {
+    expect(thumbRatio(lossy(256, 128))).toBe(2);
+    expect(thumbRatio(header('VP8X', { 24: 0xff, 27: 0x7f }))).toBe(2);
+    expect(thumbRatio(header('VP8L', { 20: 0x2f, 21: 0xff, 22: 0xc0, 23: 0x1f }))).toBe(2);
+  });
+
+  it('une vignette illisible n’a pas de proportions', () => {
+    for (const bad of ['', 'UklGRg==', '***', header('JUNK', {}), lossy(0, 0)]) {
+      expect(thumbRatio(bad)).toBeUndefined();
+    }
+  });
+
+  it('garde les proportions entre 0,75 et 1,6, comme Android', () => {
+    const photo = (w: number, h: number) => singleRatio({ mime: 'image/jpeg', thumb: lossy(w, h) });
+    expect(photo(256, 192)).toBeCloseTo(4 / 3);
+    expect(photo(100, 256)).toBe(0.75);
+    expect(photo(256, 50)).toBe(1.6);
+    expect(singleRatio({ mime: 'image/jpeg' })).toBe(1);
+    expect(singleRatio({ mime: 'video/mp4' })).toBeCloseTo(16 / 9);
+  });
+
+  it('seule une image que le navigateur sait lire s’affiche en original', () => {
+    expect(isDisplayable('image/jpeg')).toBe(true);
+    for (const mime of ['image/heic', 'image/svg+xml', 'video/mp4', 'application/pdf']) {
+      expect(isDisplayable(mime)).toBe(false);
+    }
   });
 });

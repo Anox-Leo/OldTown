@@ -392,7 +392,7 @@ const posts = [
     kind: 'post',
     body: '',
     to: ['dev_mac'],
-    files: [photo(0), photo(1), photo(2), photo(3), photo(9), photo(9)],
+    files: [{ ...photo(0), cached: true }, photo(1), photo(2), photo(3), photo(9), photo(9)],
   },
   {
     msgId: 'p2',
@@ -404,7 +404,7 @@ const posts = [
     createdAt: at(30),
     kind: 'post',
     body: 'Les voilà ! Il en manque deux, je te les envoie ce soir.',
-    files: [photo(4), photo(5), photo(6)],
+    files: [photo(4), photo(5), photo(6)].map((f) => ({ ...f, cached: true })),
   },
   {
     msgId: 'p3',
@@ -785,3 +785,18 @@ scenarios.push(
     ready: '#act:not([hidden])',
   },
 );
+
+scenarios.push({
+  name: 'photo-seule',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: [
+    { ...posts[0], msgId: 's1', files: [{ ...photo(7), cached: true }] },
+    { ...posts[1], msgId: 's2', body: '', files: [photo(3), photo(5)] },
+  ],
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat .mosaic');
+    await page.hover('app-chat .n1 .tile');
+    await page.waitForTimeout(100);
+  },
+});

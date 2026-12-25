@@ -826,4 +826,109 @@ describe('erreurs de la popup (J4)', () => {
     });
     expect(bg.sent).toContainEqual({ type: 'retry-upload', path: 'outgoing/x' });
   });
+
+  it('photo pas encore copiée ici : un bouton au centre récupère l’original sur place', () => {
+    const file = {
+      blobId: 'blob_loin',
+      name: 'loin.jpg',
+      mime: 'image/jpeg',
+      size: 1_000,
+      thumb: 'UklGRg==',
+    };
+    const post: Item = {
+      msgId: 'recu',
+      from: 'dev_bob',
+      fromName: 'Téléphone de Bob',
+      fromUser: 'usr_bob',
+      createdAt: new Date().toISOString(),
+      kind: 'post',
+      body: '',
+      to: ['dev_me'],
+      files: [file],
+    };
+    const { bg, fixture, el } = mount({}, [post]);
+    openChat(fixture, 'Bob');
+    const list = el.querySelector('.messages') as HTMLElement;
+    list.scrollTop = 7;
+    const button = el.querySelector<HTMLButtonElement>('.tile') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Télécharger loin.jpg');
+    expect(button.querySelector('.fetch app-icon')).not.toBeNull();
+    button.click();
+    button.click();
+    fixture.detectChanges();
+    expect(button.querySelector('.fetch')?.textContent?.trim()).toBe('0 %');
+    expect(bg.sent.filter((r) => r.type === 'retry-download')).toEqual([
+      { type: 'retry-download', msgId: 'recu', blobId: 'blob_loin' },
+    ]);
+    bg.items.set([{ ...post, files: [{ ...file, cached: true }] }]);
+    fixture.detectChanges();
+    expect(button.querySelector('.fetch')).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('loin.jpg');
+    expect(button.querySelector('.original')).not.toBeNull();
+    expect(list.scrollTop).toBe(7);
+  });
+
+  it('photos : l’original dès qu’il est copié ici, sinon la vignette', async () => {
+    const thumb = 'UklGRg==';
+    const photo = (name: string, over: Partial<NonNullable<Item['file']>> = {}) => ({
+      blobId: `blob_${name}`,
+      name,
+      mime: 'image/jpeg',
+      size: 1_000,
+      thumb,
+      ...over,
+    });
+    const post = (msgId: string, over: Partial<Item>): Item => ({
+      msgId,
+      from: 'dev_bob',
+      fromName: 'Téléphone de Bob',
+      fromUser: 'usr_bob',
+      createdAt: new Date().toISOString(),
+      kind: 'post',
+      body: '',
+      to: ['dev_me'],
+      ...over,
+    });
+    const { fixture, el } = mount({}, [
+      post('recu', {
+        files: [
+          photo('ici.jpg', { cached: true }),
+          photo('loin.jpg'),
+          photo('a.heic', { cached: true, mime: 'image/heic' }),
+        ],
+      }),
+      post('envoye', {
+        from: 'dev_me',
+        fromUser: undefined,
+        toUser: 'usr_bob',
+        outgoing: true,
+        files: [photo('gardee.jpg', { cached: true }), photo('ancienne.jpg')],
+      }),
+    ]);
+    openChat(fixture, 'Bob');
+    const tile = (name: string) =>
+      el.querySelector<HTMLButtonElement>(`.tile[aria-label="${name}"]`) as HTMLButtonElement;
+    const sources = (name: string) =>
+      [...tile(name).querySelectorAll('img')].map((i) => i.getAttribute('src'));
+    const small = `data:image/webp;base64,${thumb}`;
+    expect(sources('ici.jpg')).toEqual([small, 'f/blob_ici.jpg/ici.jpg']);
+    expect(sources('Télécharger loin.jpg')).toEqual([small]);
+    expect(sources('a.heic')).toEqual([small]);
+    expect(sources('gardee.jpg')).toEqual([small, 'f/blob_gardee.jpg/gardee.jpg']);
+    expect(tile('gardee.jpg').disabled).toBe(false);
+    expect(tile('ancienne.jpg').disabled).toBe(true);
+
+    const original = tile('ici.jpg').querySelector('.original') as HTMLImageElement;
+    let decoded = () => undefined as void;
+    original.decode = () => new Promise((resolve) => (decoded = resolve));
+    original.dispatchEvent(new Event('load'));
+    tile('gardee.jpg').querySelector('.original')?.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(sources('ici.jpg')).toEqual([small, 'f/blob_ici.jpg/ici.jpg']);
+    decoded();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(sources('ici.jpg')).toEqual(['f/blob_ici.jpg/ici.jpg']);
+    expect(sources('gardee.jpg')).toEqual([small]);
+  });
 });

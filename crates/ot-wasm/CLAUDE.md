@@ -14,7 +14,8 @@ rotation ; fichiers : `upload`, `startUpload`, `sealChunk`, `sealFile`,
 partout, note 0079 : `sealRead`, événement `read`, capacités passées à
 `declarationFrame` ; renommer, note 0083 : `renameMember`,
 `serviceRenameEntry` ; envoi groupé, note 0081 : `postThumbsThatFit`,
-`sealPost` depuis les dépôts en cours, événement `post` ; photo de profil,
+`sealPost` depuis les dépôts en cours, événement `post` ; `keepSent` :
+garde la clé d'un fichier envoyé, comme celle d'un fichier reçu ; photo de profil,
 note 0082 : `sealProfile`, `profilePhotos`, événement `profile`), `Hasher`
 (SHA-256 en flux), `fileGeometry`, `decodeFrame`, `parseJoin`,
 `parseInvite` (dans un message entier), `inviteLink`, `qrCode`, `decodeQr` (`qr_decode.rs`, `rqrr` : une image en

@@ -42,7 +42,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: var(--hover);
+  background-color: var(--hover);
 }
 
 button:disabled {

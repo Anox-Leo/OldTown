@@ -52,6 +52,12 @@ if (!args.includes('--no-build')) {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
+  const original = /^\/f\/blob_(\d)\//.exec(url.pathname);
+  if (original) {
+    res.setHeader('Content-Type', 'image/png');
+    res.end(images.large[Number(original[1])]);
+    return;
+  }
   let file = path.join(root, path.normalize(url.pathname));
   if (!file.startsWith(root) || !existsSync(file) || url.pathname === '/')
     file = path.join(root, 'index.html');
@@ -127,12 +133,15 @@ async function paint(b) {
       ['#6d597a', '#b56576', '#eaac8b'],
     ];
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 192;
     const ctx = canvas.getContext('2d');
     const webp = [];
     const png = [];
-    for (const [sky, ground, sun] of palette) {
+    const large = [];
+    const encoded = (type, quality) => canvas.toDataURL(type, quality).split(',')[1];
+    const draw = ([sky, ground, sun], scale) => {
+      canvas.width = 256 * scale;
+      canvas.height = 192 * scale;
+      ctx.scale(scale, scale);
       const g = ctx.createLinearGradient(0, 0, 0, 192);
       g.addColorStop(0, sky);
       g.addColorStop(1, ground);
@@ -148,11 +157,17 @@ async function paint(b) {
       ctx.lineTo(90, 110);
       ctx.lineTo(170, 192);
       ctx.fill();
-      webp.push(canvas.toDataURL('image/webp', 0.5).split(',')[1]);
-      png.push(canvas.toDataURL('image/png').split(',')[1]);
+    };
+    for (const colors of palette) {
+      draw(colors, 1);
+      webp.push(encoded('image/webp', 0.5));
+      png.push(encoded('image/png'));
+      draw(colors, 4);
+      large.push(encoded('image/png'));
     }
-    return { webp, png };
+    return { webp, png, large };
   });
   await page.close();
-  return { webp: out.webp, png: out.png.map((b64) => Buffer.from(b64, 'base64')) };
+  const buffers = (list) => list.map((b64) => Buffer.from(b64, 'base64'));
+  return { webp: out.webp, png: buffers(out.png), large: buffers(out.large) };
 }

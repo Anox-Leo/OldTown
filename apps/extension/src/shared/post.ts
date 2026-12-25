@@ -31,6 +31,44 @@ export function postSummary(files: readonly FileView[]): string {
   return `${n} fichiers`;
 }
 
+const MIN_RATIO = 0.75;
+const MAX_RATIO = 1.6;
+const VIDEO_RATIO = 16 / 9;
+const WEBP_HEADER_BASE64 = 40;
+
+export function thumbRatio(thumb: string): number | undefined {
+  let head: string;
+  try {
+    head = atob(thumb.slice(0, WEBP_HEADER_BASE64));
+  } catch {
+    return undefined;
+  }
+  const byte = (i: number) => head.charCodeAt(i);
+  if (head.length < 30 || head.slice(8, 12) !== 'WEBP') return undefined;
+  const format = head.slice(12, 16);
+  let size: [number, number] | undefined;
+  if (format === 'VP8 ') {
+    size = [(byte(26) | (byte(27) << 8)) & 0x3fff, (byte(28) | (byte(29) << 8)) & 0x3fff];
+  } else if (format === 'VP8L') {
+    size = [
+      1 + (byte(21) | ((byte(22) & 0x3f) << 8)),
+      1 + ((byte(22) >> 6) | (byte(23) << 2) | ((byte(24) & 0x0f) << 10)),
+    ];
+  } else if (format === 'VP8X') {
+    size = [
+      1 + (byte(24) | (byte(25) << 8) | (byte(26) << 16)),
+      1 + (byte(27) | (byte(28) << 8) | (byte(29) << 16)),
+    ];
+  }
+  return size && size[0] > 0 && size[1] > 0 ? size[0] / size[1] : undefined;
+}
+
+export function singleRatio(file: Pick<FileView, 'mime' | 'thumb'>): number {
+  const ratio = file.thumb ? thumbRatio(file.thumb) : undefined;
+  if (ratio !== undefined) return Math.min(Math.max(ratio, MIN_RATIO), MAX_RATIO);
+  return isVideo(file.mime) ? VIDEO_RATIO : 1;
+}
+
 export const MAX_POST_FILES = 32;
 export const MAX_THUMB_BYTES = 6144;
 

@@ -24,7 +24,7 @@ import {
   parseChannel,
   photoOf,
 } from '../shared/api';
-import { filePath, isGone, isViewable } from '../shared/files';
+import { filePath, isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import {
@@ -35,6 +35,7 @@ import {
   isVideo,
   isVisual,
   mosaic,
+  singleRatio,
 } from '../shared/post';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
@@ -116,13 +117,19 @@ interface Pending {
                   <div class="mosaic" [class]="'n' + m.tiles.length">
                     @for (f of m.tiles; track f.blobId; let last = $last) {
                       @let gone = fileExpired(item, f);
+                      @let covered = last && m.more > 0;
+                      @let fetch = !covered && fetchable(item, f);
                       <button
                         class="tile"
                         [class.gone]="gone"
-                        [style.background-image]="gone ? null : thumbUrl(f)"
-                        [attr.aria-label]="f.name"
-                        [disabled]="gone && !(last && m.more > 0)"
-                        (click)="openFile($event, item, f, last && m.more > 0)"
+                        [class.filled]="!gone && !!f.thumb"
+                        [style.aspect-ratio]="m.tiles.length === 1 ? ratioOf(f) : null"
+                        [attr.aria-label]="fetch ? 'Télécharger ' + f.name : f.name"
+                        [title]="fetch ? 'Télécharger' : ''"
+                        [disabled]="!openable(item, f) && !covered"
+                        (click)="
+                          fetch ? fetchPhoto($event, item, f) : openFile($event, item, f, covered)
+                        "
                       >
                         @if (gone) {
                           <span class="expired">
@@ -130,8 +137,35 @@ interface Pending {
                             <span class="small">Expiré</span>
                           </span>
                         } @else {
-                          @if (!f.thumb) {
+                          @let original = originalOf(f);
+                          @if (f.thumb) {
+                            @if (!original || loaded().get(f.blobId) !== 'ok') {
+                              <img [src]="thumbUrl(f)" alt="" draggable="false" />
+                            }
+                          } @else if (!original && !fetch) {
                             <app-icon [name]="isVideo(f) ? 'video' : 'image'" [size]="28" />
+                          }
+                          @if (original) {
+                            <img
+                              #photo
+                              class="original"
+                              [src]="original"
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              draggable="false"
+                              (load)="paint(f, photo)"
+                              (error)="settle(f, 'broken')"
+                            />
+                          }
+                          @if (fetch) {
+                            <span class="play fetch">
+                              @if (fetched(f); as p) {
+                                {{ p }}
+                              } @else {
+                                <app-icon name="download" [size]="20" />
+                              }
+                            </span>
                           }
                           @if (isVideo(f)) {
                             <span class="play"><app-icon name="play" [size]="16" /></span>
@@ -140,7 +174,7 @@ interface Pending {
                             }
                           }
                         }
-                        @if (last && m.more > 0) {
+                        @if (covered) {
                           <span class="more">+{{ m.more }}</span>
                         }
                       </button>
@@ -150,7 +184,8 @@ interface Pending {
                 @for (f of listed(item, m); track f.blobId) {
                   <button
                     class="doc"
-                    [disabled]="fileExpired(item, f)"
+                    [class.gone]="fileExpired(item, f)"
+                    [disabled]="!openable(item, f)"
                     (click)="openFile($event, item, f, false)"
                   >
                     <app-icon name="paperclip" />
@@ -542,7 +577,7 @@ interface Pending {
     }
     .bubble.media {
       padding: 4px;
-      width: 240px;
+      width: 276px;
       max-width: 100%;
     }
     .msg.out .bubble.media,
@@ -557,9 +592,19 @@ interface Pending {
     .mosaic.n1 {
       grid-template-columns: minmax(0, 1fr);
     }
+    .mosaic .tile {
+      aspect-ratio: 1;
+      min-width: 0;
+    }
+    .tile img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
     .tile {
       position: relative;
-      height: 100px;
       padding: 0;
       border: none;
       border-radius: var(--radius-control);
@@ -570,10 +615,14 @@ interface Pending {
       align-items: center;
       justify-content: center;
     }
+    .mosaic .tile.filled {
+      background: none;
+    }
     .tile.gone {
       background-color: color-mix(in srgb, var(--screen) 60%, transparent);
     }
-    .tile:disabled {
+    .tile:disabled,
+    .doc:disabled:not(.gone) {
       cursor: default;
       opacity: 1;
     }
@@ -583,15 +632,9 @@ interface Pending {
       align-items: center;
       gap: 4px;
     }
-    .mosaic.n1 .tile {
-      height: 160px;
-    }
-    .mosaic.n2 .tile {
-      height: 130px;
-    }
     .mosaic.n3 .tile:first-child {
       grid-column: span 2;
-      height: 120px;
+      aspect-ratio: 2;
     }
     .play {
       position: absolute;
@@ -606,6 +649,12 @@ interface Pending {
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+    .play.fetch {
+      width: 44px;
+      height: 44px;
+      font-size: var(--text-small);
+      font-weight: 600;
     }
     .dur {
       position: absolute;
@@ -779,6 +828,9 @@ export class ChatComponent {
   protected readonly uploads = computed(() =>
     this.state().transfers.filter((t) => t.direction === 'up'),
   );
+  private readonly tail = computed(() =>
+    [this.channel(), this.visible().at(-1)?.msgId, ...this.uploads().map((t) => t.id)].join(' '),
+  );
   protected readonly placeholder = computed(() => `Message à ${this.channelName()}`);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | undefined>(undefined);
@@ -789,6 +841,8 @@ export class ChatComponent {
   protected text = '';
   protected readonly pending = signal<Pending[]>([]);
   protected readonly dropping = signal(false);
+  protected readonly loaded = signal<ReadonlyMap<string, 'ok' | 'broken'>>(new Map());
+  private readonly fetching = signal<ReadonlySet<string>>(new Set());
   private readonly showAll = signal<string | undefined>(undefined);
 
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
@@ -801,8 +855,7 @@ export class ChatComponent {
       untracked(() => void this.bg.request({ type: 'mark-read', channel }).catch(() => undefined));
     });
     afterRenderEffect(() => {
-      this.visible();
-      this.uploads();
+      this.tail();
       const el = this.list()?.nativeElement;
       if (el) el.scrollTop = el.scrollHeight;
     });
@@ -890,7 +943,59 @@ export class ChatComponent {
   }
 
   protected thumbUrl(f: FileView): string | null {
-    return f.thumb ? `url(data:image/webp;base64,${f.thumb})` : null;
+    return f.thumb ? `data:image/webp;base64,${f.thumb}` : null;
+  }
+
+  protected originalOf(f: FileView): string | undefined {
+    if (!f.cached || !isDisplayable(f.mime)) return undefined;
+    if (this.loaded().get(f.blobId) === 'broken') return undefined;
+    return filePath(f.blobId, f.name).slice(1);
+  }
+
+  protected async paint(f: FileView, photo: HTMLImageElement): Promise<void> {
+    try {
+      await photo.decode();
+      this.settle(f, 'ok');
+    } catch {
+      this.settle(f, 'broken');
+    }
+  }
+
+  protected settle(f: FileView, result: 'ok' | 'broken'): void {
+    this.loaded.update((m) => new Map(m).set(f.blobId, result));
+  }
+
+  protected ratioOf(f: FileView): number {
+    return singleRatio(f);
+  }
+
+  protected fetchable(item: Item, f: FileView): boolean {
+    return !item.outgoing && !f.cached && isPhoto(f.mime) && !isGone(f, item);
+  }
+
+  protected fetched(f: FileView): string | undefined {
+    const t = this.state().transfers.find((x) => x.id === f.blobId && !x.error);
+    if (t) return `${this.percent(t)} %`;
+    return this.fetching().has(f.blobId) ? '0 %' : undefined;
+  }
+
+  protected async fetchPhoto(event: Event, item: Item, f: FileView): Promise<void> {
+    if (!isDisplayable(f.mime) || !this.state().relayAccess) {
+      await this.openFile(event, item, f, false);
+      return;
+    }
+    event.stopPropagation();
+    if (this.fetched(f)) return;
+    this.fetching.update((ids) => new Set(ids).add(f.blobId));
+    await this.bg.run(
+      { type: 'retry-download', msgId: item.msgId, blobId: f.blobId },
+      { place: 'download' },
+    );
+    this.fetching.update((ids) => new Set([...ids].filter((id) => id !== f.blobId)));
+  }
+
+  protected openable(item: Item, f: FileView): boolean {
+    return item.outgoing ? !!f.cached : !isGone(f, item);
   }
 
   protected extensionOf(name: string): string {

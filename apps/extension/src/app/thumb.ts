@@ -1,7 +1,7 @@
 import { MAX_THUMB_BYTES, isPhoto, isVideo } from '../shared/post';
 
-const SIDE = 256;
-const QUALITIES = [0.7, 0.5, 0.3, 0.15];
+const SIDES = [256, 192, 128];
+const QUALITIES = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25];
 const VIDEO_TIMEOUT_MS = 5_000;
 
 export interface Preview {
@@ -20,17 +20,20 @@ async function webp(
   width: number,
   height: number,
 ): Promise<string | undefined> {
-  const scale = Math.min(1, SIDE / Math.max(width, height));
-  const w = Math.max(1, Math.round(width * scale));
-  const h = Math.max(1, Math.round(height * scale));
-  const canvas = new OffscreenCanvas(w, h);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return undefined;
-  ctx.drawImage(source, 0, 0, w, h);
-  for (const quality of QUALITIES) {
-    const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
-    if (blob.type !== 'image/webp') return undefined;
-    if (blob.size <= MAX_THUMB_BYTES) return base64(new Uint8Array(await blob.arrayBuffer()));
+  for (const side of SIDES) {
+    const scale = Math.min(1, side / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+    for (const quality of QUALITIES) {
+      const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+      if (blob.type !== 'image/webp') return undefined;
+      if (blob.size <= MAX_THUMB_BYTES) return base64(new Uint8Array(await blob.arrayBuffer()));
+    }
   }
   return undefined;
 }
