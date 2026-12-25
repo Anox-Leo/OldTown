@@ -95,8 +95,8 @@ l'interface.
   présence ; puis « Messages », une ligne par personne (`personRows` :
   dernier message en une ligne par `lastLine`, date par `listDate`,
   non-lus, pastille « en ligne » de la bande si `personOnline`). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
-  l'appareil ou la personne). Plus de « Tous mes appareils », note 0078 : un ancien envoi à tous n'entre dans aucune
-  conversation, et `send` refuse un destinataire vide. Badge de l'icône
+  l'appareil ou la personne). Pas de « Tous mes appareils », note 0078 : un envoi à tous
+  de l'historique n'entre dans aucune conversation, et `send` refuse un destinataire vide. Badge de l'icône
   (`badge`, `totalUnread`) : « ! » pour un refus du relais ou après
   2 minutes sans connexion, sinon le ✓ d'un envoi 2 s, sinon le nombre de
   non-lus des personnes et de mes appareils (pas des services). Avatar (type déclaré au relais, note 0068 : l'extension
@@ -143,7 +143,7 @@ l'interface.
   « Oublier cet appareil » ; services, apparence, raccourcis, historique.
   L'admin a en plus `admin-settings.ts` : cet appareil et l'URL du relais,
   annuaire, appareils inconnus, ligne de commande, administration,
-  version. Plus de section des codes ni de « Nouvelle clé de groupe ».
+  version. Pas de section des codes ni de « Nouvelle clé de groupe ».
   Page `admin.html` (admin seulement) : inviter (message entier à copier,
   lien, QR code, code replié), personnes, grille du réseau (une case par paire, les deux sens), services.
 - **Élément reçu perdu** (note 0067) : il est acquitté quoi qu'il arrive,
@@ -278,10 +278,9 @@ l'interface.
   `docs/decisions/`, le quoi dans les noms et les tests, un raccourci dans
   une issue. La règle `local/no-comments` (`eslint-rules/no-comments.js`)
   ne laisse passer que les directives (`@ts-check`, `eslint-disable`,
-  `@vitest-environment`…). Cliquet : `eslint-suppressions.json` liste ce
-  qui reste ; un commentaire nouveau fait échouer `npm run lint`, et un
-  commentaire retiré se reporte avec `npm run lint:prune`. Pour trier ce
-  qui reste : `/delete-comment`.
+  `@vitest-environment`…). `eslint-suppressions.json` est vide et le
+  reste : tout commentaire fait échouer `npm run lint`. Pour trier ce qui
+  reviendrait : `/delete-comment`.
 - UI en français. **Identité visuelle** (note 0059) : couleurs, arrondis,
   tailles et polices viennent de `src/tokens.css` et `src/shared/tokens.ts`
   (avatars, badge), **générés** depuis `design/tokens.json` par

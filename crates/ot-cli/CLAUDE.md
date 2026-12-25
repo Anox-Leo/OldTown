@@ -1,10 +1,10 @@
 # ot-cli
 
 Binaire `ot` : outil d'usage en terminal et banc d'essai du protocole
-(`init`, `send`, `listen`, `devices` ; `group` et `pair` à l'étape 2 ;
-`pair new --qr`, `pair join --qr` et `pair sponsor` à l'étape 3 ;
-`send --file`, `listen --download-dir`, `files` et `download` à l'étape 5 ;
-`otp-bridge`, note 0045 ; à l'étape 10, `users`, `send --to-user`, `device`,
+(`init`, `send`, `listen`, `devices`, `group` et `pair` ;
+`pair new --qr`, `pair join --qr` et `pair sponsor` ;
+`send --file`, `listen --download-dir`, `files` et `download` ;
+`otp-bridge`, note 0045 ; `users`, `send --to-user`, `device`,
 `mute`, `invite join`, `admin …`, `pair join --qr --service` et
 `otp-bridge --to-user`, dans `people.rs` ; `device rename`, note 0083 ;
 `send --file a --file b "texte"`, un envoi groupé, note 0081 : la CLI
@@ -35,7 +35,7 @@ annonce `post-v1`, et `listen` télécharge chaque fichier d'un `post`).
   groupe, et aucun avertissement pour cela. `otp-bridge --to-user` saute les
   personnes qui ont coupé le service ou sans appareil joignable et à jour,
   par identifiant dans le journal. Il écrit à tous les appareils joignables
-  et à jour de chaque personne (note 0079) : plus de `--device`.
+  et à jour de chaque personne (note 0079) : pas d'option `--device`.
 - Chaque commande ponctuelle ouvre une session et coupe brièvement un
   `ot listen` de la même identité (note 0009). Sur un ordinateur qui a aussi
   l'extension Chrome, la CLI est un appareil distinct (note 0017).
@@ -44,7 +44,8 @@ annonce `post-v1`, et `listen` télécharge chaque fichier d'un `post`).
   et `tests/otp.rs` font le parcours de l'étape 10 par les commandes
   (`tests/common` : admin, invitation, appareil de service).
 - Messages pour l'utilisateur en français, erreurs avec une piste de
-  correction (voir la section « Dépannage » du README).
-- Toute commande ou option nouvelle se documente dans le README, section
-  « CLI ». Son aide s'écrit en attributs clap (`#[command(about = …)]`,
-  `#[arg(help = …)]`) : aucun commentaire dans le code (note 0077).
+  correction.
+- Toute commande ou option nouvelle se documente dans le README (en
+  anglais), « Everyday use », puce « Command line ». Son aide s'écrit en
+  attributs clap (`#[command(about = …)]`, `#[arg(help = …)]`) : aucun
+  commentaire dans le code (note 0077).
