@@ -38,12 +38,13 @@ export class ReaderService {
 
   async invitation(text: string): Promise<Invitation | undefined> {
     const { parseInvite } = await this.load();
-    let found: { host?: string; guest?: string };
+    let found: { host?: string; guest?: string; known: boolean };
     try {
       found = JSON.parse(parseInvite(text)) as typeof found;
     } catch {
       return undefined;
     }
+    if (!found.known) return undefined;
     return { text, host: found.host, guest: found.guest };
   }
 }

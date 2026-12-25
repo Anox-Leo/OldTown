@@ -212,9 +212,10 @@ ot admin invite Bob --link Alice     # prints a web link (and --qr)
 The invitation holds a secret: give it to Bob only. Bob follows
 [Join someone's OldTown](#join-someones-oldtown); with the command line,
 `ot invite join '<link>' --name bob-laptop`. The admin's `ot admin invite` stays running until Bob's
-request arrives, certifies him and prints his device's key fingerprint, to
-compare with the one Bob sees; interrupted, the invitation stays valid
-(48 h) and the next `ot listen` on that device completes it. People can
+request arrives, then certifies him; interrupted, the invitation stays
+valid (48 h) and the next `ot listen` on that device completes it. The
+apps and the page accept invitations of the networks they were built for
+only: [use your own](#your-own-network) before inviting anyone. People can
 only write to people they are linked to. The apps show the admin each
 person's links as switches (Android) or as a grid (extension); with the
 command line:
@@ -226,6 +227,23 @@ ot admin rename Bob Robert           # re-signs his certificate
 ot admin reinvite Robert             # lost all his devices: new invitation
 ot admin revoke Robert               # devices, links and certificate
 ```
+
+#### Your own network
+
+The invitation page, the Android app and the extension refuse an invitation
+to a network they do not know, so that nobody can be led to someone else's
+relay. The published ones only know their author's network. To invite people
+to yours, build all three with its identifier, the 32 characters after
+`Réseau` in `ot group show` once the directory is published:
+
+1. put it in `apps/shared/known-networks.json`, in `KNOWN_NETWORKS` of
+   `crates/ot-core/src/uri.rs` (as a number, `0x…_u128.to_be_bytes()`) and in
+   `KNOWN_NETWORKS` of `apps/site/i/invite.js`: tests check that they agree;
+2. host your page and sign your app (see `apps/site` in
+   [Repository](#repository)).
+
+An empty list in all three accepts every network. The command line never
+checks it. `ot-server admin reset` changes the identifier.
 
 ### 7. Services (optional)
 
@@ -262,8 +280,7 @@ It is valid 48 hours, once, and holds a secret: do not share it.
 2. Tap *Entrer*: nothing is sent before.
 3. Wait for the admin's device to welcome you (it must be online). On
    Android, you can already write a first message: it leaves by itself.
-   The admin sees your device's name and a short fingerprint: compare it
-   aloud if you can.
+   The admin sees your device's name.
 
 Your other devices then join your own group as usual (sections 3 to 5).
 The admin sees who writes to you and when, never what.

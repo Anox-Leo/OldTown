@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SITE = fileURLToPath(new URL('..', import.meta.url));
-export const CODE = `ot2-ae${'b'.repeat(66)}a`;
+export const CODE = 'ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibpwa452idw7v37vlnsg4as4rlli';
+export const OTHER_NETWORK = 'ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',

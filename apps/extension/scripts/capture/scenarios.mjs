@@ -240,7 +240,7 @@ const invited = {
 const INVITE =
   'Je t’invite sur OldTown. Touche ce lien : https://invitation.exemple.net/i/#' +
   's=wss://relais.exemple.net:7878' +
-  '&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg' +
+  '&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibpwa452idw7v37vlnsg4as4rlli' +
   '&h=Alice&g=Camille';
 
 const PRETEND_QR = pretendQr();

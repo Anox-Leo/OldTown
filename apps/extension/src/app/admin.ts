@@ -54,8 +54,7 @@ export function gridPairs<T>(rows: readonly T[]): [T, T][] {
         @if (invitation(); as inv) {
           @if (joined(); as j) {
             <p class="ok">
-              <strong>{{ j.name }}</strong> a rejoint depuis {{ j.deviceName }}. Empreinte :
-              <span class="mono">{{ j.fingerprint }}</span>
+              <strong>{{ j.name }}</strong> a rejoint depuis {{ j.deviceName }}.
             </p>
             <button (click)="invitation.set(undefined)">Inviter quelqu'un d'autre</button>
           } @else {

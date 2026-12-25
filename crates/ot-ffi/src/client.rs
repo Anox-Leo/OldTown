@@ -721,8 +721,8 @@ impl Forwarder {
             }
             E::DirectoryFork => Event::DirectoryFork,
             E::KeysChanged { user } => Event::KeysChanged { user_id: user.to_string() },
-            E::PersonJoined { user, name, device_name, fingerprint } => {
-                Event::PersonJoined { user_id: user.to_string(), name, device_name, fingerprint }
+            E::PersonJoined { user, name, device_name } => {
+                Event::PersonJoined { user_id: user.to_string(), name, device_name }
             }
             E::Joined { user, inviter } => {
                 Event::Joined { user_id: user.to_string(), inviter: inviter.map(|i| i.to_string()) }

@@ -108,11 +108,6 @@ label {
   font-size: 12px;
 }
 
-.mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
 .banner {
   border-radius: var(--radius-control);
   padding: 8px 10px;

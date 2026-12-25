@@ -80,7 +80,7 @@ export type CoreEvent =
   | { type: 'directory_rejected'; user: string; reason: string }
   | { type: 'directory_fork' }
   | { type: 'keys_changed'; user: string }
-  | { type: 'person_joined'; user: string; name: string; device_name: string; fingerprint: string }
+  | { type: 'person_joined'; user: string; name: string; device_name: string }
   | { type: 'joined'; user: string; inviter?: string }
   | { type: 'invite_failed'; reason: string }
   | { type: 'read'; user: string; until: number }

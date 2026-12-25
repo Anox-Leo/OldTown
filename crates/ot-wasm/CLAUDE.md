@@ -18,7 +18,7 @@ partout, note 0079 : `sealRead`, événement `read`, capacités passées à
 garde la clé d'un fichier envoyé, comme celle d'un fichier reçu ; photo de profil,
 note 0082 : `sealProfile`, `profilePhotos`, événement `profile`), `Hasher`
 (SHA-256 en flux), `fileGeometry`, `decodeFrame`, `parseJoin`,
-`parseInvite` (dans un message entier), `inviteLink`, `qrCode`, `decodeQr` (`qr_decode.rs`, `rqrr` : une image en
+`parseInvite` (dans un message entier ; `known` : réseau connu), `inviteLink`, `qrCode`, `decodeQr` (`qr_decode.rs`, `rqrr` : une image en
 niveaux de gris, `None` si aucun QR code n'est lisible).
 
 - Les déroulés en plusieurs trames (publication, `admin_init`) gardent

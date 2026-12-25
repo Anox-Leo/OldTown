@@ -5,7 +5,7 @@ import dev.oldtown.android.ui.onboarding.Entrance
 
 const val INVITE_LINK =
     "https://oldtown-app.netlify.app/i/#s=wss://relais.exemple.net" +
-        "&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibagaydambqgaydambqgaydambqg&h=Alice&g=Bob"
+        "&c=ot2-aeaqcaibaeaqcaibaebaeaqcaibaeaqcaibaeaqcaibpwa452idw7v37vlnsg4as4rlli&h=Alice&g=Bob"
 
 const val PAIR_LINK = "oldtown://pair?s=wss://relais:7878&c=ot1-cqkrmfyydenbwha5dypsaijcemsckjrhfausukzmfu"
 

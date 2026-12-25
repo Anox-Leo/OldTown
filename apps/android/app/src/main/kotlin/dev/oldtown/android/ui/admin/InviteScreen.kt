@@ -141,10 +141,7 @@ fun ColumnScope.InvitationCard(invite: PersonInvite, name: String) {
     }
     val arrived = joined
     if (arrived != null) {
-        Banner(
-            "${arrived.name} a rejoint OldTown depuis « ${arrived.deviceName} ». " +
-                "Comparez de vive voix l'empreinte affichée sur son appareil : ${arrived.fingerprint}",
-        )
+        Banner("${arrived.name} a rejoint OldTown depuis « ${arrived.deviceName} ».")
         return
     }
     var showQr by remember(invite) { mutableStateOf(false) }

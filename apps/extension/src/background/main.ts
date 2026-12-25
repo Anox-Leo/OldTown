@@ -198,9 +198,7 @@ async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promis
     type: 'basic',
     iconUrl: 'icons/icon-128.png',
     title: admin ? `${p.name} a rejoint OldTown` : 'OldTown',
-    message: admin
-      ? `Depuis ${p.deviceName}. Empreinte : ${p.fingerprint}`
-      : `${p.name} a rejoint OldTown.`,
+    message: admin ? `Depuis ${p.deviceName}` : `${p.name} a rejoint OldTown.`,
   });
 }
 

@@ -3,6 +3,8 @@ export const APK_URL = 'https://github.com/Anox-Leo/OldTown/releases/latest/down
 export const STORE_URL =
   'https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii';
 
+export const KNOWN_NETWORKS = ['fb039dd2076fd77faadb237012e456b4'];
+
 const MAX_TEXT_BYTES = 8 * 1024;
 const MAX_NAME_CHARS = 32;
 const APP_PREFIX = 'oldtown://invite?';
@@ -13,6 +15,7 @@ const CODE_PREFIX = 'ot2-';
 const CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 const CODE_BYTES = 43;
 const CODE_VERSION = 1;
+const ANCHOR_BYTES = 16;
 const CONTROL_OR_INVISIBLE =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u200b-\u200f\u202a-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/;
 const LIKE_AN_ADDRESS = /[/:@]|\.[\p{Alphabetic}\p{N}]{2}/u;
@@ -61,6 +64,27 @@ export function validCode(code) {
   const version = (digits[0] << 3) | (digits[1] >> 2);
   const unusedBits = digits.length * 5 - CODE_BYTES * 8;
   return version === CODE_VERSION && (digits.at(-1) & ((1 << unusedBits) - 1)) === 0;
+}
+
+export function networkOf(code) {
+  const bytes = [];
+  let bits = 0;
+  let held = 0;
+  for (const char of code.trim().slice(CODE_PREFIX.length).replace(/[ -]/g, '').toLowerCase()) {
+    bits = ((bits << 5) | CODE_ALPHABET.indexOf(char)) & 0xfff;
+    held += 5;
+    if (held < 8) continue;
+    held -= 8;
+    bytes.push((bits >> held) & 0xff);
+  }
+  return bytes
+    .slice(-ANCHOR_BYTES)
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function isKnownNetwork(code, networks = KNOWN_NETWORKS) {
+  return networks.length === 0 || networks.includes(networkOf(code));
 }
 
 export function validName(name) {
@@ -122,6 +146,7 @@ export function pageLink(page, invite) {
 
 export function route({ invite, userAgent, maxTouchPoints = 0, androidMajor = null }) {
   if (!invite) return 'incomplete';
+  if (!isKnownNetwork(invite.code)) return 'unknown';
   if (/iPhone|iPad/.test(userAgent)) return 'iphone';
   if (/Macintosh/.test(userAgent) && maxTouchPoints > 1) return 'iphone';
   if (/FBAN|FBAV|Instagram|; wv\)/.test(userAgent)) return 'inapp';

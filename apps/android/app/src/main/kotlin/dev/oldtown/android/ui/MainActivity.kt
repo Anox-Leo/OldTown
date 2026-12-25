@@ -78,7 +78,6 @@ import kotlinx.coroutines.launch
 private const val ENTRANCE = "onboarding"
 private const val WAITING = "waiting"
 private const val ADDED = "added"
-private const val PERSON_JOINED_MS = 12_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -156,14 +155,9 @@ private fun App() {
     }
     LaunchedEffect(Unit) {
         RelayHub.notices.collect { n ->
-            val admin = RelayHub.state.value.isAdmin
             when (n) {
                 is Notice.PairingCompleted -> briefs.say("${n.name} fait partie de vos appareils.")
-                is Notice.PersonJoined -> if (admin) {
-                    briefs.say("${n.name} a rejoint OldTown. Empreinte à comparer de vive voix : ${n.fingerprint}", PERSON_JOINED_MS)
-                } else {
-                    briefs.say("${n.name} a rejoint OldTown.")
-                }
+                is Notice.PersonJoined -> briefs.say("${n.name} a rejoint OldTown.")
                 is Notice.Joined -> {
                     stack.clear()
                     if (n.inviter != null) {

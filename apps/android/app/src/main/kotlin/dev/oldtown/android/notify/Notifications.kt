@@ -185,8 +185,8 @@ object Notifications {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
         if (admin) {
-            val text = context.getString(R.string.person_joined_text, joined.deviceName, joined.fingerprint)
-            builder.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            val text = context.getString(R.string.person_joined_text, joined.deviceName)
+            builder.setContentText(text)
         }
         NotificationManagerCompat.from(context).notify(PERSON_JOINED_ID, builder.build())
     }

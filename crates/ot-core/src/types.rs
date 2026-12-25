@@ -79,7 +79,7 @@ pub enum Event {
     DirectoryRejected { user: UserId, reason: String },
     DirectoryFork,
     KeysChanged { user: UserId },
-    PersonJoined { user: UserId, name: String, device_name: String, fingerprint: String },
+    PersonJoined { user: UserId, name: String, device_name: String },
     Joined { user: UserId, inviter: Option<UserId> },
     InviteFailed { reason: String },
     Read { user: UserId, until: u64 },

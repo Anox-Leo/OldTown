@@ -102,6 +102,7 @@ export interface EngineDeps {
   timing?: Partial<Timing>;
   transferTiming?: Partial<TransferTiming>;
   relayAllowed?(serverUrl: string): Promise<boolean>;
+  anyNetwork?: boolean;
   log?(message: string, error?: unknown): void;
 }
 
@@ -665,7 +666,6 @@ export class Engine {
           user: e.user,
           name: e.name,
           deviceName: e.device_name,
-          fingerprint: e.fingerprint,
         });
         break;
       case 'joined':
@@ -825,7 +825,11 @@ export class Engine {
       server_url: string;
       code: string;
       host?: string;
+      known: boolean;
     };
+    if (!invite.known && !this.deps.anyNetwork) {
+      throw new OtFailure('bad_code', 'invitation d’un autre réseau');
+    }
     const url = checkServerUrl(invite.server_url);
     const deviceName = name.trim();
     if (!deviceName) throw new OtFailure('internal', 'nom de l’appareil vide');

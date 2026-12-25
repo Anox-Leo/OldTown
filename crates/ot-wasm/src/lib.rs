@@ -4,7 +4,7 @@ use ot_core::Keyring as _;
 use ot_core::crypto::{InviteCode, PairingCode, token_hash};
 use ot_core::{
     DeviceId, ErrorKind, InviteRedeemed, InviteUri, PAIR_URI_PREFIX, PairUri, StoreKeyring, UserId,
-    init_group as core_init_group,
+    init_group as core_init_group, is_known_network,
 };
 use ot_proto::{Envelope, ErrorCode, Frame, NONCE_LEN, b64};
 use serde::Serialize;
@@ -79,11 +79,14 @@ pub fn parse_invite(text: &str) -> Result<String, Failure> {
         host: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         guest: Option<String>,
+        known: bool,
     }
     let uri = InviteUri::find(text)
         .map_err(js)?
         .ok_or_else(|| bad_code("aucune invitation dans ce texte"))?;
-    to_json(&Out { server_url: uri.server_url, code: uri.code, host: uri.host, guest: uri.guest })
+    let known = is_known_network(&InviteCode::parse(&uri.code).map_err(bad_code)?);
+    let InviteUri { server_url, code, host, guest } = uri;
+    to_json(&Out { server_url, code, host, guest, known })
 }
 
 #[wasm_bindgen(js_name = inviteLink)]

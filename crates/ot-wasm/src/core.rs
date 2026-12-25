@@ -95,7 +95,6 @@ pub enum EventOut {
         user: String,
         name: String,
         device_name: String,
-        fingerprint: String,
     },
     Joined {
         user: String,
@@ -335,8 +334,8 @@ impl EventOut {
             }
             Event::DirectoryFork => Self::DirectoryFork,
             Event::KeysChanged { user } => Self::KeysChanged { user: user.to_string() },
-            Event::PersonJoined { user, name, device_name, fingerprint } => {
-                Self::PersonJoined { user: user.to_string(), name, device_name, fingerprint }
+            Event::PersonJoined { user, name, device_name } => {
+                Self::PersonJoined { user: user.to_string(), name, device_name }
             }
             Event::Joined { user, inviter } => {
                 Self::Joined { user: user.to_string(), inviter: inviter.map(|i| i.to_string()) }
@@ -1487,7 +1486,6 @@ mod tests {
             user: user.clone(),
             name: "Bob".into(),
             device_name: "bob-phone".into(),
-            fingerprint: "ab:cd".into(),
         })
         .unwrap();
         let json = serde_json::to_value(&ev).unwrap();

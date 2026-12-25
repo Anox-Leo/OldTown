@@ -8,7 +8,7 @@ use ot_server::{Config, Relay};
 use tokio::net::TcpListener;
 
 use super::*;
-use crate::local::{ALL_NAMES, Local};
+use crate::local::{ALL_NAMES, Local, join_any_network};
 
 #[derive(Default)]
 struct TestStore(Mutex<HashMap<String, Vec<u8>>>);
@@ -202,7 +202,8 @@ async fn an_invited_phone_remembers_its_host_until_it_is_welcomed() {
     };
     let invitation = a.invite("Bob".into(), vec![alice.clone()]).await.unwrap();
     a.shutdown().await;
-    let QrKind::Invite { server_url, code, host, guest } = classify_qr(invitation.link) else {
+    let QrKind::Invite { server_url, code, host, guest } = classify_any_network(&invitation.link)
+    else {
         panic!("invitation attendue");
     };
     assert_eq!((host.as_deref(), guest.as_deref()), (Some("Alice"), Some("Bob")));
@@ -210,7 +211,13 @@ async fn an_invited_phone_remembers_its_host_until_it_is_welcomed() {
     let store = Arc::new(TestStore::default());
     assert_eq!(pending_invite(store.clone()).unwrap(), None);
     assert!(!is_pending_invite(store.clone(), code.clone()).unwrap());
-    join_invite(store.clone(), server_url, code.clone(), "pixel".into(), None, host).await.unwrap();
+    let refused =
+        join_invite(store.clone(), server_url.clone(), code.clone(), "pixel".into(), None, None);
+    assert!(matches!(refused.await, Err(OtError::BadCode { .. })), "autre réseau");
+    assert_eq!(pending_invite(store.clone()).unwrap(), None);
+    join_any_network(store.clone(), server_url, code.clone(), "pixel".into(), None, host)
+        .await
+        .unwrap();
     let wait = pending_invite(store.clone()).unwrap().unwrap();
     assert_eq!(wait.host.as_deref(), Some("Alice"));
     assert!(wait.redeemed_at_ms.is_some_and(|at| at > 0));
@@ -224,11 +231,12 @@ async fn an_invited_phone_remembers_its_host_until_it_is_welcomed() {
     assert!(!is_pending_invite(store.clone(), "ot2-court".into()).unwrap());
 
     let unknown = other.encode().to_string();
-    let again = join_invite(store.clone(), url, unknown.clone(), "pixel".into(), None, None).await;
+    let again =
+        join_any_network(store.clone(), url, unknown.clone(), "pixel".into(), None, None).await;
     assert!(matches!(again, Err(OtError::CodeExpired { .. })), "{again:?}");
     assert!(is_pending_invite(store.clone(), code).unwrap(), "la première invitation reste");
     let nowhere = "ws://127.0.0.1:1".to_owned();
-    let cut = join_invite(store.clone(), nowhere, unknown, "pixel".into(), None, None).await;
+    let cut = join_any_network(store.clone(), nowhere, unknown, "pixel".into(), None, None).await;
     assert!(cut.is_err());
     assert_eq!(pending_invite(store).unwrap().unwrap().host.as_deref(), Some("Alice"));
 }
@@ -621,7 +629,7 @@ fn qr_helpers() {
     let code = ot_core::InviteCode {
         token: [1; 10],
         secret: ot_core::crypto::PairingSecret::generate(),
-        anchor: [2; 16],
+        anchor: ot_core::KNOWN_NETWORKS[0],
     };
     let uri = ot_core::InviteUri {
         server_url: "wss://relais:7878".into(),
@@ -638,6 +646,11 @@ fn qr_helpers() {
     let message = format!("Touche ce lien :\n« {} ».", uri.link());
     for text in [uri.encode(), uri.link(), message] {
         assert_eq!(classify_qr(text), invite);
+    }
+    let elsewhere = ot_core::InviteCode { anchor: [2; 16], ..code };
+    let elsewhere = ot_core::InviteUri { code: elsewhere.encode().to_string(), ..uri.clone() };
+    for text in [elsewhere.encode(), elsewhere.link()] {
+        assert!(matches!(classify_qr(text), QrKind::Invalid { .. }), "autre réseau");
     }
     assert!(uri.link().starts_with(&format!("https://{}/i/#", invite_page_host())));
     let page = ot_core::INVITE_PAGE;
