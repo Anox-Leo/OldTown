@@ -131,6 +131,32 @@ describe('fichiers entre l’extension et la CLI', () => {
     ]);
   });
 
+  it('garde une copie chiffrée des photos envoyées, servie sans le relais', async () => {
+    const data = sample(200_000);
+    files.files.set('outgoing/q1', data);
+    files.files.set('outgoing/q2', sample(10_000));
+    await engine.sendPost(
+      '',
+      [
+        { path: 'outgoing/q1', name: 'mer.jpg', mime: 'image/jpeg', size: data.length },
+        { path: 'outgoing/q2', name: 'mer.pdf', mime: 'application/pdf', size: 10_000 },
+      ],
+      phoneId(),
+    );
+    expect([...files.files.keys()].filter((k) => k.startsWith('outgoing/'))).toEqual([]);
+    const item = (await engine.history()).find((i) => i.files?.[0]?.name === 'mer.jpg');
+    expect(item?.files?.map((f) => f.cached)).toEqual([true, undefined]);
+    const blobId = item?.files?.[0]?.blobId ?? '';
+    await engine.pruneCache();
+    const copies = [...files.files].filter(([k]) => k.startsWith(`cache/${blobId}/`));
+    expect(copies).toHaveLength(Math.ceil(data.length / TRANSFER.chunkSize));
+    const probe = Buffer.from(data.slice(1000, 1064));
+    for (const [, c] of copies) expect(Buffer.from(c).includes(probe)).toBe(false);
+    const res = await engine.fileResponse(blobId, { download: false, range: null });
+    expect(res.status).toBe(200);
+    expect(Buffer.compare(Buffer.from(await res.arrayBuffer()), data)).toBe(0);
+  });
+
   it('retire les vignettes en partant de la dernière', () => {
     expect(keepThumbs(['a', undefined, 'b', 'c'], 1)).toEqual([
       'a',

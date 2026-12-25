@@ -186,6 +186,21 @@ l'interface.
   appareil sans `post-v1`, le cœur fait le repli
   en messages séparés. Un seul élément d'historique (`kind: 'post'`,
   `files`). Reprise et annulation par envoi entier (`Outgoing.post`).
+  Une photo envoyée que le navigateur affiche (`isDisplayable`, 20 Mo au
+  plus) garde une copie chiffrée dans `cache/<blob_id>`, comme un fichier
+  reçu (`keepSent`, faite avant l'envoi du message, protégée de
+  `pruneCache` par `keeping`) ; un autre envoi ne s'ouvre pas (`openable`).
+- **Photos dans une bulle** (`chat.ts`) : l'original par son adresse
+  `f/…` dès qu'il est copié ici (`originalOf`), la vignette dessous en
+  attendant, ou seule s'il ne l'est pas ou ne se charge pas. Une photo
+  reçue pas encore copiée porte un bouton de téléchargement en son centre
+  (`fetchable`, `fetchPhoto`) : l'original remplace la vignette sur place,
+  un clic de plus l'ouvre. Une photo
+  seule garde ses proportions, de 0,75 à 1,6 comme Android
+  (`singleRatio`, lues dans l'en-tête WebP de la vignette avant tout
+  chargement : la liste ne bouge pas), les autres cases sont carrées. Un
+  survol ne change que `background-color`, jamais le raccourci
+  `background`, qui effacerait la taille d'une image de fond.
 - **Fichiers reçus** (note 0029) : le service worker répond lui-même aux
   adresses `chrome-extension://<id>/f/<blob_id>/<nom>` (événement `fetch`,
   `fileResponse` du moteur), en flux, depuis une copie **chiffrée** dans

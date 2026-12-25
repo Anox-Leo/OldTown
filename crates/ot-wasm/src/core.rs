@@ -810,6 +810,10 @@ impl CoreState {
         self.secure.forget_upload(source_id).map_err(err)
     }
 
+    pub fn keep_sent(&self, source_id: &str) -> Result<(), Failure> {
+        self.secure.keep_sent(source_id).map_err(err)
+    }
+
     pub fn files(&self) -> Result<Vec<FileOut>, Failure> {
         Ok(self.secure.files().map_err(err)?.into_iter().map(FileOut::from).collect())
     }
@@ -1410,8 +1414,14 @@ mod tests {
             .collect();
         assert!(core.seal_chunk("f", 0, &data[..3]).is_err());
         let env = core.seal_file("f").unwrap();
+        core.keep_sent("f").unwrap();
         core.forget_upload("f").unwrap();
         assert_eq!(core.upload("f", 40).unwrap(), None);
+        assert!(core.keep_sent("f").is_err());
+        assert_eq!(core.files().unwrap().len(), 1);
+        assert_eq!(core.open_chunk(&blob, 0, &sealed[0]).unwrap(), data[..16]);
+        core.forget_file(&blob).unwrap();
+        assert!(core.files().unwrap().is_empty());
 
         let fx = phone.secure.process(2, env, OffsetDateTime::now_utc());
         let Some(Effect::Emit(Event::File(f))) = fx.into_iter().next() else {

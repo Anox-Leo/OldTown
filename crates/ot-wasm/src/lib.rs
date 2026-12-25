@@ -471,6 +471,11 @@ impl Core {
         self.state.forget_upload(source_id).map_err(js)
     }
 
+    #[wasm_bindgen(js_name = keepSent)]
+    pub fn keep_sent(&self, source_id: &str) -> Result<(), Failure> {
+        self.state.keep_sent(source_id).map_err(js)
+    }
+
     pub fn files(&self) -> Result<String, Failure> {
         to_json(&self.state.files().map_err(js)?)
     }

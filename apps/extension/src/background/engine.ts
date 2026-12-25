@@ -40,7 +40,7 @@ import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
 import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
-import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
+import { AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
 import {
   type ClientEvent,
   type ClientStorage,
@@ -156,6 +156,7 @@ export class Engine {
   private transfers?: Transfers;
   private readonly progress = new Map<string, TransferView>();
   private readonly running = new Set<string>();
+  private readonly keeping = new Set<string>();
   private relayAccess = true;
   private writes: Promise<void> = Promise.resolve();
   private readonly people: People;
@@ -1152,6 +1153,7 @@ export class Engine {
     const { client, transfers, files } = this.ready();
     if (this.running.has(id)) throw new OtFailure('busy', 'envoi déjà en cours');
     this.running.add(id);
+    const kept: string[] = [];
     const parts = (await this.outgoing())
       .filter((o) => o.post?.id === id)
       .sort((a, b) => (a.post?.index ?? 0) - (b.post?.index ?? 0));
@@ -1201,11 +1203,14 @@ export class Engine {
             false,
           );
           const thumb = thumbs[i];
+          const cached = await this.keepSent(p, blobId);
+          if (cached) kept.push(blobId);
           views.push({
             blobId,
             name: p.name,
             mime: p.mime,
             size: p.size,
+            ...(cached ? { cached } : {}),
             ...(thumb ? { thumb } : {}),
             ...(p.post?.durationMs !== undefined ? { durationMs: p.post.durationMs } : {}),
           });
@@ -1230,6 +1235,7 @@ export class Engine {
       const head = sealed[0];
       if (!head) throw new OtFailure('internal', 'envoi vide');
       await this.recordSent(head, { kind: 'post', body: text, files: views }, first.to);
+      void this.pruneCache().catch((e: unknown) => this.log('nettoyage des fichiers', e));
       let msgId = '';
       for (const env of sealed) {
         const queued = await client.queue(env);
@@ -1244,7 +1250,34 @@ export class Engine {
       await this.editOutgoing((list) => list.filter((o) => !done.has(o.path)));
       return msgId;
     } finally {
+      for (const blobId of kept) this.keeping.delete(blobId);
       this.running.delete(id);
+    }
+  }
+
+  private async keepSent(file: Outgoing, blobId: string): Promise<boolean> {
+    if (!isDisplayable(file.mime) || file.size > AUTO_CACHE_MAX) return false;
+    const { files } = this.ready();
+    const core = this.core as Core;
+    this.keeping.add(blobId);
+    try {
+      core.keepSent(file.path);
+      await this.persistVault();
+      const g = this.geometry(blobId);
+      const source = await files.source(file.path);
+      for (let i = 0; i < g.chunks; i++) {
+        const offset = i * g.chunk_size;
+        const plain = await source.read(offset, Math.min(g.chunk_size, g.size - offset));
+        const sealed = core.sealChunk(file.path, i, plain);
+        plain.fill(0);
+        await files.putChunk(blobId, i, sealed);
+      }
+      return true;
+    } catch (e) {
+      this.log('copie d’une photo envoyée', e);
+      this.keeping.delete(blobId);
+      await files.removeCache(blobId).catch(() => undefined);
+      return false;
     }
   }
 
@@ -1321,7 +1354,12 @@ export class Engine {
     }
   }
 
-  private async verified(blobId: string, msgId: string, sha256: Uint8Array): Promise<void> {
+  private async verified(
+    blobId: string,
+    msgId: string,
+    sha256: Uint8Array,
+    known = false,
+  ): Promise<void> {
     const { transfers, files } = this.ready();
     if (!this.core?.checkFile(blobId, sha256)) {
       await files.removeCache(blobId);
@@ -1330,6 +1368,7 @@ export class Engine {
         'fichier altéré : son empreinte SHA-256 ne correspond pas',
       );
     }
+    if (known) return;
     try {
       await transfers.done(blobId);
     } catch (e) {
@@ -1418,7 +1457,7 @@ export class Engine {
           if (next.done) {
             const digest = hasher?.finish();
             release();
-            if (digest) await this.verified(blobId, item.msgId, digest);
+            if (digest) await this.verified(blobId, item.msgId, digest, file.cached);
             controller.close();
             return;
           }
@@ -1460,7 +1499,10 @@ export class Engine {
     const files = this.deps.files;
     const core = this.core;
     if (!files || !core) return;
-    const kept = new Set((await this.history()).flatMap((i) => filesOf(i).map((f) => f.blobId)));
+    const kept = new Set([
+      ...this.keeping,
+      ...(await this.history()).flatMap((i) => filesOf(i).map((f) => f.blobId)),
+    ]);
     const offers = JSON.parse(core.files()) as { blob_id: string }[];
     let changed = false;
     for (const o of offers) {

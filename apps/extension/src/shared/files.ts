@@ -1,4 +1,5 @@
 import { storedKind } from './failure';
+import { isPhoto } from './post';
 
 export const FILE_PATH = '/f/';
 
@@ -31,6 +32,10 @@ const VIEWABLE =
 
 export function isViewable(mime: string): boolean {
   return VIEWABLE.test(mime.toLowerCase());
+}
+
+export function isDisplayable(mime: string): boolean {
+  return isPhoto(mime) && isViewable(mime);
 }
 
 export function filePath(blobId: string, name: string, download = false): string {
