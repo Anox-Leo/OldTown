@@ -1,6 +1,6 @@
 {
   "name": "oldtown-extension",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "scripts": {
     "wasm": "node scripts/build-wasm.mjs",
     "build": "npm run wasm && ng build && node scripts/build-extension.mjs",

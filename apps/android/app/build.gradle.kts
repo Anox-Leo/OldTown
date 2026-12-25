@@ -43,8 +43,8 @@ android {
         applicationId = "dev.oldtown.android"
         minSdk = 33
         targetSdk = 37
-        versionCode = 10302
-        versionName = "1.3.2"
+        versionCode = 10400
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += rustAbis }
         manifestPlaceholders["inviteHost"] = "oldtown-app.netlify.app"
