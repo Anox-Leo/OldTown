@@ -401,8 +401,9 @@ revoke it on the relay. Threat model and limits: [SECURITY.md](SECURITY.md).
 | `deploy/` | systemd units, Caddyfile, Docker image and compose file |
 | `assets/diagrams/` | PlantUML sources of the diagrams above |
 
-The code is the detailed documentation; comments and the per-component
-`CLAUDE.md` files (contributor notes, in French) explain the choices.
+The code is the detailed documentation and carries no comments; the
+per-component `CLAUDE.md` files (contributor notes, in French) explain the
+choices.
 
 ## Contributing
 

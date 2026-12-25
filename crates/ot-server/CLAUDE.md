@@ -7,10 +7,11 @@ parrain authentifié (`pair_register`, QR inversé, note 0022) ; stocke les
 fichiers chiffrés déposés par morceaux (API HTTP `/v1/blobs`, étape 5, note
 0026) ; tient les personnes, le réseau des liens, les invitations et le
 journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
-`ot-server` (`serve [--admin-listen --trusted-proxy --tls-cert --tls-key
---blob-dir --max-file-size --blob-quota --blob-ttl --blob-keep
---user-max-devices --user-blob-quota --user-send-rate --user-pending-quota
---user-log-quota]`, `device add|list|revoke`, `messages purge [--all]`,
+`ot-server` (`serve [--listen --admin-listen --trusted-proxy --ttl
+--purge-interval --log-format --tls-cert --tls-key --blob-dir
+--max-file-size --blob-quota --blob-ttl --blob-keep --user-max-devices
+--user-blob-quota --user-send-rate --user-pending-quota --user-log-quota]`,
+`device add|list|revoke`, `messages purge [--all]`,
 `user list|rename|revoke`, `link list|remove`, `admin reset`).
 
 - Ne dépend que de `ot-proto`. **Ne lit jamais `payload`**, pas même

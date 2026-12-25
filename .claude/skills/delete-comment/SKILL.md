@@ -89,15 +89,15 @@ npm run lint:prune   # retire de eslint-suppressions.json ce qui a disparu
 npm run lint
 ```
 
-Le fichier `eslint-suppressions.json` ne fait que rétrécir. Ne jamais
+Le fichier `eslint-suppressions.json` est vide et le reste. Ne jamais
 lancer `--suppress-all` ni `--suppress-rule` pour faire passer un
 commentaire nouveau. Ces options ne servent qu'à poser le cliquet d'un
 nouveau composant.
 
 Android : `apps/android/app/src/test/kotlin/dev/oldtown/android/NoCommentsTest.kt`
-échoue sur tout commentaire hors fichiers générés (`./gradlew test`) ; son
-lexer sert aussi d'inventaire. Un fichier généré sort de sa liste quand son
-générateur cesse d'écrire des commentaires.
+échoue sur tout commentaire de `src/` et des fichiers Gradle, fichiers
+générés compris (`./gradlew test`) ; son lexer sert aussi d'inventaire. Un
+commentaire dans un fichier généré se retire dans son générateur.
 
 Crates, `deploy/` et outils : `crates/ot-proto/tests/no_comments.rs`
 (Rust, TOML, shell, unités systemd…), `tools/otp-relay/tests/test_no_comments.py`
