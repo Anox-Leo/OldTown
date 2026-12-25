@@ -39,7 +39,7 @@ import { StoppedComponent } from './stopped';
           <button class="primary" [disabled]="busy()" (click)="enter()">Entrer</button>
         } @else {
           @if (!typing()) {
-            <h1>Copiez le lien reçu, puis touchez ce bouton</h1>
+            <h1>Copiez le lien reçu, puis cliquez sur ce bouton</h1>
             <button class="primary" (click)="paste()">Coller mon invitation</button>
             @if (error(); as e) {
               <app-error-state [error]="e" (act)="act($event)" />

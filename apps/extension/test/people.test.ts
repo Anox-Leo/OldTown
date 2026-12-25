@@ -312,7 +312,7 @@ describe('extension invitée', () => {
       () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invite.out())?.[1],
     );
     const before = Date.now();
-    const state = await engine.setupInvite(`Touche ce lien : « ${link} ».`, 'carol-chrome');
+    const state = await engine.setupInvite(`Clique sur ce lien : « ${link} ».`, 'carol-chrome');
     expect(state.phase).toBe('pairing');
     expect(state.pending).toEqual({ kind: 'invite', host: 'Alice', since: expect.any(Number) });
     const since = state.pending?.kind === 'invite' ? (state.pending.since ?? 0) : 0;

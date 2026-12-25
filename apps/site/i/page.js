@@ -175,7 +175,7 @@ function incomplete() {
     brand(),
     drawMessage(`https://${PAGE_HOST}`),
     heading('Ce lien est incomplet.'),
-    paragraph('Retournez au message reçu et touchez le lien en entier.'),
+    paragraph('Retournez au message reçu et cliquez sur le lien en entier.'),
   );
 }
 
@@ -214,7 +214,7 @@ function welcome() {
 function steps() {
   show(
     heading('Votre téléphone va vous poser quelques questions.'),
-    paragraph("C'est normal. Voici ce qu'il faut toucher :"),
+    paragraph("C'est normal. Voici ce qu'il faut choisir :"),
     el(
       'ol',
       { class: 'steps' },
@@ -275,7 +275,7 @@ function help() {
   show(
     heading('Que voyez-vous ?'),
     enter(),
-    paragraph('Sinon, touchez ce qui ressemble à votre écran :'),
+    paragraph('Sinon, choisissez ce qui ressemble à votre écran :'),
     el(
       'div',
       { class: 'situations' },
@@ -295,7 +295,7 @@ function inApp() {
   show(
     brand(),
     heading('Ouvrez cette page dans votre navigateur.'),
-    paragraph(`Touchez “⋮” en haut, puis “${ANDROID.openInBrowser}”.`),
+    paragraph(`Cliquez sur “⋮” en haut, puis “${ANDROID.openInBrowser}”.`),
     draw('menu'),
     paragraph('Sinon, copiez le lien et collez-le dans votre navigateur.'),
     actions(copyButton('Copier le lien', pageLink(pageUrl(), invite), { primary: true })),

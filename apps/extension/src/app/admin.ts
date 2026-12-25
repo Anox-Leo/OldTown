@@ -31,7 +31,7 @@ export function linkBetween(users: readonly AdminUser[], a: string, b: string): 
 }
 
 export function invitationMessage(link: string): string {
-  return `Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : ${link}`;
+  return `Je t'invite sur OldTown. Clique sur ce lien depuis ton téléphone : ${link}`;
 }
 
 export function gridPairs<T>(rows: readonly T[]): [T, T][] {

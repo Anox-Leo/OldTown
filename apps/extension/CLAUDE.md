@@ -59,7 +59,8 @@ l'interface.
   permission dans le manifeste (`test/onboarding.test.ts`). Un nom
   d'appareil déjà pris est réessayé avec « 2 » à « 4 » (`nameAttempts`),
   puis demandé.
-  Mots de l'interface : « QR code », « cryptés » ; jamais relais, clé,
+  Mots de l'interface : « QR code », « cryptés », « cliquer » ou
+  « choisir » (pas « toucher ») ; jamais relais, clé,
   jeton, URL, parrain, certificat ni groupe.
 - **Un seul propriétaire de la connexion** (note 0009) : le service worker.
   La popup et les réglages passent par `chrome.runtime.sendMessage` et un

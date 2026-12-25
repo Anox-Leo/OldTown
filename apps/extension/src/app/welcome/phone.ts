@@ -30,7 +30,7 @@ type View = 'steps' | 'camera' | 'sending' | 'name';
     <div class="full">
       @switch (view()) {
         @case ('steps') {
-          <h1>Sur votre téléphone, touchez</h1>
+          <h1>Sur votre téléphone, choisissez</h1>
           <app-phone-steps last="show" />
           @if (error(); as e) {
             <app-error-state [error]="e" (act)="act($event)" />

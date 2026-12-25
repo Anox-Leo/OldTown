@@ -179,7 +179,7 @@ fun ColumnScope.InvitationCard(invite: PersonInvite, name: String) {
     Text("En attente de son arrivée…", style = MaterialTheme.typography.bodySmall, color = Ot.colors.muted)
 }
 
-fun invitationMessage(link: String): String = "Je t'invite sur OldTown. Touche ce lien depuis ton téléphone : $link"
+fun invitationMessage(link: String): String = "Je t'invite sur OldTown. Clique sur ce lien depuis ton téléphone : $link"
 
 private fun expiry(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRENCH).format(Date(ms))

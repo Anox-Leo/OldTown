@@ -136,7 +136,7 @@ object UpdateTexts {
     const val OPEN = "Ouvrir"
     const val FAILED = "La mise à jour n'a pas abouti."
     const val RETRY = "Réessayer"
-    const val FINISH = "Touchez pour terminer la mise à jour."
+    const val FINISH = "Cliquez pour terminer la mise à jour."
     const val WAITING = "La mise à jour attend votre accord."
     const val CONTINUE = "Continuer"
 

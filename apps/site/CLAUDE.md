@@ -23,7 +23,8 @@ Règles :
   refuse de lire le lien dans un cadre.
 - Adresses relatives : une copie du projet peut vivre sous `/depot/i/`.
 - « QR code », « cryptés », « appareil » ; jamais relais, clé, jeton ni APK
-  dans un texte affiché.
+  dans un texte affiché. On « clique » sur un bouton ou un lien, on
+  « choisit » une option : pas « toucher ».
 - Aucun commentaire, ici comme ailleurs.
 
 Valider (Playwright vient d'`apps/extension` : `npm ci` d'abord) :

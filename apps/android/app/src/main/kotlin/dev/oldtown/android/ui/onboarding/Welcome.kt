@@ -204,7 +204,7 @@ fun OnboardingScreen(
             LinkButton("Je n'ai pas d'invitation", { go(Step.NO_INVITE) }, Modifier.testTag("no-invite"))
         }
         Step.FIND_INVITE -> StepPage(
-            "Touchez à nouveau le lien reçu.",
+            "Cliquez à nouveau sur le lien reçu.",
             Modifier.testTag("find-invite"),
             onBack = leave,
             picture = Picture.MESSAGE,
@@ -265,7 +265,7 @@ fun OnboardingScreen(
             StepPage(
                 if (invited) "Collez le lien reçu" else "Collez le code",
                 onBack = leave,
-                text = if (invited) null else "Sur l'autre appareil, touchez « Copier le code ».",
+                text = if (invited) null else "Sur l'autre appareil, choisissez « Copier le code ».",
                 content = {
                     OtTextField(
                         pasted,

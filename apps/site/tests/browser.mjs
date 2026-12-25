@@ -229,7 +229,7 @@ test("prénoms hostiles : du texte, rien d'autre", async (t) => {
   assert.equal(await title(hidden.page), 'Une invitation vous attend');
 });
 
-test('sans script : rien à toucher', async (t) => {
+test('sans script : rien à cliquer', async (t) => {
   const { page } = await visit(t, `/i/${NAMED}`, { javaScriptEnabled: false });
   assert.equal(await page.locator('a, button, input, summary, [tabindex]').count(), 0);
   assert.ok(await page.locator('noscript p').isVisible());

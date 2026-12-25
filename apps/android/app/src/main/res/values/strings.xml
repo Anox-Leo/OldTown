@@ -29,7 +29,7 @@
     <string name="transfer_down">Réception de %1$s</string>
     <string name="transfer_up_failed">Envoi de %1$s interrompu</string>
     <string name="transfer_down_failed">Réception de %1$s interrompue</string>
-    <string name="transfer_retry_hint">Touchez pour réessayer.</string>
+    <string name="transfer_retry_hint">Cliquez pour réessayer.</string>
     <string name="action_retry">Réessayer</string>
     <string name="action_cancel">Annuler</string>
     <string name="channel_people">Autres personnes</string>

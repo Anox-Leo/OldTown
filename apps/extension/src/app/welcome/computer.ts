@@ -24,7 +24,7 @@ import { NameFieldComponent } from './name-field';
   imports: [ErrorStateComponent, FormsModule, PhoneStepsComponent],
   template: `
     <div class="full">
-      <h1>Sur votre téléphone, touchez</h1>
+      <h1>Sur votre téléphone, choisissez</h1>
       <app-phone-steps last="scan" />
       <form (submit)="$event.preventDefault(); offer()">
         <label for="address">Recopiez la ligne affichée</label>
