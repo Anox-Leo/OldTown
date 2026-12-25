@@ -331,10 +331,6 @@ pub async fn invite_join(
     ot_core::ensure_exchange_key(&home.keyring())?;
     ot_core::save_pending_invite(&home.keyring(), &parsed, &redeemed, &name, host.as_deref())?;
     println!("Appareil « {name} » enregistré ({}).", redeemed.device_id);
-    println!(
-        "Empreinte de cet appareil : {} (à comparer avec celle que l'admin verra).",
-        ot_core::crypto::fingerprint(&identity.public_key())
-    );
     println!("Demande envoyée à l'admin ; en attente de sa certification…");
 
     let (client, mut events) = start(home)?;
@@ -513,10 +509,10 @@ async fn invite(
     let wait = async {
         loop {
             match events.next().await {
-                Some(Event::PersonJoined { user, name, device_name, fingerprint })
+                Some(Event::PersonJoined { user, name, device_name })
                     if user == invitation.user =>
                 {
-                    return Ok((name, device_name, fingerprint));
+                    return Ok((name, device_name));
                 }
                 Some(Event::InviteFailed { reason }) => eprintln!("⚠ invitation : {reason}"),
                 Some(Event::Disconnected { reason }) => {
@@ -527,7 +523,7 @@ async fn invite(
             }
         }
     };
-    let (name, device_name, fingerprint) = tokio::select! {
+    let (name, device_name) = tokio::select! {
         r = wait => r?,
         _ = tokio::signal::ctrl_c() => {
             eprintln!("attente interrompue : l'invitation reste valable");
@@ -535,7 +531,6 @@ async fn invite(
         }
     };
     println!("« {name} » a rejoint OldTown avec « {device_name} ».");
-    println!("Empreinte de son appareil : {fingerprint} (à comparer de vive voix).");
     Ok(())
 }
 

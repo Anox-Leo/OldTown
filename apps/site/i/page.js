@@ -179,6 +179,14 @@ function incomplete() {
   );
 }
 
+function unknown() {
+  show(
+    brand(),
+    heading("Ce lien n'est pas une invitation OldTown."),
+    paragraph('Demandez un autre lien à la personne qui vous invite.'),
+  );
+}
+
 function framed() {
   show(
     brand(),
@@ -353,6 +361,7 @@ const PHONE_SCREENS = { welcome, steps, help };
 
 const SCREENS = {
   incomplete,
+  unknown,
   iphone: () => elsewhere("OldTown n'existe pas encore sur iPhone."),
   inapp: inApp,
   'old-android': () =>

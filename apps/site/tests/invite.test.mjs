@@ -8,6 +8,9 @@ import {
   escape,
   findInvite,
   isChromium,
+  isKnownNetwork,
+  KNOWN_NETWORKS,
+  networkOf,
   PAGE_HOST,
   pageLink,
   parseInvite,
@@ -16,9 +19,10 @@ import {
   validCode,
   validName,
 } from '../i/invite.js';
-import { CODE } from './fixtures.mjs';
+import { CODE, OTHER_NETWORK } from './fixtures.mjs';
 
 const SHARED = new URL('../../shared/invite-links.json', import.meta.url);
+const NETWORKS = new URL('../../shared/known-networks.json', import.meta.url);
 const SERVER = 'wss://relais.exemple.net';
 const PAGE = `https://${PAGE_HOST}/i/`;
 const BASE = `s=${SERVER}&c=${CODE}`;
@@ -90,6 +94,20 @@ test('le code suit la forme base32 du cœur', () => {
   assert.ok(!validCode(CODE.replace('ot2-a', 'ot2-b')));
   assert.ok(!validCode(`${CODE.slice(0, -1)}b`));
   assert.ok(!validCode(`${CODE.slice(0, -1)}1`));
+});
+
+test('seuls les réseaux connus passent, la même liste que le cœur', () => {
+  assert.deepEqual(KNOWN_NETWORKS, JSON.parse(fs.readFileSync(NETWORKS, 'utf8')).anchors);
+  assert.equal(networkOf(CODE), KNOWN_NETWORKS[0]);
+  assert.equal(networkOf(CODE.toUpperCase()), KNOWN_NETWORKS[0]);
+  assert.equal(networkOf(OTHER_NETWORK), '03'.repeat(16));
+  assert.ok(isKnownNetwork(CODE));
+  assert.ok(!isKnownNetwork(OTHER_NETWORK));
+  assert.ok(isKnownNetwork(OTHER_NETWORK, []));
+  const other = { ...BARE, code: OTHER_NETWORK };
+  for (const userAgent of Object.values(UA)) {
+    assert.equal(route({ invite: other, userAgent }), 'unknown');
+  }
 });
 
 test('un prénom refusé disparaît, le lien reste valable', () => {

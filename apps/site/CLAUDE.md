@@ -7,6 +7,9 @@ construction, aucune dépendance d'exécution.
 - `i/invite.js` : fonctions pures (lecture du lien, aiguillage) et seule
   définition de l'adresse de la page (`PAGE_HOST`). Même lecture que
   `ot-core` : cas communs dans `apps/shared/invite-links.json`.
+  Seuls les réseaux de `KNOWN_NETWORKS` passent (`isKnownNetwork`, écran
+  `unknown`) : la même liste que `ot-core`, dans
+  `apps/shared/known-networks.json` ; vide, tous passent.
 - `i/labels.js` : tous les mots d'Android montrés par la page. Un libellé qui
   change sur les téléphones se corrige ici, dessins compris.
 - `i/drawings.js` : écrans du système dessinés en SVG, sans marque ni logo.

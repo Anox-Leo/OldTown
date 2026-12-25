@@ -35,6 +35,10 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   (`is_shown_name` : affichage seulement) ; `Event::Joined.inviter` vient
   de l'annuaire vérifié. Cas partagés avec la page :
   `apps/shared/invite-links.json`.
+- Réseaux connus (`uri.rs`) : `KNOWN_NETWORKS`, ancres acceptées par
+  l'appli, l'extension et la page (`apps/shared/known-networks.json`) ;
+  vide, toutes. Le cœur et la CLI ne filtrent pas : c'est aux ponts
+  (`ot-ffi`, `ot-wasm`) de le faire avec `is_known_network`.
 - Livraison au moins une fois : un message n'est acquitté qu'après avoir été
   remis à l'appli (ou rejeté définitivement, ou mis en quarantaine dans le
   `Keyring`), et `Dedup` écarte les doublons.

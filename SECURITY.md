@@ -25,9 +25,9 @@ vulnerability*), not a public issue.
 | A service | Write one way to the people it is linked to; anyone can mute it. It has no group key and reads nothing. |
 | The admin, who also hosts the relay | See everyone's metadata (who writes to whom, when, sizes), certify people, set links, revoke. Not read what other people write, unless they send it to the admin. Whoever runs a code bridge for someone reads that person's mailbox. |
 | A relay showing a false directory | Hide a directory update (a removed device keeps receiving while the relay delivers to it), or deliver a message from a certified person who is not linked. Not invent a person or a device, replace a certificate, shorten or fork a roster log: clients check every certificate and log entry against the admin's anchor, and report a fork of their own roster. |
-| Whoever intercepts an invitation | Take the invited person's place if they use it first, within 48 h; the admin sees the device name and a fingerprint to compare. The secret in the link (128 bits) never reaches the relay; the token is single use. |
-| Whoever controls the invitation page (the Netlify account, or this repository) | Read the invitations opened in a browser and take the invited person's place, or offer another APK to a new phone. Not read a message, nor reach an installed app: Android refuses an update signed by another key. As served, the page loads nothing from elsewhere and sends the invitation nowhere: it stays after the `#`, which browsers do not send. |
-| Whoever forges an invitation link | Choose the first names it shows: they are not signed. A name that is too long or looks like an address is ignored, nothing is joined before a tap on *Entrer*, and the first message goes to the person of the verified directory. |
+| Whoever intercepts an invitation | Take the invited person's place if they use it first, within 48 h; the admin sees the name of the device that joined, chosen by that device, and can revoke it. The secret in the link (128 bits) never reaches the relay; the token is single use. |
+| Whoever controls the invitation page (the Netlify account, or this repository) | Read the invitations opened in a browser and take the invited person's place, or offer another APK to a new phone. Not read a message, nor reach an installed app: Android refuses an update signed by another key, and the genuine app refuses an invitation to another network. As served, the page loads nothing from elsewhere and sends the invitation nowhere: it stays after the `#`, which browsers do not send. |
+| Whoever forges an invitation link | Not lead to another network: the page, the Android app and the extension only accept invitations carrying the anchor of a network they were built for, and a link that copies this anchor but names another relay cannot complete, since the welcome must come from the directory of that anchor. Choose the first names it shows: they are not signed. A name that is too long or looks like an address is ignored, nothing is joined before a tap on *Entrer*, and the first message goes to the person of the verified directory. |
 | Whoever holds the release signing key (CI secrets) | Sign an APK that Android accepts over the installed app, but not have it installed by OldTown: a phone installs only the SHA-256 its admin approved. Conversely, the admin's approval does not protect against a malicious release the admin chooses to approve. |
 | The Chrome Web Store, or whoever holds the publisher account or its service account key (CI secrets) | Have a modified extension installed by the browser on every computer that got it from the store, with no approval on the device. Google reviews each version. An extension loaded unpacked is not concerned: it only reloads what is written in its own folder. |
 | A stolen device | Everything its person can do, until it is removed (group key rotated without it, then revoked on the relay). A stolen admin device can also invite people and change links until it is removed; the certificates it signed are then re-signed by another admin device or lapse. Android keys are encrypted by an Android Keystore key and excluded from backups, but usable while the phone is locked. Extension keys are encrypted by a non-extractable WebCrypto key of the same browser profile: whoever opens the computer session can use them. |
@@ -81,7 +81,7 @@ vulnerability*), not a public issue.
   received names sanitized. A message with several files gives each file
   its own key; its small thumbnails travel inside the encrypted message.
 - Android: secrets encrypted with AES-256-GCM by a non-exportable Keystore
-  key, backups disabled, no cleartext traffic, only `http(s)` links opened.
+  key, backups disabled, cleartext HTTP blocked, only `http(s)` links opened.
 - Android updates: only an admin device can make other people's phones
   update, and only to a release it approved. The admin's phone downloads the
   public APK of the latest GitHub release, checks it against `SHA256SUMS`,
@@ -142,6 +142,11 @@ vulnerability*), not a public issue.
 - Downloading the app from the invitation page copies the invitation to the
   clipboard, where a keyboard or a synchronization may keep it. The app
   reads the clipboard only on a tap, and clears it once inside.
+- A pairing code (`ot1-…`, to add one of my own devices) names no network:
+  whoever convinces a person to paste or scan one in the app can bring that
+  device into a group of theirs. No link opens the app on such a code.
+- A relay address in `ws://` is accepted, for a relay on a private network:
+  the content stays end-to-end encrypted, the metadata travels in clear.
 - If the app is not installed, another app that declares `oldtown://` links
   can receive the invitation when *Entrer dans OldTown* is tapped.
 - A first installation rests on GitHub and on Play Protect. The permission

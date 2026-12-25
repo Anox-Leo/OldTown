@@ -72,4 +72,7 @@ pub use types::{
     Target,
 };
 pub use updates::{UpdateOffer, UpdateProposal, Updates};
-pub use uri::{INVITE_PAGE, INVITE_URI_PREFIX, InviteUri, PAIR_URI_PREFIX, PairUri, classify};
+pub use uri::{
+    INVITE_PAGE, INVITE_URI_PREFIX, InviteUri, KNOWN_NETWORKS, PAIR_URI_PREFIX, PairUri, classify,
+    is_known_network,
+};

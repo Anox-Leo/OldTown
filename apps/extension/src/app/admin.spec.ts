@@ -23,7 +23,6 @@ const arrival: Joined = {
   user: 'usr_bob',
   name: 'Bob',
   deviceName: 'Pixel',
-  fingerprint: 'ab12 cd34',
 };
 
 describe('invitation de l’admin', () => {
@@ -98,17 +97,17 @@ describe('invitation de l’admin', () => {
     expect(el.querySelectorAll('input[readonly]').length).toBe(1);
   });
 
-  it('montre l’empreinte à l’arrivée', async () => {
+  it('montre l’appareil à l’arrivée', async () => {
     await click('Réinviter');
     joined.set(arrival);
     await settle();
-    expect(el.textContent).toContain('ab12 cd34');
+    expect(el.textContent).toContain('Bob a rejoint depuis Pixel.');
   });
 
   it('une arrivée passée ne cache pas la nouvelle invitation de la même personne', async () => {
     joined.set(arrival);
     await click('Réinviter');
     expect(el.textContent).toContain('Invitation pour Bob');
-    expect(el.textContent).not.toContain('ab12 cd34');
+    expect(el.textContent).not.toContain('Bob a rejoint depuis Pixel.');
   });
 });

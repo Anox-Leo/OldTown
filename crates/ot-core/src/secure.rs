@@ -609,7 +609,6 @@ impl Secure {
             user: r.user.clone(),
             name: r.name.clone(),
             device_name: g.name.clone(),
-            fingerprint: fingerprint(&g.sign_key),
         })])
     }
 

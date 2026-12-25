@@ -119,6 +119,7 @@ async fn people_are_invited_talk_and_are_administered() {
     assert!(seen.contains("Ordi de Bob") && !seen.contains("bob-cli"), "{seen}");
     let mine = ot_stdout(&bob, &["group", "show"]).await;
     assert!(mine.contains("Ordi de Bob"), "roster local renommé : {mine}");
+    assert!(mine.contains("Réseau "), "ancre à recopier : {mine}");
     let err = ot_fails(&bob, &["device", "rename", "Ordi de Bob", " espace"]).await;
     assert!(err.contains("nom invalide"), "{err}");
     let err = ot_fails(&alice, &["device", "rename", "Ordi de Bob", "x"]).await;

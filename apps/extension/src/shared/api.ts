@@ -351,7 +351,7 @@ export type Push =
   | { type: 'open'; channel: string }
   | { type: 'read'; channel: string; until: number }
   | { type: 'photos'; photos: PhotosView }
-  | { type: 'person-joined'; user: string; name: string; deviceName: string; fingerprint: string };
+  | { type: 'person-joined'; user: string; name: string; deviceName: string };
 
 export const POPUP_PORT = 'popup';
 

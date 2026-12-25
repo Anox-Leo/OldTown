@@ -146,6 +146,9 @@ l'interface.
   version. Plus de section des codes ni de « Nouvelle clé de groupe ».
   Page `admin.html` (admin seulement) : inviter (message entier à copier,
   lien, QR code, code replié), personnes, grille du réseau (une case par paire, les deux sens), services.
+- **Réseaux connus** : l'invitation d'un autre réseau est refusée à la
+  lecture (`reader.ts`) et à l'entrée (`setupInvite`, `bad_code`) ;
+  `anyNetwork` n'est que pour les tests, dont le relais a sa propre ancre.
 - **Élément reçu perdu** (note 0067) : il est acquitté quoi qu'il arrive,
   comme dans `ot-core`. Un échec de son traitement (stockage) est réessayé
   trois fois, puis compté (`lostItems`) et signalé dans la popup jusqu'à

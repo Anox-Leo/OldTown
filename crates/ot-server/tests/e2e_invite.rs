@@ -105,11 +105,8 @@ async fn invited_person_is_certified_and_talks_both_ways() {
     let (cb1, mut eb1) = online(&b1, &url).await;
 
     let joined = wait_for(&mut ea1, |e| matches!(e, Event::PersonJoined { .. })).await;
-    let Event::PersonJoined { user, name, device_name, fingerprint } = joined else {
-        unreachable!()
-    };
+    let Event::PersonJoined { user, name, device_name } = joined else { unreachable!() };
     assert_eq!((&user, name.as_str(), device_name.as_str()), (&bob, "Bob", "bob-phone"));
-    assert_eq!(fingerprint, ot_core::crypto::fingerprint(&b1.identity.public_key()));
     let ev = wait_for(&mut eb1, |e| matches!(e, Event::Joined { .. })).await;
     let Event::Joined { user, inviter } = ev else { unreachable!() };
     assert_eq!((user, inviter.as_ref()), (bob.clone(), Some(&alice)));

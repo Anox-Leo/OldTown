@@ -6,7 +6,7 @@ import test, { after, before } from 'node:test';
 
 import { APK_URL, STORE_URL } from '../i/invite.js';
 import { SITUATIONS } from '../i/labels.js';
-import { CODE, serve } from './fixtures.mjs';
+import { CODE, OTHER_NETWORK, serve } from './fixtures.mjs';
 
 const { chromium } = createRequire(new URL('../../extension/package.json', import.meta.url))(
   'playwright',
@@ -14,6 +14,7 @@ const { chromium } = createRequire(new URL('../../extension/package.json', impor
 const CAPTURES = process.env.SITE_CAPTURES;
 const QUERY = `s=wss://relais.exemple.net&c=${CODE}`;
 const NAMED = `#${QUERY}&h=Alice&g=Bob`;
+const ELSEWHERE = `#s=wss://relais.exemple.net&c=${OTHER_NETWORK}&h=Alice&g=Bob`;
 const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0';
 const PHONE = `Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`;
 const COMPUTER = `Mozilla/5.0 (X11; Linux x86_64) ${chrome} Safari/537.36`;
@@ -140,6 +141,15 @@ test('adresse détournée : le lien copié reste celui de la page', async (t) =>
     await download;
     assert.equal(await clipboard(page), `${origin}/i/${NAMED}`);
     assert.deepEqual(errors, []);
+  }
+});
+
+test("invitation d'un autre réseau : rien à installer", async (t) => {
+  for (const userAgent of [PHONE, COMPUTER]) {
+    const { page, outside } = await visit(t, `/i/${ELSEWHERE}`, { userAgent });
+    assert.equal(await title(page), "Ce lien n'est pas une invitation OldTown.");
+    assert.equal(await page.locator('main').locator('a, button, .qr').count(), 0);
+    assert.deepEqual(outside, []);
   }
 });
 
@@ -284,6 +294,7 @@ const openAll = (page) =>
 const LONG = encodeURIComponent('Wilhelmine-Anastasie'.repeat(3).slice(0, 32));
 const VIEWS = {
   'P0-incomplet': ['/i/'],
+  'P0-autre-reseau': [`/i/${ELSEWHERE}`],
   'P1-invitation': [`/i/${NAMED}`],
   'P1-prenoms-longs': [`/i/#${QUERY}&h=${LONG}&g=${LONG}`],
   'P2-etapes': [`/i/${NAMED}`, {}, (page) => button(page, 'Installer OldTown').click()],

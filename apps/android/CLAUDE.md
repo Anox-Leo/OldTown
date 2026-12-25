@@ -175,7 +175,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   tests. Une invitation arrive par le presse-papiers (lu à l'appui sur
   « J'ai reçu une invitation », jamais au démarrage), par un lien
   (`oldtown://invite`, ou `https` sur la page d'invitation) ou par un QR
-  code. **Un lien n'entre jamais seul** : il mène à l'écran de
+  code ; celle d'un réseau inconnu du cœur est refusée (`QrKind.Invalid`).
+  **Un lien n'entre jamais seul** : il mène à l'écran de
   l'invitation, où l'on touche [Entrer] ; après l'entrée, le presse-papiers
   est vidé s'il contient encore cette invitation. `inviteHost`
   (`build.gradle.kts`) vaut `invite_page_host()` du cœur (`ManifestTest`,
@@ -297,7 +298,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   garde « Télécharger ». Bannières notifications et batterie sur le
   principal seulement, sauf la session où l'on a répondu à la carte « Me prévenir ».
   Alertes de l'annuaire, messages perdus et erreurs d'enregistrement de
-  l'admin : dans Réglages, avec une pastille sur « Réglages ». Empreinte
+  l'admin : dans Réglages, avec une pastille sur « Réglages ». Appareil
   d'une personne qui rejoint : admin seulement.
 - **UI** : thème « nuit » (sombre) et « parchemin » (clair) de la charte
   (`ui/theme`) : `Color.kt` et `Theme.kt` lisent `Tokens.kt`, les

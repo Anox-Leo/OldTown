@@ -24,8 +24,9 @@ function profile() {
   return { kv: new MemoryKV(), keys: new IndexedDbKeySource(new IDBFactory()) };
 }
 
-function open(browser = profile()): Promise<Engine> {
+function open(browser = profile(), anyNetwork = true): Promise<Engine> {
   return Engine.open({
+    anyNetwork,
     ...browser,
     files,
     relayAllowed: async () => true,
@@ -311,6 +312,11 @@ describe('extension invitée', () => {
       'lien d’invitation',
       () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invite.out())?.[1],
     );
+    const official = await open(profile(), false);
+    await expect(official.setupInvite(link, 'carol-chrome')).rejects.toMatchObject({
+      kind: 'bad_code',
+    });
+    official.close();
     const before = Date.now();
     const state = await engine.setupInvite(`Clique sur ce lien : « ${link} ».`, 'carol-chrome');
     expect(state.phase).toBe('pairing');

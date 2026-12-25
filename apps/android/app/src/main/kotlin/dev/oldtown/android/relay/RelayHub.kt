@@ -66,7 +66,7 @@ sealed interface Connection {
 
 sealed interface Notice {
     data class PairingCompleted(val name: String) : Notice
-    data class PersonJoined(val userId: String, val name: String, val deviceName: String, val fingerprint: String) : Notice
+    data class PersonJoined(val userId: String, val name: String, val deviceName: String) : Notice
     data class Joined(val inviter: String?, val name: String?, val hadMessage: Boolean) : Notice
 }
 

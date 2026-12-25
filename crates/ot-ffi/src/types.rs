@@ -375,7 +375,7 @@ pub enum Event {
     DirectoryRejected { user_id: String, reason: String },
     DirectoryFork,
     KeysChanged { user_id: String },
-    PersonJoined { user_id: String, name: String, device_name: String, fingerprint: String },
+    PersonJoined { user_id: String, name: String, device_name: String },
     Joined { user_id: String, inviter: Option<String> },
     InviteFailed { reason: String },
     Read { user_id: String, until_ms: i64 },

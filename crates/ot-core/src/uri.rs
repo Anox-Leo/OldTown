@@ -36,6 +36,17 @@ pub const INVITE_URI_PREFIX: &str = "oldtown://invite?";
 
 pub const INVITE_PAGE: &str = "https://oldtown-app.netlify.app/i/";
 
+pub const KNOWN_NETWORKS: &[[u8; 16]] =
+    &[0xfb03_9dd2_076f_d77f_aadb_2370_12e4_56b4_u128.to_be_bytes()];
+
+pub fn is_known_network(code: &InviteCode) -> bool {
+    is_listed(KNOWN_NETWORKS, &code.anchor)
+}
+
+fn is_listed(networks: &[[u8; 16]], anchor: &[u8; 16]) -> bool {
+    networks.is_empty() || networks.contains(anchor)
+}
+
 const HTTPS: &str = "https://";
 
 const MAX_MESSAGE: usize = 8 * 1024;
@@ -318,6 +329,38 @@ mod tests {
             });
             assert_eq!(found, case.expect, "{}", case.name);
         }
+    }
+
+    #[test]
+    fn known_networks_match_the_list_shared_with_the_page() {
+        #[derive(serde::Deserialize)]
+        struct Shared {
+            anchors: Vec<String>,
+        }
+        let shared = include_str!("../../../apps/shared/known-networks.json");
+        let shared: Shared = serde_json::from_str(shared).unwrap();
+        let known: Vec<String> = KNOWN_NETWORKS
+            .iter()
+            .map(|anchor| anchor.iter().map(|b| format!("{b:02x}")).collect())
+            .collect();
+        assert_eq!(known, shared.anchors);
+    }
+
+    #[test]
+    fn an_invitation_of_another_network_is_not_known() {
+        let invite = |anchor| InviteCode {
+            token: [1; 10],
+            secret: PairingSecret::from_bytes([2; 16]),
+            anchor,
+        };
+        for anchor in KNOWN_NETWORKS {
+            assert!(is_known_network(&invite(*anchor)));
+            let mut near = *anchor;
+            near[15] ^= 1;
+            assert!(!is_known_network(&invite(near)));
+        }
+        assert!(!is_listed(&[[1; 16]], &[3; 16]));
+        assert!(is_listed(&[], &[3; 16]), "liste vide : tout réseau");
     }
 
     #[test]

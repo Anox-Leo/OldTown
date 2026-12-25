@@ -207,8 +207,8 @@ class BriefState {
     fun show(error: UserError, onAction: (ErrorAction) -> Unit = {}, durationMs: Long = BRIEF_MS) =
         post(Brief(error, onAction, durationMs))
 
-    fun say(text: String, durationMs: Long = BRIEF_MS) =
-        post(Brief(UserError(ErrorClass.SILENT, ErrorDisplay.BRIEF, text), durationMs = durationMs, closable = false))
+    fun say(text: String) =
+        post(Brief(UserError(ErrorClass.SILENT, ErrorDisplay.BRIEF, text), closable = false))
 
     private fun post(brief: Brief) {
         if (brief.error.display == ErrorDisplay.NONE || brief.error.text == null) return

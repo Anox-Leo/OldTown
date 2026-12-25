@@ -324,6 +324,20 @@ pub async fn join_invite(
     kind: Option<String>,
     host: Option<String>,
 ) -> Result<DeviceState, OtError> {
+    if !crate::in_known_network(&code) {
+        return Err(OtError::BadCode { message: "invitation d'un autre réseau".into() });
+    }
+    join_any_network(store, server_url, code, name, kind, host).await
+}
+
+pub(crate) async fn join_any_network(
+    store: Arc<dyn SecretStore>,
+    server_url: String,
+    code: String,
+    name: String,
+    kind: Option<String>,
+    host: Option<String>,
+) -> Result<DeviceState, OtError> {
     use ot_core::Keyring;
     on_runtime(async move {
         let kind = chosen_kind(kind)?;
