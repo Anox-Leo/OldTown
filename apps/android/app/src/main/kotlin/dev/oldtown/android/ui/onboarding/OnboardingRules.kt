@@ -110,6 +110,10 @@ fun waitingTitle(host: String?): String = host ?: "Presque prêt"
 fun waitingText(host: String?): String =
     "${host ?: "La personne qui vous a invité"} doit ouvrir OldTown pour vous accueillir. Votre message partira tout seul."
 
+const val UPDATES_TITLE = "Recevoir les nouvelles versions d'OldTown"
+
+const val UPDATES_HINT = "Sur l'écran suivant, allumez l'interrupteur, puis revenez."
+
 fun notifyTitle(name: String?): String =
     if (name == null) "Me prévenir quand un message arrive" else "Me prévenir quand $name répond"
 

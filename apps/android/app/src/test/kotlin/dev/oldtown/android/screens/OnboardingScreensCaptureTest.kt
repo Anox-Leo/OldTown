@@ -21,7 +21,9 @@ import dev.oldtown.android.ui.LocalPresence
 import dev.oldtown.android.ui.UserError
 import dev.oldtown.android.ui.onboarding.AddedScreen
 import dev.oldtown.android.ui.onboarding.LocalNotifyAsk
+import dev.oldtown.android.ui.onboarding.LocalUpdatesAsk
 import dev.oldtown.android.ui.onboarding.NotifyAsk
+import dev.oldtown.android.ui.onboarding.UpdatesAsk
 import dev.oldtown.android.ui.onboarding.OnboardingScreen
 import dev.oldtown.android.ui.onboarding.Step
 import dev.oldtown.android.ui.onboarding.WaitingScreen
@@ -128,6 +130,7 @@ class OnboardingScreensCaptureTest(private val theme: String) {
         answered: Boolean = false,
         connection: Connection = Connection.Connected(0u),
         redeemedAt: Long? = null,
+        updates: Boolean = false,
     ) = capture(screen, fontScale) {
         val hub = HubState(
             device = Sample.hub.device,
@@ -136,7 +139,10 @@ class OnboardingScreensCaptureTest(private val theme: String) {
             invite = InviteWait(host, redeemedAt),
             firstMessage = kept,
         )
-        CompositionLocalProvider(LocalNotifyAsk provides NotifyAsk(answered) {}) { WaitingScreen(hub, null, {}, {}, {}, {}) }
+        CompositionLocalProvider(
+            LocalNotifyAsk provides NotifyAsk(answered) {},
+            LocalUpdatesAsk provides UpdatesAsk(updates) {},
+        ) { WaitingScreen(hub, null, {}, {}, {}, {}) }
     }
 
     @Test
@@ -163,6 +169,13 @@ class OnboardingScreensCaptureTest(private val theme: String) {
         answered = true,
         connection = Connection.StartFailed(Failure(ErrorKind.INTERNAL)),
     )
+
+    @Test
+    fun waitingAsksForUpdates() = waiting("attente-mises-a-jour", "Alice", answered = true, updates = true)
+
+    @Test
+    fun waitingAsksForUpdatesInLargeText() =
+        waiting("attente-mises-a-jour-grand", longHost, LARGE, "Bonjour, me voilà !", answered = true, updates = true)
 
     @Test
     fun deadWait() = waiting("attente-morte", "Alice", redeemedAt = 0)

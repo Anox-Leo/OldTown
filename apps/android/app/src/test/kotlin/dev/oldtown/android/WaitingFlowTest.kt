@@ -30,7 +30,9 @@ import dev.oldtown.android.ui.SystemState
 import dev.oldtown.android.ui.onboarding.AddedScreen
 import dev.oldtown.android.ui.onboarding.INVITE_LIFETIME_MS
 import dev.oldtown.android.ui.onboarding.LocalNotifyAsk
+import dev.oldtown.android.ui.onboarding.LocalUpdatesAsk
 import dev.oldtown.android.ui.onboarding.NotifyAsk
+import dev.oldtown.android.ui.onboarding.UpdatesAsk
 import dev.oldtown.android.ui.onboarding.WaitingScreen
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.core.InviteWait
@@ -63,6 +65,8 @@ class WaitingFlowTest {
     private var typed by mutableStateOf<String?>(null)
     private var answered by mutableStateOf(false)
     private val answers = mutableListOf<Boolean>()
+    private var updatesPending by mutableStateOf(false)
+    private val updatesAnswers = mutableListOf<Boolean>()
     private var asked = 0
     private var done = 0
 
@@ -71,6 +75,7 @@ class WaitingFlowTest {
             CompositionLocalProvider(
                 LocalPresence provides { null },
                 LocalNotifyAsk provides NotifyAsk(answered) { answers += it; answered = true },
+                LocalUpdatesAsk provides UpdatesAsk(updatesPending) { updatesAnswers += it; updatesPending = false },
                 content = content,
             )
         }
@@ -119,6 +124,41 @@ class WaitingFlowTest {
     }
 
     @Test
+    fun updatesAreAskedAfterTheNotificationsAndOnce() {
+        updatesPending = true
+        showWaiting()
+        compose.onNodeWithTag("updates-card").assertDoesNotExist()
+        tap("notify-yes")
+        compose.onNodeWithTag("notify-card").assertDoesNotExist()
+        compose.onNodeWithText("Recevoir les nouvelles versions d'OldTown").assertIsDisplayed()
+        tap("updates-yes")
+        compose.onNodeWithTag("updates-card").assertDoesNotExist()
+        assertEquals(listOf(true), updatesAnswers)
+    }
+
+    @Test
+    fun aLinkedPhoneLeavesOnlyAfterBothCards() {
+        updatesPending = true
+        show { AddedScreen(hub, tablet = false, onDone = { done += 1 }) }
+        tap("notify-later")
+        compose.waitForIdle()
+        assertEquals(0, done)
+        tap("updates-later")
+        compose.waitForIdle()
+        assertEquals(listOf(false), updatesAnswers)
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun updatesStayToAskAfterARestart() {
+        assertFalse(SystemState.updatesToAsk(app))
+        SystemState.setUpdatesToAsk(app, true)
+        assertTrue(SystemState.updatesToAsk(app))
+        SystemState.setUpdatesToAsk(app, false)
+        assertFalse(SystemState.updatesToAsk(app))
+    }
+
+    @Test
     fun aRefusedDeviceTurnsTheWaitIntoADeadInvitation() {
         showWaiting()
         hub = hub.copy(connection = Connection.AuthFailed(ErrorKind.DEVICE_REVOKED, "révoqué"))
@@ -155,6 +195,7 @@ class WaitingFlowTest {
         show { AddedScreen(hub, tablet = false, onDone = { done += 1 }) }
         compose.onNodeWithText("Ce téléphone est relié.").assertIsDisplayed()
         tap("notify-yes")
+        compose.waitForIdle()
         assertEquals(listOf(true), answers)
         assertEquals(1, done)
     }

@@ -78,7 +78,7 @@ import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.OtTextField
-import dev.oldtown.android.ui.onboarding.NotifyCard
+import dev.oldtown.android.ui.onboarding.SetupCards
 import dev.oldtown.android.ui.onboarding.notifyTitle
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtTokens
@@ -334,7 +334,7 @@ fun ConversationScreen(
                 )
             } else {
                 if (header.kind == DeviceKind.PERSON && visible.any { it.outgoing }) {
-                    NotifyCard(notifyTitle(header.name), Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
+                    SetupCards(notifyTitle(header.name), Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
                 }
                 Composer(
                     hub,

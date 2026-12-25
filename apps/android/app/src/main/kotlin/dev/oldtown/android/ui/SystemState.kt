@@ -15,6 +15,7 @@ import androidx.core.net.toUri
 
 object SystemState {
     private const val PERMISSIONS_ASKED = "permissions_asked_v1"
+    private const val UPDATES_TO_ASK = "updates_to_ask_v1"
     private const val KEYBOARD_HEIGHT = "keyboard_height_px"
 
     var askedThisRun by mutableStateOf(false)
@@ -37,6 +38,12 @@ object SystemState {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit { putBoolean(PERMISSIONS_ASKED, true) }
         askedThisRun = true
     }
+
+    fun updatesToAsk(context: Context): Boolean =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(UPDATES_TO_ASK, false)
+
+    fun setUpdatesToAsk(context: Context, value: Boolean) =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit { putBoolean(UPDATES_TO_ASK, value) }
 
     fun notificationsAllowed(context: Context) =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
