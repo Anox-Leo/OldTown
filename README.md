@@ -445,10 +445,13 @@ vectors on purpose. Diagrams are rendered with
 `docker run --rm -v "$PWD:/data" -w /data plantuml/plantuml -tsvg *.puml`
 in `assets/diagrams/`.
 
-Publishing a release also sends its extension to the Chrome Web Store
-(`.github/workflows/web-store.yml`), once the store item exists: the first
-package, made by `apps/extension/scripts/store-package.sh`, is uploaded by
-hand. Privacy policy of the extension: [PRIVACY.md](PRIVACY.md).
+A tag `vX.Y.Z` builds a release (`.github/workflows/release.yml`) without
+any secret. Its last job waits for an approval in the GitHub environment
+`release`, which alone holds the secrets: it then signs the APK, publishes
+the release, puts the invitation page online and sends the extension to the
+Chrome Web Store. Between two releases, a tag `page-*` publishes the page
+alone, with the same approval. The first package of the store, made by
+`apps/extension/scripts/store-package.sh`, is uploaded by hand. Privacy policy of the extension: [PRIVACY.md](PRIVACY.md).
 
 Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 
