@@ -5,7 +5,8 @@ import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/
 import { chromium } from '../src/platform/chromium';
 import { chromiumBackground } from '../src/platform/chromium-background';
 import { gecko } from '../src/platform/gecko';
-import { downloadName, geckoBackground } from '../src/platform/gecko-background';
+import { geckoBackground } from '../src/platform/gecko-background';
+import { downloadName } from '../src/platform/gecko-download';
 import type { Item, OtpView } from '../src/shared/api';
 import { userError } from '../src/shared/user-error';
 
@@ -376,6 +377,16 @@ describe('Firefox', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
     geckoBackground.start(host());
     await expect(geckoBackground.saveFile(BLOB, 'a.zip')).rejects.toThrow('refusé');
+    expect(revoke).toHaveBeenCalledWith('blob:copie');
+  });
+
+  it('annuler la fenêtre d’enregistrement n’est pas une panne, et libère l’adresse', async () => {
+    const b = browser();
+    b.download.mockRejectedValue(new Error('Download canceled by the user'));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+    geckoBackground.start(host());
+    await geckoBackground.saveFile(BLOB, 'a.zip');
     expect(revoke).toHaveBeenCalledWith('blob:copie');
   });
 

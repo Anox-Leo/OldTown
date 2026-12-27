@@ -6,6 +6,7 @@ import {
   type StateView,
   filesOf,
 } from '../shared/api';
+import { geckoDownload } from '../platform/gecko-download';
 import { OtFailure, detailOf } from '../shared/failure';
 import { FILE_GONE, type FileFamily, familyOf, isGone, saveName } from '../shared/files';
 import { followTheme } from '../shared/theme';
@@ -82,12 +83,7 @@ function receive(item: Item, file: FileView): Promise<void> {
 
 function offerSave(url: string, name: string): void {
   const save = $<HTMLButtonElement>('save');
-  save.onclick = () => {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-  };
+  save.onclick = () => void geckoDownload(url, name).catch(fail);
   save.hidden = false;
   window.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
@@ -148,4 +144,4 @@ const GRANT_RELAY = {
   height: 240,
 } as const;
 
-open().catch((e: unknown) => void fail(e));
+open().catch(fail);

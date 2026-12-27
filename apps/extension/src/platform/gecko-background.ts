@@ -1,5 +1,5 @@
 import type { AlertAction, BackgroundHost, BackgroundPlatform } from './background';
-import { saveName } from '../shared/files';
+import { geckoDownload } from './gecko-download';
 
 const CLICK: Record<AlertAction, string> = {
   'grant-otp': 'Cliquer pour remplir les codes d’office',
@@ -7,7 +7,6 @@ const CLICK: Record<AlertAction, string> = {
   retry: 'Cliquer pour réessayer',
 };
 const ACTION_KEY = 'action:';
-const REFUSED_EXTENSION = /\.(desktop|lnk|local|scf|url)$/i;
 
 const saving = new Map<number, string>();
 let host: BackgroundHost | undefined;
@@ -47,11 +46,12 @@ export const geckoBackground: BackgroundPlatform = {
   async saveFile(blobId, name) {
     const url = await copyOf(blobId);
     if (!url) return;
+    let id: number | undefined;
     try {
-      saving.set(await chrome.downloads.download({ url, filename: downloadName(name) }), url);
-    } catch (e) {
-      URL.revokeObjectURL(url);
-      throw e;
+      id = await geckoDownload(url, name);
+    } finally {
+      if (id === undefined) URL.revokeObjectURL(url);
+      else saving.set(id, url);
     }
   },
 
@@ -74,13 +74,4 @@ async function copyOf(blobId: string): Promise<string | undefined> {
     host?.log('lecture d’un fichier reçu', e);
     return undefined;
   }
-}
-
-export function downloadName(name: string): string {
-  const clean = saveName(name)
-    .replace(/[\p{Cf}\p{Cs}\p{Co}\p{Cn}]/gu, '')
-    .replace(/[\s\p{Z}]/gu, ' ')
-    .replace(/^[. ]+|[. ]+$/g, '')
-    .replace(/\.[^.]*$/, (extension) => extension.replaceAll(' ', ''));
-  return clean.replace(REFUSED_EXTENSION, '$&_') || 'fichier';
 }
