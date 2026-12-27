@@ -1,10 +1,28 @@
 import type { Platform } from './index';
 import { fileUrl } from '../shared/files';
 
+const BRANDS: Readonly<Record<string, string>> = {
+  Opera: 'Opera',
+  'Microsoft Edge': 'Edge',
+  Vivaldi: 'Vivaldi',
+};
+
+interface Brands {
+  userAgentData?: { brands: { brand: string }[] };
+}
+
+function browserName(): string {
+  if ('brave' in navigator) return 'Brave';
+  const brands = (navigator as Navigator & Brands).userAgentData?.brands ?? [];
+  return brands.map((b) => BRANDS[b.brand]).find(Boolean) ?? 'Chrome';
+}
+
 export const chromium: Platform = {
   fileTab: (blobId, name) => fileUrl(blobId, name),
   openShortcuts: async () => {
     await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
   },
-  browserName: () => ('brave' in navigator ? 'Brave' : 'Chrome'),
+  browserName,
+  mayRead: async () => true,
+  askToRead: async () => true,
 };

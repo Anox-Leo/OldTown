@@ -11,7 +11,8 @@ l'interface.
   protocole, `people.ts` les personnes (annuaire, journal, invitation,
   administration ; étape 10), `secrets.ts` le stockage chiffré, `frames.ts` les trames,
   `transfer.ts` les fichiers, `arrival.ts` ce qu'on regarde à l'arrivée d'un
-  message, sans API Chrome), `src/offscreen/` (lecture
+  message, `alerts.ts` texte et action des notifications, sans API Chrome),
+  `src/offscreen/` (lecture
   du presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
   `src/app/` (popup, réglages et administration, Angular ; page d'accueil
@@ -25,15 +26,23 @@ l'interface.
   Firefox est dans `src/platform/`, choisi à la construction par la
   constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
   code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
-  l'arrière-plan (`fileTab`, `openShortcuts`, `browserName`) ;
-  `background.ts` l'arrière-plan seul (`start` pose les écouteurs propres au
-  navigateur, `readClipboard`, `notify`, `saveFile`), pour que la popup
-  n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
+  l'arrière-plan (`fileTab`, `openShortcuts`, `browserName`, `mayRead`,
+  `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
+  écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
+  `saveFile`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
   (`no-restricted-syntax`) y refuse `GECKO`, `chrome.offscreen`,
   `notifications.create`, `navigator.userAgent` et les adresses `chrome://`. `notify` prend une `Alert` : sur
   Firefox jamais de `buttons` ni de `contextMessage`, qui feraient refuser
-  ou perdre le texte ; l'avertissement passe en tête du message. Firefox
-  refuse aussi d'enregistrer un nom qu'il corrigerait (`downloadName`).
+  ou perdre le texte ; l'avertissement passe en tête du message, et le
+  clic fait l'action (`Alert.action`, rangée dans `storage.session` pour
+  survivre à l'arrêt de l'arrière-plan), annoncée en fin de message.
+  Firefox arrête l'arrière-plan après 30 s sans appel d'API, et une
+  WebSocket ne compte pas : `client.ts` appelle `stayAwake` à chaque `ping`
+  et à chaque tentative de connexion. Accord de Mozilla
+  (`data_collection`) : `askToRead` est le premier appel du clic, dans le
+  menu ou dans une page ; un raccourci clavier ne peut pas afficher la
+  demande, il ouvre `send.html?page=…`. `permissions.request()` ne suit
+  jamais un `await`. Firefox refuse aussi d'enregistrer un nom qu'il corrigerait (`downloadName`).
   `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
   `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
   `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est
@@ -300,7 +309,9 @@ l'interface.
   téléphone. `E2E_BROWSER=chromium` (par défaut, Playwright,
   `npx playwright install chromium`) ou `firefox` (geckodriver,
   `FIREFOX_BIN` et `GECKODRIVER_BIN`). `journey.test.ts` est commun aux
-  deux familles ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
+  deux familles ; `hold.test.ts` vérifie que la connexion tient sans
+  activité, alarme retirée (45 s, `E2E_IDLE_SECONDS` pour un essai long,
+  `E2E_WITH_ALARM=1` pour garder l'alarme) ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
   autrement : notifications affichées et cliquées, raccourcis, arrêt de
   l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
   notifications : une notification refusée par Firefox n'y arrive pas. La

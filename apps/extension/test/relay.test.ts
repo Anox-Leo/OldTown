@@ -21,8 +21,11 @@ function profile(): Profile {
   return { kv: new MemoryKV(), idb: new IDBFactory() };
 }
 
+const stayAwake = vi.fn();
+
 function open(p: Profile): Promise<Engine> {
-  return Engine.open({ kv: p.kv, keys: new IndexedDbKeySource(p.idb), timing: FAST });
+  const keys = new IndexedDbKeySource(p.idb);
+  return Engine.open({ kv: p.kv, keys, timing: FAST, stayAwake });
 }
 
 describe('extension contre ot-server', () => {
@@ -212,6 +215,8 @@ describe('extension contre ot-server', () => {
   it('garde les envois hors ligne et les envoie au retour du relais', async () => {
     await relay.stop();
     await eventually('déconnexion', () => engine.state().connection !== 'online' || undefined);
+    stayAwake.mockClear();
+    await eventually('maintien hors ligne', () => stayAwake.mock.calls.length > 2 || undefined);
     await engine.send('écrit hors ligne', idOf('telephone'));
     expect(engine.state().pendingSends).toBe(1);
     await relay.restart();
@@ -233,8 +238,10 @@ describe('extension contre ot-server', () => {
     engine.onChange((p) => {
       if (p.type === 'state' && p.state.connection !== 'online') drops.push(p.state.connection);
     });
+    stayAwake.mockClear();
     await new Promise((r) => setTimeout(r, 4_000));
     expect(drops).toEqual([]);
+    expect(stayAwake.mock.calls.length).toBeGreaterThan(10);
   });
 
   it('rejoint le groupe avec un code collé', async () => {

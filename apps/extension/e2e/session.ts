@@ -1,6 +1,7 @@
 import type { Item, Reply, Request, StateView } from '../src/shared/api';
 import { eventually } from '../test/processes';
 import type { Browser, Shown } from './browser';
+import type { Phone } from './phone';
 
 export interface Download {
   path: string;
@@ -28,6 +29,18 @@ export class Session {
       const state = await this.state();
       return state.phase === 'ready' && state.connection === 'online' ? state : undefined;
     });
+  }
+
+  async pair(phone: Phone, name: string): Promise<StateView> {
+    const offer = await this.ask<StateView>({
+      type: 'setup-offer',
+      serverUrl: phone.relayUrl,
+      name,
+      kind: 'laptop',
+    });
+    if (offer.pending?.kind !== 'offer') throw new Error('pas d’offre');
+    await phone.approve(offer.pending.text);
+    return this.ready();
   }
 
   received(match: (item: Item) => boolean): Promise<Item> {
@@ -91,14 +104,22 @@ export class Session {
     );
   }
 
-  conversationInPopup(text: string): Promise<boolean> {
-    return eventually(`« ${text} » dans la popup`, () =>
-      this.browser.inPage((text) => {
-        const popup = chrome.extension.getViews({ type: 'popup' })[0];
-        const chat = popup?.document.querySelector<HTMLElement>('app-chat');
-        return chat?.innerText.includes(text) || undefined;
-      }, text),
+  async closed(address: string): Promise<void> {
+    await eventually(`onglet fermé ${address}`, async () =>
+      (await this.tabs()).every((url) => !url.startsWith(address)),
     );
+  }
+
+  popup(text: string): Promise<boolean> {
+    return this.browser.inPage((text) => {
+      const popup = chrome.extension.getViews({ type: 'popup' })[0];
+      const chat = popup?.document.querySelector<HTMLElement>('app-chat');
+      return chat?.innerText.includes(text) ?? false;
+    }, text);
+  }
+
+  conversationInPopup(text: string): Promise<boolean> {
+    return eventually(`« ${text} » dans la popup`, () => this.popup(text));
   }
 
   async closePopup(): Promise<void> {

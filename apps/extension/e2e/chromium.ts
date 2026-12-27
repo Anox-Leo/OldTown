@@ -59,16 +59,18 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
   const run = <A, T>(page: Page, fn: (arg: A) => T | Promise<T>, arg: A): Promise<T> =>
     page.evaluate(fn as (arg: unknown) => T | Promise<T>, arg);
 
+  const pageAt = (address: string): Promise<Page> =>
+    eventually(`onglet ${address}`, () => context.pages().find((p) => p.url().startsWith(address)));
+
   return {
     base,
     inPage: (fn, arg) => run(control, fn, arg),
     inTab: async (address, fn, arg) => {
-      const page = await eventually(`onglet ${address}`, () =>
-        context.pages().find((p) => p.url().startsWith(address)),
-      );
+      const page = await pageAt(address);
       await page.waitForLoadState();
       return run(page, fn, arg);
     },
+    click: async (address, selector) => (await pageAt(address)).click(selector),
     notifications: async () =>
       (await worker()).evaluate(() => (globalThis as Background).shown?.splice(0) ?? []),
     clickNotification: async (id) => {
@@ -94,6 +96,12 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
         onCommand.dispatch(name, tab);
       }, name);
     },
+    copy: async (text) => {
+      const page = await pageAt(`${base}options.html`);
+      await run(page, (text) => navigator.clipboard.writeText(text), text);
+    },
+    menu: () => Promise.reject(new Error('menu hors de portée de Playwright')),
+    answer: () => Promise.reject(new Error('demande hors de portée de Playwright')),
     stopBackground: async () => {
       await session.send('ServiceWorker.enable');
       await session.send('ServiceWorker.stopAllWorkers');

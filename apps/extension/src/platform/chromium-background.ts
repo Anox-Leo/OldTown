@@ -1,4 +1,4 @@
-import type { Alert, BackgroundHost, BackgroundPlatform } from './background';
+import type { AlertAction, BackgroundHost, BackgroundPlatform } from './background';
 import type { OffscreenMessage } from '../shared/api';
 import { fileUrl, parseFilePath, saveName } from '../shared/files';
 import { actionLabel } from '../shared/user-error';
@@ -26,20 +26,29 @@ export const chromiumBackground: BackgroundPlatform = {
       saving.delete(delta.id);
       void offscreen({ target: 'offscreen', type: 'revoke', url }).catch(() => undefined);
     });
+    chrome.notifications.onClicked.addListener((id) => {
+      void host.opened(id).catch((e: unknown) => host.log('notification', e));
+    });
+    chrome.notifications.onButtonClicked.addListener((id) => {
+      void host.acted(id).catch((e: unknown) => host.log('bouton d’une notification', e));
+    });
   },
+
+  stayAwake: () => undefined,
 
   async readClipboard() {
     return (await offscreen<string | null>({ target: 'offscreen', type: 'read' })) ?? '';
   },
 
   async notify(id, { title, message, hint, warning, action }) {
+    const button = action && buttonOf(action);
     await chrome.notifications.create(id, {
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
       title,
       message,
       contextMessage: warning ?? hint,
-      ...(action ? { buttons: [{ title: buttonOf(action) }] } : {}),
+      ...(button ? { buttons: [{ title: button }] } : {}),
     });
   },
 
@@ -49,7 +58,8 @@ export const chromiumBackground: BackgroundPlatform = {
   },
 };
 
-function buttonOf(action: NonNullable<Alert['action']>): string {
+function buttonOf(action: AlertAction): string | undefined {
+  if (action === 'fill-otp') return undefined;
   return action === 'retry' ? actionLabel('retry') : 'Remplir les codes d’office';
 }
 

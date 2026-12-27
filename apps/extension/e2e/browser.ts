@@ -18,9 +18,13 @@ export interface Browser {
   readonly base: string;
   inPage<A, T>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
   inTab<A, T>(address: string, fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  click(address: string, selector: string): Promise<void>;
   notifications(): Promise<Shown[]>;
   clickNotification(id: string): Promise<void>;
   command(name: string): Promise<void>;
+  menu(address: string, selector: string, item: string): Promise<void>;
+  copy(text: string): Promise<void>;
+  answer(accept: boolean): Promise<void>;
   stopBackground(): Promise<void>;
   backgroundStart(): Promise<number>;
   close(): Promise<void>;

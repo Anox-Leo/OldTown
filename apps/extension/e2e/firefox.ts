@@ -20,15 +20,32 @@ interface Listener {
 
 interface Window {
   document: Document;
+  focus(): void;
   recorded?: { alerts: Map<string, Listener>; shown: Shown[] };
 }
 
+interface Panel extends HTMLElement {
+  state: string;
+}
+
+interface Menu extends HTMLElement {
+  menupopup: Panel & { activateItem(item: Element): void };
+  openMenu(open: boolean): void;
+}
+
+interface Prompt extends HTMLElement {
+  button: HTMLElement;
+  secondaryButton: HTMLElement;
+}
+
+declare const Cc: Record<string, { getService(iid: unknown): { copyString(text: string): void } }>;
 declare const Ci: Record<string, unknown>;
 declare const ChromeUtils: { generateQI(names: string[]): unknown };
 declare const Components: {
   manager: { QueryInterface(iid: unknown): { registerFactory(...args: unknown[]): void } };
 };
 declare const Services: {
+  tm: { dispatchToMainThread(run: (value: unknown) => void): void };
   uuid: { generateUUID(): unknown };
   wm: { getEnumerator(type: string): Iterable<Window> };
 };
@@ -80,6 +97,7 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
   options.setBinary(process.env['FIREFOX_BIN'] ?? 'firefox');
   options.setPreference('browser.download.dir', space.downloads);
   options.setPreference('browser.download.folderList', 2);
+  options.setPreference('security.notification_enable_delay', 0);
   const service = new ServiceBuilder(process.env['GECKODRIVER_BIN'] ?? 'geckodriver').addArguments(
     '--allow-system-access',
   );
@@ -101,6 +119,15 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
     }
   };
 
+  const goTo = (address: string): Promise<true> =>
+    eventually(`onglet ${address}`, async () => {
+      for (const handle of await driver.getAllWindowHandles()) {
+        await driver.switchTo().window(handle);
+        if ((await driver.getCurrentUrl()).startsWith(address)) return true;
+      }
+      return undefined;
+    });
+
   try {
     await inBrowser(recordAlerts, null);
     await driver.installAddon(space.extension, true);
@@ -116,14 +143,16 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
       inPage: run,
       inTab: async (address, fn, arg) => {
         try {
-          await eventually(`onglet ${address}`, async () => {
-            for (const handle of await driver.getAllWindowHandles()) {
-              await driver.switchTo().window(handle);
-              if ((await driver.getCurrentUrl()).startsWith(address)) return true;
-            }
-            return undefined;
-          });
+          await goTo(address);
           return await run(fn, arg);
+        } finally {
+          await driver.switchTo().window(control);
+        }
+      },
+      click: async (address, selector) => {
+        try {
+          await goTo(address);
+          await driver.findElement({ css: selector }).click();
         } finally {
           await driver.switchTo().window(control);
         }
@@ -153,6 +182,61 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
           },
           shortcutKey(space, name),
         ),
+      copy: (text) =>
+        inBrowser((text) => {
+          Cc['@mozilla.org/widget/clipboardhelper;1']
+            ?.getService(Ci['nsIClipboardHelper'])
+            .copyString(text);
+        }, text),
+      menu: async (address, selector, item) => {
+        await goTo(address);
+        await driver
+          .actions()
+          .contextClick(driver.findElement({ css: selector }))
+          .perform();
+        await inBrowser(async (item) => {
+          const until = async <T>(check: () => T | undefined): Promise<T> => {
+            for (;;) {
+              const found = check();
+              if (found) return found;
+              await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve));
+            }
+          };
+          const [window] = Services.wm.getEnumerator('navigator:browser');
+          const context = window?.document.querySelector<Panel>('#contentAreaContextMenu');
+          await until(() => context?.state === 'open');
+          const root = await until(
+            () => context?.querySelector<Menu>('menu[label*="OldTown"]') ?? undefined,
+          );
+          root.openMenu(true);
+          const entry = await until(() =>
+            [...root.querySelectorAll('menuitem')].find((m) => m.getAttribute('label') === item),
+          );
+          await until(() => root.menupopup.state === 'open');
+          root.menupopup.activateItem(entry);
+        }, item);
+      },
+      answer: async (accept) => {
+        const press = () =>
+          inBrowser((accept) => {
+            for (const window of Services.wm.getEnumerator('navigator:browser')) {
+              const prompt = [
+                ...window.document.querySelectorAll<Prompt>('popupnotification'),
+              ].find((p) => p.closest<Panel>('panel')?.state === 'open');
+              if (!prompt) continue;
+              window.focus();
+              (accept ? prompt.button : prompt.secondaryButton).click();
+              return true;
+            }
+            return false;
+          }, accept);
+        try {
+          await eventually('demande de Firefox', press);
+          await eventually('réponse prise en compte', async () => !(await press()));
+        } finally {
+          await driver.switchTo().window(control);
+        }
+      },
       stopBackground: () =>
         inBrowser(async (id) => {
           const extension = WebExtensionPolicy.getByID(id)?.extension;
