@@ -1,6 +1,6 @@
 [package]
 name = "ot-wasm"
-description = "Cœur OldTown sans réseau compilé en WebAssembly pour l'extension Chrome"
+description = "Cœur OldTown sans réseau compilé en WebAssembly pour l'extension de navigateur"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

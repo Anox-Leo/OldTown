@@ -1,17 +1,17 @@
 # apps/extension
 
-Extension Chrome (étape 4, notes 0017 et 0023) : Manifest V3, autonome
+Extension Chromium et Firefox (notes 0017, 0023 et 0096) : Manifest V3, autonome
 (aucune appli à côté). Le service worker tient la connexion au relais ; la
 crypto, le roster et l'appairage restent en Rust (`crates/ot-wasm`, compilé
 en WebAssembly) ; le TypeScript ne fait que le transport, le stockage et
 l'interface.
 
 - **Arborescence** : `src/background/` (service worker : `main.ts` branche
-  les API Chrome, `engine.ts` le cœur sans API Chrome, `client.ts` le
+  les API du navigateur, `engine.ts` le cœur sans elles, `client.ts` le
   protocole, `people.ts` les personnes (annuaire, journal, invitation,
   administration ; étape 10), `secrets.ts` le stockage chiffré, `frames.ts` les trames,
   `transfer.ts` les fichiers, `arrival.ts` ce qu'on regarde à l'arrivée d'un
-  message, `alerts.ts` texte et action des notifications, sans API Chrome),
+  message, `alerts.ts` texte et action des notifications, sans API du navigateur),
   `src/offscreen/` (lecture
   du presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
@@ -62,7 +62,7 @@ l'interface.
   le dépôt : dossier en argument ou `OT_EXT_DIR`). Prérequis :
   cible `wasm32-unknown-unknown`, `wasm-bindgen-cli` de la version du
   `Cargo.lock`, Node 24.
-- **Mises à jour** (note 0091, `updater.ts`, sans API Chrome) : version
+- **Mises à jour** (note 0091, `updater.ts`, sans API du navigateur) : version
   prête du Web Store (`runtime.onUpdateAvailable`), ou, non empaquetée
   (`management.getSelf`), `manifest.json` du dossier différent de celui
   chargé (`version` et `version_name`, relu toutes les 30 s par l'alarme,
@@ -88,7 +88,7 @@ l'interface.
   connexion restent au service worker. Caméra (`scanner.ts`) : dix images
   par seconde au plus, une fois l'image entière réduite à 640 px, une fois
   son centre sans réduction ; flux coupé dès la lecture, au départ de
-  l'écran et onglet masqué. Chrome demande l'accès dans l'onglet : aucune
+  l'écran et onglet masqué. Le navigateur demande l'accès dans l'onglet : aucune
   permission dans le manifeste (`test/onboarding.test.ts`). Un nom
   d'appareil déjà pris est réessayé avec « 2 » à « 4 » (`nameAttempts`),
   puis demandé.
@@ -101,7 +101,7 @@ l'interface.
   `chrome-extension://<id>/` de l'extension. Pas de script de contenu
   déclaré, pas d'`externally_connectable` ; seule `fillOtp` est injectée
   (codes, note 0045).
-- **Service worker** : écouteurs Chrome enregistrés au premier niveau de
+- **Service worker** (page d'arrière-plan dans Firefox) : écouteurs enregistrés au premier niveau de
   `main.ts` ; pas d'`await` au premier niveau (interdit dans un service
   worker). `ping` toutes les 20 s, alarme de 30 s pour le réveiller
   (`minimum_chrome_version` 120). Ne rien garder d'important en mémoire

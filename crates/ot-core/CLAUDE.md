@@ -1,7 +1,7 @@
 # ot-core
 
 Cœur client réutilisé par la CLI et l'appli Android (via `ot-ffi`, étape 3),
-et, sans sa partie réseau, par l'extension Chrome (via `ot-wasm`, étape 4,
+et, sans sa partie réseau, par l'extension de navigateur (via `ot-wasm`, étape 4,
 note 0023) : identité, connexion au relais, authentification, reconnexion
 avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
 (en s'appuyant sur `ot-crypto`).

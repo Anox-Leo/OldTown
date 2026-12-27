@@ -1,11 +1,11 @@
 # OldTown
 
-Send texts, links and files between your own devices (Android phone,
-Chromium-based browser on any computer, a terminal) through a relay you host
-yourself. Everything is end-to-end encrypted under a key that only your
-devices hold: the relay stores and forwards ciphertext and never sees the
-content. Optionally, the same relay serves people you invite: each keeps
-their own key, and writes only to the people they are linked to.
+Send texts, links and files between your own devices (Android phone, web
+browser on any computer, a terminal) through a relay you host yourself.
+Everything is end-to-end encrypted under a key that only your devices hold:
+the relay stores and forwards ciphertext and never sees the content.
+Optionally, the same relay serves people you invite: each keeps their own
+key, and writes only to the people they are linked to.
 
 Think of the messages you send yourself to get a link or a photo onto
 another device, but through your own server, without an account and without
@@ -175,15 +175,19 @@ optimization exemption: the app keeps a connection to the relay to receive
 messages. The app then offers to receive its new versions, which needs
 Android's permission to install apps.
 
-### 4. Chrome or Brave extension
+### 4. Browser extension
 
-Install it from the
-[Chrome Web Store](https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii):
-the browser then updates it by itself. Google reviews each version, so the
-store can be a few days behind the latest release.
+| Browser | Install |
+| --- | --- |
+| Chrome, Edge, Brave, Opera, Vivaldi | From the [Chrome Web Store](https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii). Google reviews each version, so the store can be a few days behind the latest release. |
+| Firefox 153 or later, on a computer | Open [`oldtown.xpi`](https://github.com/Anox-Leo/OldTown/releases/latest/download/oldtown.xpi) in Firefox, then accept. It is signed by Mozilla and not listed in its catalogue. |
 
-Without the store, unzip `oldtown-extension-v*.zip` from the
-[latest release](https://github.com/Anox-Leo/OldTown/releases/latest), open
+The browser then updates it by itself. Safari and Firefox for Android lack
+what the extension needs.
+
+On a Chromium browser without the store, unzip `oldtown-extension-v*.zip`
+from the [latest
+release](https://github.com/Anox-Leo/OldTown/releases/latest), open
 `chrome://extensions` (or `brave://extensions`), enable *Developer mode*,
 *Load unpacked*, and pick the folder.
 
@@ -195,10 +199,16 @@ With Node 24.15 or later and Rust:
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
-cd apps/extension && npm ci && npm run build      # output: dist/extension
+cd apps/extension && npm ci
+npm run build              # Chromium, output: dist/extension
+npm run build:firefox      # Firefox, output: dist/firefox
 ```
 
-Then *Load unpacked*, as above, with `dist/extension`.
+Then *Load unpacked*, as above, with `dist/extension`. In Firefox, open
+`about:debugging#/runtime/this-firefox`, *Load Temporary Add-on*, and pick
+`dist/firefox/manifest.json`: it stays until Firefox closes. The Firefox
+package is reproducible, see
+[BUILD-FIREFOX.md](apps/extension/BUILD-FIREFOX.md).
 
 </details>
 
@@ -347,17 +357,18 @@ The admin sees who writes to you and when, never what.
   closes the app to update it; a notification reopens it. A phone
   gets this from version 1.3.0 on; earlier versions are updated by hand
   once, from the release's APK.
-- **Extension updates**: installed from the Chrome Web Store, the browser
-  updates it; loaded unpacked, it watches its own folder. Either way it
-  reloads by itself within a minute, once its pages are closed and no
-  transfer is running. `npm run deploy -- <folder>` builds and copies into
-  that folder.
+- **Extension updates**: installed from the Chrome Web Store, or in Firefox
+  from a release, the browser updates it; loaded unpacked, it watches its
+  own folder. Either way it reloads by itself within a minute, once its
+  pages are closed and no transfer is running. `npm run deploy -- <folder>`
+  builds and copies into that folder.
 - **Extension**: right-click a page, link, selection or image → *Envoyer à
   OldTown*; `Alt+Shift+S` sends the current tab, `Alt+Shift+V` the
   clipboard, to the last conversation opened (otherwise to my main
-  device); in the popup, the paperclip or a drop adds several files to
-  one message. The browser must be running to receive; the relay keeps
-  messages for 7 days.
+  device); in the popup, the paperclip, a drop or a paste adds several
+  files to one message. In Firefox, whose popup closes when it asks for a
+  file, the paperclip opens the same conversation in the sidebar. The
+  browser must be running to receive; the relay keeps messages for 7 days.
 - **Errors** say what to do in plain words, on the message or line they
   concern, with *Réessayer* (retry) where it helps; every error can be
   closed. The admin also gets a *Détails* (details) with the technical
@@ -450,7 +461,7 @@ and limits: [SECURITY.md](SECURITY.md).
 | `crates/ot-ffi` | UniFFI bridge used by the Android app |
 | `crates/ot-wasm` | The client core compiled to WebAssembly for the extension |
 | `apps/android` | Android app (Kotlin, Jetpack Compose) |
-| `apps/extension` | Chrome extension (Manifest V3, Angular, TypeScript protocol client) |
+| `apps/extension` | Browser extension, one code for Chromium and Firefox (Manifest V3, Angular, TypeScript protocol client) |
 | `apps/site` | Invitation page (static, hosted on Netlify). It never sends the invitation anywhere: the link carries it after the `#`. A fork that signs its own app hosts its own page: change the address in `crates/ot-core/src/uri.rs`, `apps/site/i/invite.js` and `apps/android/app/build.gradle.kts`, and the certificate in `apps/site/.well-known/assetlinks.json` |
 | `apps/shared` | Known networks and test cases shared by the app, the extension and the page |
 | `tools/otp-relay` | Daemon that finds one-time codes in a mailbox (Python) |
@@ -489,11 +500,11 @@ in `assets/diagrams/`.
 
 A tag `vX.Y.Z` builds a release (`.github/workflows/release.yml`) without
 any secret. Its last job waits for an approval in the GitHub environment
-`release`, which alone holds the secrets: it then signs the APK, publishes
-the release, puts the invitation page online and sends the extension to the
-Chrome Web Store. Between two releases, a tag `page-*` publishes the page
-alone, with the same approval. Privacy policy of the extension:
-[PRIVACY.md](PRIVACY.md).
+`release`, which alone holds the secrets: it then signs the APK, has the
+Firefox version signed by Mozilla, publishes the release, puts the
+invitation page online and sends the extension to the Chrome Web Store.
+Between two releases, a tag `page-*` publishes the page alone, with the same
+approval. Privacy policy of the extension: [PRIVACY.md](PRIVACY.md).
 
 Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 
