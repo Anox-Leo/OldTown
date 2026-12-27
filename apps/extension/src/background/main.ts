@@ -19,7 +19,7 @@ import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
 import { AUTO_CACHE_MAX, fileUrl, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
-import { fileAction, isWebLink, itemAlert, otpAlert } from './alerts';
+import { failedAlert, fileAction, foreignOtpAlert, isWebLink, itemAlert, otpAlert } from './alerts';
 import { type OwnPage, onArrival, watchedPage } from './arrival';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
@@ -557,14 +557,9 @@ async function sendFailed(e: Engine, err: unknown, text: string, to: string): Pr
   );
   if (shown.display === 'none') return;
   const id = `${RETRY_PREFIX}${crypto.randomUUID()}`;
-  const retry = shown.actions.includes('retry');
-  if (retry) retries.set(id, { text, to });
-  const generic = shown.text === 'Message non envoyé.';
-  await background.notify(id, {
-    title: generic ? 'OldTown' : 'Message non envoyé',
-    message: [shown.text, shown.detail].filter(Boolean).join('\n'),
-    ...(retry ? { action: 'retry' } : {}),
-  });
+  const alert = failedAlert(shown);
+  if (alert.action === 'retry') retries.set(id, { text, to });
+  await background.notify(id, alert);
 }
 
 async function flashSent(): Promise<void> {
@@ -678,10 +673,10 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
   if (!otp || !isLive(otp.expiresAt)) return;
   if (!autoFillAllowed(item)) {
     if (!alerted || (await ownPageInFront()) === 'messages') return;
-    await background.notify(item.msgId, {
-      title: senderTitle(e, item),
-      message: `Code de ${otherSender(e, item)} : ${otp.display}`,
-    });
+    await background.notify(
+      item.msgId,
+      foreignOtpAlert(senderTitle(e, item), otherSender(e, item), otp),
+    );
     return;
   }
   let filled = false;
@@ -729,9 +724,10 @@ async function fillTab(
   }
 }
 
-async function fillLastOtp(tabId: number): Promise<void> {
+async function fillLastOtp(tabId: number, msgId?: string): Promise<void> {
   const items = await (await engine()).history();
   const last = items
+    .filter((i) => msgId === undefined || i.msgId === msgId)
     .filter((i) => i.kind === 'otp' && !i.outgoing && i.otp && isLive(i.otp.expiresAt))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   if (!last) {
@@ -810,7 +806,7 @@ async function actOnNotification(
   else if (action === 'grant-otp') await grantOtp();
   else {
     const tab = await activeTab();
-    if (tab?.id !== undefined) await fillLastOtp(tab.id);
+    if (tab?.id !== undefined) await fillLastOtp(tab.id, id);
   }
 }
 

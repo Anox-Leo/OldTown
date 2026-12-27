@@ -33,11 +33,14 @@ afterAll(async () => {
 
 async function filled(code: string): Promise<void> {
   await eventually(`code ${code} rempli`, async () => {
-    const value = await browser.inTab(
-      site.at('code'),
-      () => document.querySelector('input')?.value,
-      null,
-    );
+    const value = await browser.inPage(async (url) => {
+      const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+      const [read] = await chrome.scripting.executeScript({
+        target: { tabId: tab?.id ?? 0 },
+        func: () => document.querySelector('input')?.value,
+      });
+      return read?.result;
+    }, site.at('code'));
     return value === code || undefined;
   });
 }
@@ -170,11 +173,13 @@ describe(`parcours, ${family}`, () => {
     await session.closed(page);
   });
 
-  it.skipIf(chromium)('accès donné, le clic sur la notification remplit le code', async () => {
+  it.skipIf(chromium)('accès donné, le clic remplit le code annoncé, pas le dernier', async () => {
     await session.show(site.at('code'));
     await phone.sendCode(NAME, '975310', true);
     const { id, message } = await session.notified();
     expect(message).toMatch(/Cliquer pour le remplir$/);
+    await phone.sendCode(NAME, '333444', false);
+    expect((await session.notified()).title).toBe('Code 333444');
     await browser.clickNotification(id);
     await filled('975310');
   });
@@ -202,11 +207,19 @@ describe(`parcours, ${family}`, () => {
     await session.received(sent);
   });
 
-  it.skipIf(chromium)('le clic droit envoie un lien, après l’accord de Mozilla', async () => {
+  it.skipIf(chromium).each([
+    ['un lien', 'a', 'websiteContent', (i: Item) => i.body === site.at('cible')],
+    ['une image', 'img', 'websiteContent', (i: Item) => i.file?.name === 'image.png'],
+    ['la page', 'h1', 'browsingActivity', (i: Item) => i.body === site.at('menu')],
+  ])('le clic droit envoie %s, après l’accord de Mozilla', async (_, selector, data, match) => {
+    await browser.inPage(async () => {
+      const data_collection = ['browsingActivity', 'websiteContent'];
+      await chrome.permissions.remove({ data_collection } as chrome.permissions.Permissions);
+    }, null);
     await session.show(site.at('menu'));
-    const sent = (i: Item) => i.body === site.at('cible') && !!i.outgoing;
+    const sent = (i: Item) => !!i.outgoing && match(i);
     const send = async (accept: boolean) => {
-      await browser.menu(site.at('menu'), 'a', 'telephone');
+      await browser.menu(site.at('menu'), selector, 'telephone');
       await browser.answer(accept);
     };
     await send(false);
@@ -216,6 +229,34 @@ describe(`parcours, ${family}`, () => {
     expect((await session.ask<Item[]>({ type: 'history' })).some(sent)).toBe(false);
     await send(true);
     await session.received(sent);
+    const granted = await browser.inPage(
+      async () => (await chrome.permissions.getAll()) as { data_collection?: string[] },
+      null,
+    );
+    expect(granted.data_collection).toContain(data);
+    expect(granted.data_collection).not.toContain(
+      data === 'websiteContent' ? 'browsingActivity' : 'websiteContent',
+    );
+  });
+
+  it.skipIf(chromium)('envoi raté : le clic sur la notification le renvoie', async () => {
+    const full = (fails: boolean) =>
+      browser.inPage(async (fails) => {
+        const page = (await chrome.runtime.getBackgroundPage()) as unknown as {
+          chrome: typeof chrome;
+          set?: typeof chrome.storage.local.set;
+        };
+        const { local } = page.chrome.storage;
+        page.set ??= local.set;
+        local.set = fails ? () => Promise.reject(new Error('disque plein')) : page.set;
+      }, fails);
+    await browser.copy('à renvoyer');
+    await full(true);
+    await browser.command('send-clipboard');
+    const { id, message } = await session.notified();
+    await full(false);
+    expect(message).toMatch(/Cliquer pour réessayer$/);
+    await phone.receivedText('à renvoyer', () => browser.clickNotification(id));
   });
 
   it('l’expéditeur non vérifié d’un code est signalé', async () => {

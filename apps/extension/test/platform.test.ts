@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { itemAlert, otpAlert } from '../src/background/alerts';
+import { failedAlert, foreignOtpAlert, itemAlert, otpAlert } from '../src/background/alerts';
 import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/background';
 import { chromium } from '../src/platform/chromium';
 import { chromiumBackground } from '../src/platform/chromium-background';
 import { gecko } from '../src/platform/gecko';
 import { downloadName, geckoBackground } from '../src/platform/gecko-background';
 import type { Item, OtpView } from '../src/shared/api';
+import { userError } from '../src/shared/user-error';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -383,12 +384,10 @@ const otp: OtpView = {
   verified: true,
   expiresAt: 0,
 };
-const failed: Alert = {
-  title: 'Message non envoyé',
-  message: 'Relais injoignable',
-  action: 'retry',
-};
-const foreign: Alert = { title: 'Alice', message: 'Code de Alice : 482 913' };
+const failed = failedAlert(
+  userError('internal', { place: 'send', admin: false, device: 'computer' }),
+);
+const foreign = foreignOtpAlert('Alice · téléphone', 'Alice', otp);
 
 describe('§ 5.4 : une notification, un clic', () => {
   const clickOn = async (platform: BackgroundPlatform, alert: Alert, button = false) => {
