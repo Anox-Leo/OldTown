@@ -1487,7 +1487,7 @@ export class Engine {
     const mime = file.mime || 'application/octet-stream';
     const inline = !opts.download && isViewable(mime);
     const headers = new Headers({
-      'Content-Type': mime,
+      'Content-Type': mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime,
       'Content-Length': String(Math.max(end - start + 1, 0)),
       'Accept-Ranges': 'bytes',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,

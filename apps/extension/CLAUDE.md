@@ -10,8 +10,9 @@ l'interface.
   les API Chrome, `engine.ts` le cœur sans API Chrome, `client.ts` le
   protocole, `people.ts` les personnes (annuaire, journal, invitation,
   administration ; étape 10), `secrets.ts` le stockage chiffré, `frames.ts` les trames,
-  `transfer.ts` les fichiers, sans API Chrome), `src/offscreen/` (copie
-  dans le presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
+  `transfer.ts` les fichiers, `arrival.ts` ce qu'on regarde à l'arrivée d'un
+  message, sans API Chrome), `src/offscreen/` (lecture
+  du presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
   `src/app/` (popup, réglages et administration, Angular ; page d'accueil
   dans `src/app/welcome/`), `src/shared/` (`api.ts` messages
@@ -64,8 +65,7 @@ l'interface.
   jeton, URL, parrain, certificat ni groupe.
 - **Un seul propriétaire de la connexion** (note 0009) : le service worker.
   La popup et les réglages passent par `chrome.runtime.sendMessage` et un
-  port (`POPUP_PORT`, état poussé ; pas de notification tant qu'il est
-  ouvert). Tout message est refusé s'il ne vient pas d'une page
+  port (`POPUP_PORT`, état poussé à toutes les pages). Tout message est refusé s'il ne vient pas d'une page
   `chrome-extension://<id>/` de l'extension. Pas de script de contenu
   déclaré, pas d'`externally_connectable` ; seule `fillOtp` est injectée
   (codes, note 0045).
@@ -155,9 +155,13 @@ l'interface.
   « OK ».
 - **Élément reçu** (note 0024, `deliver`) : d'une autre personne ou d'un
   service, seul mon appareil principal notifie, ouvre et copie un fichier
-  d'office (`alertsOnArrival`, `isPrimary`, note 0079) ; un code est copié
-  et rempli partout. Popup ouverte → liste seulement ;
-  navigateur au premier plan et élément récent → lien ouvert dans un onglet,
+  d'office (`alertsOnArrival`, `isPrimary`, note 0079) ; un code est rempli
+  partout. Seule compte la page OldTown regardée (note 0098, `watchedPage`,
+  `onArrival`) : popup, ou onglet actif de la fenêtre au premier plan. Sur
+  les messages → rien ne bouge, liste seulement ; sur l'accueil, les
+  réglages ou l'administration → notification ; un onglet en arrière-plan
+  ne compte pas. Une page qui se reconnecte ignore `open` : une conversation
+  affichée n'est jamais remplacée sans un clic. Sinon, navigateur au premier plan et élément récent → lien ouvert dans un onglet,
   texte → popup (`action.openPopup`) ; sinon notification. Un fichier reçu
   que le navigateur affiche s'ouvre dans un onglet pour l'admin seulement ;
   pour un non-admin, la popup s'ouvre sur sa conversation. Raccourcis
@@ -168,11 +172,12 @@ l'interface.
 - **Codes à usage unique** (note 0045, `src/shared/otp.ts`) : élément
   `kind: 'otp'` (`body` = le code, `otp` = affichage, expéditeur, DMARC,
   expiration). Code valable reçu (`deliverOtp`), d'un de mes appareils ou
-  d'un service seulement (règle O2, `autoFillAllowed`) : copié ; rempli d'office
+  d'un service seulement (règle O2, `autoFillAllowed`) : rempli d'office
   (`chrome.scripting`, cadre principal) seulement si expéditeur authentifié,
   onglet actif en HTTPS sur son site (`sameSite` : même domaine
   enregistrable, `tldts`) et accès aux pages HTTPS accordé (`OTP_ORIGINS`) ;
-  puis notification. Sinon raccourci `fill-otp` (`Alt+Shift+O`,
+  puis notification. Jamais copié : le service worker n'écrit pas dans le
+  presse-papiers (note 0097, pas de `clipboardWrite`). Sinon raccourci `fill-otp` (`Alt+Shift+O`,
   `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
 - **Fichiers envoyés** (étape 5, notes 0026, 0027, 0029) : le trombone de
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
