@@ -42,8 +42,10 @@ describe('manifeste Firefox', () => {
     for (const [key, value] of Object.entries(chromium)) {
       if (!own.includes(key)) expect(firefox[key]).toEqual(value);
     }
-    expect(Object.keys(firefox)).not.toContain('key');
-    expect(Object.keys(firefox)).not.toContain('minimum_chrome_version');
+    const kept = Object.keys(chromium).filter(
+      (k) => !['key', 'minimum_chrome_version'].includes(k),
+    );
+    expect(Object.keys(firefox).sort()).toEqual([...kept, 'browser_specific_settings'].sort());
     expect(firefox['action']).toEqual({
       ...(chromium['action'] as JsonObject),
       default_area: 'navbar',

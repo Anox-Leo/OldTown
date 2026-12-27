@@ -5,11 +5,6 @@ import { actionLabel } from '../shared/user-error';
 
 declare const self: ServiceWorkerGlobalScope;
 
-const BUTTONS: Record<NonNullable<Alert['action']>, string> = {
-  'grant-otp': 'Remplir les codes d’office',
-  retry: actionLabel('retry'),
-};
-
 const saving = new Map<number, string>();
 let creatingOffscreen: Promise<void> | undefined;
 
@@ -44,7 +39,7 @@ export const chromiumBackground: BackgroundPlatform = {
       title,
       message,
       contextMessage: warning ?? hint,
-      ...(action ? { buttons: [{ title: BUTTONS[action] }] } : {}),
+      ...(action ? { buttons: [{ title: buttonOf(action) }] } : {}),
     });
   },
 
@@ -53,6 +48,10 @@ export const chromiumBackground: BackgroundPlatform = {
     if (url) await save({ url, filename: saveName(name) });
   },
 };
+
+function buttonOf(action: NonNullable<Alert['action']>): string {
+  return action === 'retry' ? actionLabel('retry') : 'Remplir les codes d’office';
+}
 
 function serveFile(host: BackgroundHost, event: FetchEvent): void {
   const url = new URL(event.request.url);

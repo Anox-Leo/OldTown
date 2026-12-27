@@ -8,9 +8,11 @@ import { firefoxManifest } from './manifest.mts';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gecko = process.argv[2] === 'firefox';
 const dist = path.join(app, gecko ? 'dist/firefox' : 'dist/extension');
-const foreign = gecko ? ['offscreen', 'chrome://'] : ['sidebarAction', 'openShortcutSettings'];
+const foreign = gecko
+  ? { file: /src\/(platform\/chromium|offscreen\/)/, words: ['offscreen', 'chrome://'] }
+  : { file: /src\/platform\/gecko/, words: ['sidebarAction', 'openShortcutSettings'] };
 
-await build({
+const { metafile } = await build({
   entryPoints: {
     background: path.join(app, 'src/background/main.ts'),
     send: path.join(app, 'src/pages/send.ts'),
@@ -24,6 +26,7 @@ await build({
   minify: true,
   sourcemap: false,
   legalComments: 'none',
+  metafile: true,
   logLevel: 'warning',
 });
 
@@ -46,13 +49,18 @@ copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'options.html'));
 copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'admin.html'));
 copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'welcome.html'));
 
+const leaks = Object.entries(metafile.outputs).flatMap(([output, { inputs }]) =>
+  Object.entries(inputs)
+    .filter(([input, { bytesInOutput }]) => bytesInOutput > 0 && foreign.file.test(input))
+    .map(([input]) => `${path.basename(output)} (${input})`),
+);
 for (const file of readdirSync(dist, { recursive: true })) {
   if (!/\.(js|html|json)$/.test(file)) continue;
   const text = readFileSync(path.join(dist, file), 'utf8');
-  const found = foreign.filter((word) => text.includes(word));
-  if (found.length > 0) {
-    console.error(`${file} contient du code d’un autre navigateur : ${found.join(', ')}`);
-    process.exitCode = 1;
-  }
+  leaks.push(...foreign.words.filter((w) => text.includes(w)).map((w) => `${file} (${w})`));
+}
+if (leaks.length > 0) {
+  console.error(`code d’un autre navigateur : ${leaks.join(', ')}`);
+  process.exitCode = 1;
 }
 console.log(`extension prête : ${path.relative(process.cwd(), dist)}`);

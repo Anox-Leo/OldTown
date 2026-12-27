@@ -30,9 +30,10 @@ l'interface.
   navigateur, `readClipboard`, `notify`, `saveFile`), pour que la popup
   n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
   (`no-restricted-syntax`) y refuse `GECKO`, `chrome.offscreen`,
-  `notifications.create` et les adresses `chrome:`. `notify` prend une `Alert` : sur
+  `notifications.create`, `navigator.userAgent` et les adresses `chrome://`. `notify` prend une `Alert` : sur
   Firefox jamais de `buttons` ni de `contextMessage`, qui feraient refuser
-  ou perdre le texte ; l'avertissement passe en tête du message.
+  ou perdre le texte ; l'avertissement passe en tête du message. Firefox
+  refuse aussi d'enregistrer un nom qu'il corrigerait (`downloadName`).
   `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
   `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
   `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est

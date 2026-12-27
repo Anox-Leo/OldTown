@@ -4,7 +4,7 @@ import type { Alert, BackgroundHost } from '../src/platform/background';
 import { chromium } from '../src/platform/chromium';
 import { chromiumBackground } from '../src/platform/chromium-background';
 import { gecko } from '../src/platform/gecko';
-import { geckoBackground } from '../src/platform/gecko-background';
+import { downloadName, geckoBackground } from '../src/platform/gecko-background';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -19,7 +19,9 @@ const event = () => {
 function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
   const onCreated = event();
   const onChanged = event();
+  const persist = vi.fn(async () => true);
   const calls = {
+    persist,
     notify: vi.fn(async () => 'id'),
     download: vi.fn(async () => 7),
     cancel: vi.fn(async () => undefined),
@@ -53,6 +55,7 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
   });
   vi.stubGlobal('browser', { commands: { openShortcutSettings: calls.shortcuts } });
   vi.stubGlobal('self', { addEventListener: calls.fetch });
+  vi.stubGlobal('navigator', { storage: { persist } });
   return { ...calls, onCreated, onChanged };
 }
 
@@ -103,6 +106,12 @@ describe('Chromium', () => {
     );
   });
 
+  it('Brave se reconnaît, les autres sont « Chrome »', () => {
+    expect(chromium.browserName()).toBe('Chrome');
+    vi.stubGlobal('navigator', { brave: {} });
+    expect(chromium.browserName()).toBe('Brave');
+  });
+
   it('page des raccourcis', async () => {
     const { tab } = browser();
     await chromium.openShortcuts();
@@ -145,11 +154,34 @@ describe('Chromium', () => {
       }),
     );
     expect(b.cancel.mock.calls).toEqual([[4]]);
+    expect(b.erase.mock.calls).toEqual([[{ id: 4 }]]);
     expect(b.sendMessage).toHaveBeenCalledWith({
       target: 'offscreen',
       type: 'blob',
       url: `chrome-extension://x/f/${BLOB}/a.pdf`,
     });
+  });
+
+  it('« Enregistrer sous » d’un fichier disparu le dit', async () => {
+    const b = browser();
+    chromiumBackground.start(host());
+    b.onCreated.fire({ id: 4, url: `chrome-extension://x/f/${BLOB}/a.pdf` });
+    await vi.waitFor(() =>
+      expect(shown(b.notify)).toMatchObject({
+        title: 'OldTown : enregistrement impossible',
+        message: 'Ce fichier n’est plus disponible.',
+      }),
+    );
+    expect(b.download).not.toHaveBeenCalled();
+  });
+
+  it('deux demandes simultanées ne créent qu’un document offscreen', async () => {
+    const b = browser(vi.fn(async () => 'blob:copie'));
+    await Promise.all([
+      chromiumBackground.saveFile(BLOB, 'a.zip'),
+      chromiumBackground.readClipboard(),
+    ]);
+    expect(b.createDocument).toHaveBeenCalledOnce();
   });
 
   it('le service worker sert les seules adresses de fichiers', async () => {
@@ -166,6 +198,18 @@ describe('Chromium', () => {
     ask(`chrome-extension://x/f/${BLOB}/a.pdf?dl=1`);
     expect(file).toHaveBeenCalledWith(BLOB, { download: true, range: 'bytes=0-1' });
     expect(respondWith).toHaveBeenCalledOnce();
+  });
+
+  it('un fichier illisible répond par une erreur, et la journalise', async () => {
+    const b = browser();
+    const broken = host({ file: () => Promise.reject(new Error('illisible')) });
+    chromiumBackground.start(broken);
+    const [, serve] = b.fetch.mock.calls[0] as [string, (e: unknown) => void];
+    const respondWith = vi.fn();
+    serve({ request: new Request(`chrome-extension://x/f/${BLOB}/a.pdf`), respondWith });
+    const response = (await respondWith.mock.calls[0]?.[0]) as Response;
+    expect([response.status, await response.text()]).toEqual([500, 'Fichier indisponible.']);
+    expect(broken.log).toHaveBeenCalledOnce();
   });
 });
 
@@ -206,5 +250,50 @@ describe('Firefox', () => {
     geckoBackground.start(host({ file: async () => new Response('', { status: 404 }) }));
     await geckoBackground.saveFile(BLOB, 'a.zip');
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it('un fichier illisible n’arrête pas les suivants', async () => {
+    const { download } = browser();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    const file = vi
+      .fn<BackgroundHost['file']>()
+      .mockRejectedValueOnce(new Error('illisible'))
+      .mockResolvedValue(new Response('contenu'));
+    const started = host({ file });
+    geckoBackground.start(started);
+    for (const name of ['a.zip', 'b.zip']) await geckoBackground.saveFile(BLOB, name);
+    expect(download.mock.calls).toEqual([[{ url: 'blob:copie', filename: 'b.zip' }]]);
+    expect(started.log).toHaveBeenCalledOnce();
+  });
+
+  it('un téléchargement refusé libère l’adresse', async () => {
+    const b = browser();
+    b.download.mockRejectedValue(new Error('refusé'));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+    geckoBackground.start(host());
+    await expect(geckoBackground.saveFile(BLOB, 'a.zip')).rejects.toThrow('refusé');
+    expect(revoke).toHaveBeenCalledWith('blob:copie');
+  });
+
+  it.each([
+    ['photo été.jpg', 'photo été.jpg'],
+    ['Screenshot 3.45.12\u202fPM.png', 'Screenshot 3.45.12 PM.png'],
+    ['Facture n°\u00a012.pdf', 'Facture n° 12.pdf'],
+    ['a\u200bb\u202ec.txt', 'abc.txt'],
+    ['1. Plan', '1.Plan'],
+    ['fin. ', 'fin'],
+    ['.\u200b.', 'fichier'],
+    ['site.url', 'site.url_'],
+    ['appli.LNK ', 'appli.LNK_'],
+    ['a/b.zip', 'a_b.zip'],
+  ])('Firefox refuse un nom qu’il corrigerait : %j devient %j', (name, expected) => {
+    expect(downloadName(name)).toBe(expected);
+  });
+
+  it('demande un stockage durable au démarrage', () => {
+    const { persist } = browser();
+    geckoBackground.start(host());
+    expect(persist).toHaveBeenCalledOnce();
   });
 });

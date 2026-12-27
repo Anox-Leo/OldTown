@@ -48,11 +48,13 @@ module.exports = defineConfig([
       'no-restricted-syntax': [
         'error',
         ...[
-          'Identifier[name="GECKO"]',
-          'MemberExpression[object.name="chrome"][property.name="offscreen"]',
+          'Identifier[name=/^(GECKO|offscreen)$/]',
+          'MemberExpression[property.value="offscreen"]',
+          'MemberExpression[property.name=/^userAgent/]',
+          'Literal[value="brave"]',
           'CallExpression[callee.object.property.name="notifications"][callee.property.name="create"]',
-          'Literal[value=/^chrome:/]',
-          'TemplateElement[value.raw=/^chrome:/]',
+          'Literal[value=/chrome:\\/\\//]',
+          'TemplateElement[value.raw=/chrome:\\/\\//]',
         ].map((selector) => ({
           selector,
           message: 'Ce qui dépend du navigateur va dans src/platform/.',
