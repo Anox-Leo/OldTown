@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { Cli, Relay, eventually } from '../test/processes';
 
@@ -19,6 +20,7 @@ export interface Phone {
   approve(offer: string): Promise<void>;
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
+  expire(blobId: string): void;
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
   receivedText(text: string, act: () => Promise<void>): Promise<void>;
   receivedFile(name: string, act: () => Promise<void>): Promise<Buffer>;
@@ -87,6 +89,11 @@ export async function startPhone(): Promise<Phone> {
     approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
     send: send(cli),
     sendFile: async (to, file) => void (await cli.run('send', '--to', to, '--file', file)),
+    expire: (blobId) => {
+      const db = new DatabaseSync(path.join(relay.dir, 'relay.db'));
+      db.prepare('UPDATE blobs SET expires_at = 0 WHERE id = ?').run(blobId);
+      db.close();
+    },
     sendCode: (to, code, verified) =>
       relayCodes(cli, to, path.join(relay.dir, `${code}.sock`), {
         type: 'otp',

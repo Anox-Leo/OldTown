@@ -17,13 +17,19 @@ p {
 progress {
   width: 100%;
   height: 3px;
+  animation: appear 1ms 500ms backwards;
+}
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
 }
 main {
   display: grid;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  place-items: center;
+  place-items: safe center;
 }
 main:empty {
   display: none;

@@ -83,6 +83,24 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
       ),
     );
 
+  const status = (address: string, text: string) =>
+    eventually(text, () =>
+      browser.inTab(address, (t) => document.querySelector('#status')?.textContent === t, text),
+    );
+
+  const proposal = (address: string) =>
+    eventually('bouton proposé', () =>
+      browser.inTab(
+        address,
+        () => {
+          const act = document.querySelector<HTMLButtonElement>('#act');
+          if (!act || act.hidden) return undefined;
+          return { text: document.querySelector('#error')?.textContent, act: act.textContent };
+        },
+        null,
+      ),
+    );
+
   it('une image : bon titre, ajustée, taille réelle au clic, Ctrl+S sous son nom', async () => {
     const image = readFileSync(phone.samples.image);
     const item = await receive('photo n°\u00a01.png', image);
@@ -106,6 +124,36 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     await session.closeTab(address);
   });
 
+  it('une grande image : entière dans la page, puis visible jusqu’en haut', async () => {
+    const image = await browser.inPage(async () => {
+      const canvas = new OffscreenCanvas(1000, 5000);
+      canvas.getContext('2d')?.fillRect(0, 0, 9, 9);
+      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())];
+    }, null);
+    const address = await open(await receive('affiche.png', Uint8Array.from(image)));
+    await eventually('image chargée', async () => (await seen(address)).width === 1000);
+    const place = () =>
+      browser.inTab(
+        address,
+        () => {
+          const view = document.querySelector('#view') as HTMLElement;
+          view.scrollTop = 0;
+          const image = (view.firstElementChild as HTMLElement).getBoundingClientRect();
+          const { top, height } = view.getBoundingClientRect();
+          return { above: Math.round(top - image.top), over: Math.round(image.height - height) };
+        },
+        null,
+      );
+    const fitted = await place();
+    expect(fitted.above).toBeLessThanOrEqual(0);
+    expect(fitted.over).toBeLessThanOrEqual(0);
+    await browser.click(address, '#view img');
+    const full = await place();
+    expect(full.above).toBeLessThanOrEqual(0);
+    expect(full.over).toBeGreaterThan(3000);
+    await session.closeTab(address);
+  });
+
   it('un texte accentué, et le même après un rechargement', async () => {
     const address = await open(await receive('notes été.txt', TEXT));
     expect(await seen(address)).toMatchObject({ tag: 'PRE', title: 'notes été.txt', text: TEXT });
@@ -113,6 +161,15 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     await eventually('texte rechargé', async () => (await seen(address)).text === TEXT);
     await browser.press(address, 'Control', 's');
     expect(readFileSync((await session.downloaded('notes été.txt')).path, 'utf8')).toBe(TEXT);
+    await session.closeTab(address);
+  });
+
+  it.each([
+    ['utf-8.txt', Buffer.concat([Buffer.from('fin café'), Buffer.from([0xc3])]), 'fin café\ufffd'],
+    ['utf-16.txt', Buffer.from('\ufefffin café', 'utf16le'), 'fin café'],
+  ])('%s se lit jusqu’au bout', async (name, content, text) => {
+    const address = await open(await receive(name, content));
+    expect((await seen(address)).text).toBe(text);
     await session.closeTab(address);
   });
 
@@ -165,7 +222,9 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     });
     expect(await state()).toEqual({ save: true, view: 0, status });
     await browser.click(address, '#save');
-    expect(readFileSync((await session.downloaded(name)).path, 'utf8')).toBe(content);
+    const saved = await session.downloaded(name);
+    expect(readFileSync(saved.path, 'utf8')).toBe(content);
+    if (!status) expect(saved.mime).toBe('application/octet-stream');
     await session.closeTab(address);
   });
 
@@ -175,7 +234,7 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     await receive('un.zip', 'un.zip');
     const { id, message } = await session.notified();
     expect(message).toMatch(/un\.zip[^]*Cliquer pour télécharger$/);
-    await receive('deux.zip', 'deux.zip');
+    for (const name of ['deux.zip', 'trois.zip']) await receive(name, name);
     const before = await session.tabs();
     await browser.clickNotification(id);
     expect(readFileSync((await session.downloaded('un.zip')).path, 'utf8')).toBe('un.zip');
@@ -183,20 +242,27 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     await session.showOwn('index.html');
     const chat = `${browser.base}index.html`;
     await session.openChat();
-    await eventually('lien de téléchargement', () =>
-      browser.inTab(
-        chat,
-        () => {
-          const lines = [...document.querySelectorAll('li.msg')];
-          const line = lines.find((li) => li.textContent?.includes('deux.zip'));
-          const link = line?.querySelector<HTMLElement>('a[aria-label="Télécharger"]');
-          link?.click();
-          return !!link;
-        },
-        null,
-      ),
-    );
-    expect(readFileSync((await session.downloaded('deux.zip')).path, 'utf8')).toBe('deux.zip');
+    const click = (name: string, selector: string) =>
+      eventually(`${selector} de ${name}`, () =>
+        browser.inTab(
+          chat,
+          ({ name, selector }) => {
+            const lines = [...document.querySelectorAll('li.msg')];
+            const line = lines.find((li) => li.textContent?.includes(name));
+            const target = line?.querySelector<HTMLElement>(selector);
+            target?.click();
+            return !!target;
+          },
+          { name, selector },
+        ),
+      );
+    for (const [name, selector] of [
+      ['deux.zip', 'a[aria-label="Télécharger"]'],
+      ['trois.zip', '.bubble'],
+    ] as const) {
+      await click(name, selector);
+      expect(readFileSync((await session.downloaded(name)).path, 'utf8')).toBe(name);
+    }
     expect((await session.tabs()).filter((url) => url.startsWith('view.html'))).toEqual([]);
     await session.closeTab(chat);
   });
@@ -222,23 +288,61 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
     const { text } = await seen(address);
     expect(text.length).toBeGreaterThan(1_000_000);
     expect(text).not.toContain('\ufffd');
-    expect(
-      await browser.inTab(address, () => document.querySelector('#status')?.textContent, null),
-    ).toBe('Seul le début est affiché.');
+    expect(await status(address, 'Seul le début est affiché.')).toBe(true);
     await session.closeTab(address);
   });
 
-  it('un fichier inconnu ou disparu le dit', async () => {
-    const address = `${browser.base}view.html#blob_01ARZ3NDEKTSV4RRFFQ69G5FAV`;
-    await session.show(address);
-    await eventually('message', async () => {
-      const status = await browser.inTab(
+  it('une réception coupée se relance par son bouton', async () => {
+    await phone.sendFile(NAME, phone.file('coupé.txt', 'a'.repeat(BIG)));
+    const item = await session.received((i) => i.file?.name === 'coupé.txt');
+    const address = await open(item);
+    await eventually('réception commencée', () =>
+      browser.inTab(
         address,
-        () => document.querySelector('#status')?.textContent,
+        () => (document.querySelector<HTMLProgressElement>('#progress')?.value ?? 0) > 0,
         null,
-      );
-      return status === FILE_GONE;
+      ),
+    );
+    await browser.stopBackground();
+    expect(await proposal(address)).toEqual({ text: 'Réception interrompue', act: 'Réessayer' });
+    await browser.click(address, '#act');
+    expect((await seen(address)).tag).toBe('PRE');
+    await session.closeTab(address);
+  });
+
+  it('sans accès au relais : une phrase, un bouton, puis le fichier ; un fichier expiré le dit', async () => {
+    const access = { origins: ['http://127.0.0.1/*'] };
+    await browser.inPage((access) => chrome.permissions.remove(access), access);
+    await eventually('accès retiré', async () => !(await session.state()).relayAccess);
+    const waiting = async (name: string) => {
+      await phone.sendFile(NAME, phone.file(name, name));
+      return session.received((i) => i.file?.name === name && !!i.file.error);
+    };
+    const [kept, lost] = [await waiting('gardé.txt'), await waiting('perdu.txt')];
+    phone.expire(lost.file?.blobId ?? '');
+    const address = await open(kept);
+    expect(await proposal(address)).toEqual({
+      text: 'Autorisez OldTown une fois pour échanger des fichiers.',
+      act: 'Autoriser',
     });
+    await browser.click(address, '#act');
+    await session.agree('send.html?grant=relay', true);
+    expect((await seen(address)).text).toBe('gardé.txt');
+    await session.closeTab(address);
+    await session.received((i) => i.msgId === lost.msgId && i.file?.errorKind === 'file_expired');
+    expect(await status(await open(lost), FILE_GONE)).toBe(true);
+    await session.closeTab(browser.base + pageOf(lost));
+  });
+
+  it('un fichier inconnu le dit, et la page suit son adresse', async () => {
+    const unknown = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    await expect(session.ask({ type: 'file', blobId: unknown })).rejects.toThrow(FILE_GONE);
+    const known = await receive('connu.txt', 'connu');
+    const address = `${browser.base}view.html#`;
+    await session.show(address + unknown);
+    expect(await status(address, FILE_GONE)).toBe(true);
+    await browser.inTab(address, (hash) => void (location.hash = hash), known.file?.blobId ?? '');
+    expect((await seen(address)).text).toBe('connu');
     await session.closeTab(address);
   });
 

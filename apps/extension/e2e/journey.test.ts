@@ -45,15 +45,6 @@ async function filled(code: string): Promise<void> {
   });
 }
 
-async function agree(page: string, accept: boolean): Promise<void> {
-  const address = browser.base + page;
-  await eventually('bouton prêt', () =>
-    browser.inTab(address, () => !document.querySelector<HTMLButtonElement>('#go')?.disabled, null),
-  );
-  await browser.click(address, '#go');
-  await browser.answer(accept);
-}
-
 describe(`parcours, ${family}`, () => {
   it('l’installation ouvre l’accueil', async () => {
     expect(await session.tab('welcome.html')).toBe('welcome.html');
@@ -148,7 +139,7 @@ describe(`parcours, ${family}`, () => {
     }
     await browser.clickNotification(id);
     const page = 'send.html?grant=otp';
-    await agree(page, true);
+    await session.agree(page, true);
     await session.closed(page);
   });
 
@@ -171,7 +162,7 @@ describe(`parcours, ${family}`, () => {
     await browser.command('send-page');
     if (!chromium) {
       const page = 'send.html?page=';
-      await agree(page, false);
+      await session.agree(page, false);
       const status = () =>
         browser.inTab(
           browser.base + page,
@@ -180,7 +171,7 @@ describe(`parcours, ${family}`, () => {
         );
       await eventually('refus dit', async () => (await status()) === 'Rien n’est parti.');
       expect((await session.ask<Item[]>({ type: 'history' })).some(sent)).toBe(false);
-      await agree(page, true);
+      await session.agree(page, true);
       await session.closed(page);
     }
     await session.received(sent);

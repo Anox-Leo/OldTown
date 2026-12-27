@@ -835,10 +835,10 @@ async function saveReceived(e: Engine, msgId: string, blobId: string): Promise<v
   await e.cacheFile(msgId, blobId);
   const item = await e.item(msgId);
   const file = item && filesOf(item).find((f) => f.blobId === blobId);
-  if (file && !file.error) await background.saveFile(blobId, file.name);
+  if (file && !file.error) await background.saveFiles([file]);
 }
 
 async function downloadAll(e: Engine, msgId: string): Promise<void> {
   const item = await e.item(msgId);
-  for (const f of item ? filesOf(item) : []) await background.saveFile(f.blobId, f.name);
+  await background.saveFiles(item ? filesOf(item) : []);
 }

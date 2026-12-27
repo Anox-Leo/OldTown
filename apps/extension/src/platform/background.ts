@@ -1,3 +1,4 @@
+import type { FileView } from '../shared/api';
 import { chromiumBackground } from './chromium-background';
 import { geckoBackground } from './gecko-background';
 
@@ -13,6 +14,8 @@ export interface Alert {
   action?: AlertAction;
 }
 
+export type SavedFile = Pick<FileView, 'blobId' | 'name'>;
+
 export interface BackgroundHost {
   file(blobId: string, options: { download: boolean; range: string | null }): Promise<Response>;
   during<T>(task: Promise<T>): Promise<T>;
@@ -26,7 +29,7 @@ export interface BackgroundPlatform {
   stayAwake(): void;
   readClipboard(): Promise<string>;
   notify(id: string, alert: Alert): Promise<void>;
-  saveFile(blobId: string, name: string): Promise<void>;
+  saveFiles(files: readonly SavedFile[]): Promise<void>;
   download(blobId: string, name: string): Promise<void>;
 }
 

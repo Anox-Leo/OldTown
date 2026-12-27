@@ -6,6 +6,7 @@ import type { Phone } from './phone';
 export interface Download {
   path: string;
   url: string;
+  mime: string | undefined;
 }
 
 export class Session {
@@ -110,6 +111,19 @@ export class Session {
     );
   }
 
+  async agree(page: string, accept: boolean): Promise<void> {
+    const address = this.browser.base + page;
+    await eventually('bouton prêt', () =>
+      this.browser.inTab(
+        address,
+        () => !document.querySelector<HTMLButtonElement>('#go')?.disabled,
+        null,
+      ),
+    );
+    await this.browser.click(address, '#go');
+    await this.browser.answer(accept);
+  }
+
   popup(text: string): Promise<boolean> {
     return this.browser.inPage((text) => {
       const popup = chrome.extension.getViews({ type: 'popup' })[0];
@@ -175,7 +189,7 @@ export class Session {
       this.browser.inPage(async (name) => {
         const done = await chrome.downloads.search({ state: 'complete' });
         const file = done.find((d) => d.filename.split(/[\\/]/).at(-1)?.normalize() === name);
-        return file && { path: file.filename, url: file.url };
+        return file && { path: file.filename, url: file.url, mime: file.mime };
       }, name),
     );
   }

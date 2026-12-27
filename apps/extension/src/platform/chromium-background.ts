@@ -1,4 +1,5 @@
 import type { AlertAction, BackgroundHost, BackgroundPlatform } from './background';
+import { SAVE_FAILED } from '../background/alerts';
 import type { OffscreenMessage } from '../shared/api';
 import { fileUrl, parseFilePath, saveName } from '../shared/files';
 import { actionLabel } from '../shared/user-error';
@@ -52,9 +53,11 @@ export const chromiumBackground: BackgroundPlatform = {
     });
   },
 
-  async saveFile(blobId, name) {
-    const url = await blobUrl(fileUrl(blobId, name));
-    if (url) await save({ url, filename: saveName(name) });
+  async saveFiles(files) {
+    for (const { blobId, name } of files) {
+      const url = await blobUrl(fileUrl(blobId, name));
+      if (url) await save({ url, filename: saveName(name) });
+    }
   },
 
   async download(blobId, name) {
@@ -91,10 +94,7 @@ async function rescueDownload(id: number, url: string, name: string): Promise<vo
   source.search = '';
   const copy = await blobUrl(source.href);
   if (!copy) {
-    await chromiumBackground.notify(crypto.randomUUID(), {
-      title: 'OldTown : enregistrement impossible',
-      message: 'Ce fichier n’est plus disponible.',
-    });
+    await chromiumBackground.notify(crypto.randomUUID(), SAVE_FAILED);
     return;
   }
   await save({ url: copy, filename: name, saveAs: true });

@@ -292,6 +292,24 @@ describe('fichiers entre l’extension et la CLI', () => {
     expect(Buffer.compare(Buffer.from(await res.arrayBuffer()), data)).toBe(0);
   });
 
+  it('deux demandes du même fichier attendent la même réception', async () => {
+    relayAllowed = false;
+    await engine.refreshRelayAccess();
+    const src = path.join(mkdtempSync(path.join(tmpdir(), 'ot-ext-two-')), 'double.png');
+    writeFileSync(src, sample(300_000));
+    await phone.run('send', '--to', 'chrome', '--file', src);
+    const { msgId } = await eventually('fichier en attente d’accès', async () =>
+      (await engine.history()).find((i) => i.body === 'double.png' && i.file?.error),
+    );
+    relayAllowed = true;
+    const first = engine.cacheFile(msgId);
+    await engine.cacheFile(msgId);
+    const file = (await engine.item(msgId))?.file;
+    expect(file).toMatchObject({ cached: true });
+    expect(file?.error).toBeUndefined();
+    await first;
+  });
+
   it('ni nom de fichier ni contenu en clair dans le profil', async () => {
     const raw = JSON.stringify([...kv.items.entries()]);
     for (const needle of ['rapport.pdf', 'photo été', 'b.bin', 'attente.png']) {

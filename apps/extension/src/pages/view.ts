@@ -39,11 +39,10 @@ async function open(): Promise<void> {
     $('status').textContent = FILE_GONE;
     return;
   }
-  const { item, file } = found;
+  const { file } = found;
   document.title = file.name;
   $('name').textContent = file.name;
-  if (!file.cached) await receive(item, file);
-  const content = await request<Blob>({ type: 'file', blobId });
+  const content = await loading(found);
   const family = familyOf(file.mime);
   const type = family ? file.mime.toLowerCase() : 'application/octet-stream';
   const received = new File([content], saveName(file.name), { type });
@@ -52,33 +51,36 @@ async function open(): Promise<void> {
   if (family) $('view').replaceChildren(await display(family, received, url));
 }
 
-function receive(item: Item, file: FileView): Promise<void> {
+async function loading(found: Received): Promise<Blob> {
   const progress = $<HTMLProgressElement>('progress');
-  const port = chrome.runtime.connect({ name: POPUP_PORT });
   progress.hidden = false;
-  return new Promise<void>((resolve, reject) => {
-    const settle = (files: readonly FileView[]) => {
-      const now = files.find((f) => f.blobId === blobId);
-      if (now?.cached) resolve();
-      else if (now?.error) reject(new OtFailure(now.errorKind ?? 'interrupted', now.error));
-    };
-    port.onMessage.addListener((push: Push) => {
-      if (push.type === 'item' && push.item.msgId === item.msgId) settle(filesOf(push.item));
-      if (push.type !== 'state') return;
-      const key = item.files ? blobId : item.msgId;
-      const transfer = push.state.transfers.find((t) => t.id === key && !t.error);
-      if (!transfer) return;
-      progress.max = transfer.total || 1;
-      progress.value = transfer.done;
-    });
-    request({ type: 'retry-download', msgId: item.msgId, blobId: file.blobId })
-      .then(find)
-      .then((found) => settle(found ? filesOf(found.item) : []))
-      .catch(reject);
-  }).finally(() => {
-    port.disconnect();
+  try {
+    if (!found.file.cached) await receive(found, progress);
+    progress.removeAttribute('value');
+    return await request<Blob>({ type: 'file', blobId });
+  } finally {
     progress.hidden = true;
+  }
+}
+
+async function receive({ item }: Received, progress: HTMLProgressElement): Promise<void> {
+  const key = item.files ? blobId : item.msgId;
+  const port = chrome.runtime.connect({ name: POPUP_PORT });
+  port.onMessage.addListener((push: Push) => {
+    if (push.type !== 'state') return;
+    const transfer = push.state.transfers.find((t) => t.id === key && !t.error);
+    if (!transfer) return;
+    progress.max = transfer.total || 1;
+    progress.value = transfer.done;
   });
+  try {
+    await request({ type: 'retry-download', msgId: item.msgId, blobId });
+  } finally {
+    port.disconnect();
+  }
+  const file = (await find())?.file;
+  if (!file) throw new OtFailure('file_expired', FILE_GONE);
+  if (!file.cached) throw new OtFailure(file.errorKind ?? 'interrupted', file.error ?? '');
 }
 
 function offerSave(url: string, name: string): void {
@@ -86,7 +88,7 @@ function offerSave(url: string, name: string): void {
   save.onclick = () => void geckoDownload(url, name).catch(fail);
   save.hidden = false;
   window.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
     e.preventDefault();
     save.click();
   });
@@ -95,9 +97,10 @@ function offerSave(url: string, name: string): void {
 async function display(family: FileFamily, file: File, url: string): Promise<HTMLElement> {
   if (family === 'text') {
     const text = document.createElement('pre');
-    const start = await file.slice(0, TEXT_MAX).arrayBuffer();
-    text.textContent = new TextDecoder().decode(start, { stream: true });
-    if (file.size > TEXT_MAX) $('status').textContent = 'Seul le début est affiché.';
+    const start = await file.slice(0, TEXT_MAX).bytes();
+    const cut = file.size > TEXT_MAX;
+    text.textContent = new TextDecoder(encodingOf(start)).decode(start, { stream: cut });
+    if (cut) $('status').textContent = 'Seul le début est affiché.';
     return text;
   }
   if (family === 'pdf') {
@@ -119,17 +122,25 @@ async function display(family: FileFamily, file: File, url: string): Promise<HTM
   return media;
 }
 
+function encodingOf([first, second]: Uint8Array): string {
+  if (first === 0xff && second === 0xfe) return 'utf-16le';
+  return first === 0xfe && second === 0xff ? 'utf-16be' : 'utf-8';
+}
+
 async function fail(e: unknown): Promise<void> {
   const admin = await request<StateView>({ type: 'state' }).then(
     (state) => state.admin,
     () => false,
   );
-  const shown = userError(kindOf(e), { place: 'download', admin, device: 'computer' }, detailOf(e));
+  const kind = kindOf(e);
+  const place = kind === 'relay_access' ? 'receive' : 'download';
+  const shown = userError(kind, { place, admin, device: 'computer' }, detailOf(e));
   $('error').textContent = shown.text ?? '';
   const act = $<HTMLButtonElement>('act');
   const action = shown.actions.find((a) => a === 'retry' || a === 'grant_relay');
   act.hidden = action === undefined;
   if (action === undefined) return;
+  if (action === 'grant_relay') chrome.permissions.onAdded.addListener(() => location.reload());
   act.textContent = actionLabel(action);
   act.onclick = async () => {
     if (action === 'grant_relay') await chrome.windows.create(GRANT_RELAY);
