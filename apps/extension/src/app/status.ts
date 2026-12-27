@@ -1,3 +1,4 @@
+import { platform } from '../platform';
 import type { StateView } from '../shared/api';
 
 export interface Status {
@@ -36,7 +37,7 @@ export function suggestedName(platform: string, browser = 'Chrome'): string {
 }
 
 export function deviceName(): string {
-  return suggestedName(navigator.platform, 'brave' in navigator ? 'Brave' : 'Chrome');
+  return suggestedName(navigator.platform, platform.browserName());
 }
 
 export function shortTime(iso: string, now = new Date()): string {

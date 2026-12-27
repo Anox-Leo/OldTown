@@ -1,5 +1,7 @@
 import init from '../wasm/ot_wasm.js';
-import type { Item, OffscreenMessage, Push, Reply, Request, StateView } from '../shared/api';
+import { background } from '../platform/background';
+import { platform } from '../platform';
+import type { Item, Push, Reply, Request, StateView } from '../shared/api';
 import {
   POPUP_PORT,
   alertsOnArrival,
@@ -17,7 +19,7 @@ import { postSummary } from '../shared/post';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
-import { AUTO_CACHE_MAX, fileUrl, isViewable, parseFilePath, saveName } from '../shared/files';
+import { AUTO_CACHE_MAX, fileUrl, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
 import { type OwnPage, onArrival, watchedPage } from './arrival';
 import { RelayError } from './client';
@@ -27,7 +29,7 @@ import { type ManifestIdentity, Updater } from './updater';
 import { BADGE } from '../shared/tokens';
 import { LONG_OUTAGE_MS, badge, totalUnread } from '../app/devices';
 import { detailOf } from '../shared/failure';
-import { actionLabel, kindOf, userError } from '../shared/user-error';
+import { kindOf, userError } from '../shared/user-error';
 
 const KEEPALIVE_ALARM = 'keepalive';
 const MENU_ROOT = 'send';
@@ -136,25 +138,10 @@ chrome.runtime.onUpdateAvailable.addListener(() => void updater.available().catc
 chrome.permissions.onAdded.addListener(() => void engine().then((e) => e.refreshRelayAccess()));
 chrome.permissions.onRemoved.addListener(() => void engine().then((e) => e.refreshRelayAccess()));
 
-declare const self: ServiceWorkerGlobalScope;
-
-self.addEventListener('fetch', (fetchEvent) => {
-  const url = new URL(fetchEvent.request.url);
-  if (url.origin !== new URL(chrome.runtime.getURL('')).origin) return;
-  const file = parseFilePath(url);
-  if (!file) return;
-  const range = fetchEvent.request.headers.get('range');
-  fetchEvent.respondWith(
-    engine()
-      .then((e) => e.fileResponse(file.blobId, { download: file.download, range }))
-      .catch((err: unknown) => {
-        log('fichier reçu', err);
-        return new Response('Fichier indisponible.', {
-          status: 500,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        });
-      }),
-  );
+background.start({
+  file: async (blobId, options) => (await engine()).fileResponse(blobId, options),
+  during,
+  log,
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -194,9 +181,7 @@ async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promis
   const page = await ownPageInFront();
   if (page !== undefined && page !== 'settings') return;
   const admin = (await engine()).state().admin;
-  await chrome.notifications.create(`joined:${p.user}`, {
-    type: 'basic',
-    iconUrl: 'icons/icon-128.png',
+  await background.notify(`joined:${p.user}`, {
     title: admin ? `${p.name} a rejoint OldTown` : 'OldTown',
     message: admin ? `Depuis ${p.deviceName}` : `${p.name} a rejoint OldTown.`,
   });
@@ -283,8 +268,8 @@ function fromThisExtension(sender?: chrome.runtime.MessageSender): boolean {
   );
 }
 
-chrome.runtime.onMessage.addListener((msg: Request & { target?: string }, sender, reply) => {
-  if (msg.target === 'offscreen') return false;
+chrome.runtime.onMessage.addListener((msg: Request | { target: string }, sender, reply) => {
+  if ('target' in msg) return false;
   if (!fromThisExtension(sender)) return false;
   during(handle(msg)).then(
     (value) => reply({ ok: true, value } satisfies Reply),
@@ -506,7 +491,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 async function sendClipboard(): Promise<void> {
   let text: string;
   try {
-    text = await readClipboard();
+    text = await background.readClipboard();
   } catch (err) {
     log('lecture du presse-papiers', err);
     text = '';
@@ -529,12 +514,7 @@ async function sendShortcut(text: string): Promise<void> {
 }
 
 async function problem(message: string, title = 'OldTown : envoi impossible'): Promise<void> {
-  await chrome.notifications.create({
-    type: 'basic',
-    iconUrl: 'icons/icon-128.png',
-    title,
-    message,
-  });
+  await background.notify(crypto.randomUUID(), { title, message });
 }
 
 const retries = new Map<string, { text: string; to: string }>();
@@ -557,12 +537,10 @@ async function sendFailed(e: Engine, err: unknown, text: string, to: string): Pr
   const retry = shown.actions.includes('retry');
   if (retry) retries.set(id, { text, to });
   const generic = shown.text === 'Message non envoyé.';
-  await chrome.notifications.create(id, {
-    type: 'basic',
-    iconUrl: 'icons/icon-128.png',
+  await background.notify(id, {
     title: generic ? 'OldTown' : 'Message non envoyé',
     message: [shown.text, shown.detail].filter(Boolean).join('\n'),
-    ...(retry ? { buttons: [{ title: actionLabel('retry') }] } : {}),
+    ...(retry ? { action: 'retry' } : {}),
   });
 }
 
@@ -662,7 +640,7 @@ async function deliverItem(e: Engine, item: Item): Promise<void> {
     const small = file.size <= AUTO_CACHE_MAX;
     if (small && isViewable(file.mime) && e.state().admin) {
       await chrome.tabs.create({
-        url: fileUrl(file.blobId, file.name),
+        url: platform.fileTab(file.blobId, file.name),
         active: true,
         windowId: win.id,
       });
@@ -681,9 +659,7 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
   if (!otp || !isLive(otp.expiresAt)) return;
   if (!autoFillAllowed(item)) {
     if (!alerted || (await ownPageInFront()) === 'messages') return;
-    await chrome.notifications.create(item.msgId, {
-      type: 'basic',
-      iconUrl: 'icons/icon-128.png',
+    await background.notify(item.msgId, {
       title: senderTitle(e, item),
       message: `Code de ${otherSender(e, item)} : ${otp.display}`,
     });
@@ -705,17 +681,15 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
   }
   if (!alerted || (await ownPageInFront()) === 'messages') return;
   const from = otp.senderName ? `${otp.senderName} (${otp.senderDomain})` : otp.senderDomain;
-  await chrome.notifications.create(item.msgId, {
-    type: 'basic',
-    iconUrl: 'icons/icon-128.png',
+  await background.notify(item.msgId, {
     title: `Code ${otp.display}`,
     message: filled
       ? `${from} : rempli dans la page.`
       : `${from}. Le raccourci (Alt+Shift+O) le remplit dans la page.`,
-    contextMessage: otp.verified
+    warning: otp.verified
       ? undefined
       : 'Expéditeur non vérifié : regardez bien la page avant de saisir le code.',
-    ...(grant ? { buttons: [{ title: 'Remplir les codes d’office' }] } : {}),
+    ...(grant ? { action: 'grant-otp' } : {}),
   });
 }
 
@@ -787,20 +761,14 @@ async function notify(e: Engine, item: Item): Promise<void> {
     download: 'Cliquer pour télécharger',
     popup: 'Cliquer pour voir dans OldTown',
   };
-  await chrome.notifications.create(item.msgId, {
-    type: 'basic',
-    iconUrl: 'icons/icon-128.png',
+  await background.notify(item.msgId, {
     title: senderTitle(e, item),
     message: file
       ? `📎 ${file.name} (${humanSize(file.size)})`
       : item.files
         ? item.body.slice(0, 500) || postSummary(item.files)
         : item.body.slice(0, 500),
-    contextMessage: file
-      ? hint[fileAction(item)]
-      : isWebLink(item)
-        ? 'Cliquer pour ouvrir'
-        : undefined,
+    hint: file ? hint[fileAction(item)] : isWebLink(item) ? 'Cliquer pour ouvrir' : undefined,
   });
 }
 
@@ -814,7 +782,12 @@ async function openFileItem(e: Engine, item: Item): Promise<void> {
     return;
   }
   const download = action === 'download';
-  await chrome.tabs.create({ url: fileUrl(file.blobId, file.name, download), active: !download });
+  await chrome.tabs.create({
+    url: download
+      ? fileUrl(file.blobId, file.name, true)
+      : platform.fileTab(file.blobId, file.name),
+    active: !download,
+  });
 }
 
 chrome.notifications.onClicked.addListener((id) => {
@@ -863,78 +836,7 @@ async function grantOtp(id: string): Promise<void> {
   });
 }
 
-let creatingOffscreen: Promise<void> | undefined;
-
-async function offscreen<T>(message: OffscreenMessage): Promise<T> {
-  const url = chrome.runtime.getURL('offscreen.html');
-  const contexts = await chrome.runtime.getContexts({
-    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
-    documentUrls: [url],
-  });
-  if (contexts.length === 0) {
-    creatingOffscreen ??= chrome.offscreen
-      .createDocument({
-        url: 'offscreen.html',
-        reasons: [chrome.offscreen.Reason.CLIPBOARD, chrome.offscreen.Reason.BLOBS],
-        justification: 'Lire le presse-papiers pour un raccourci, ou enregistrer un fichier reçu',
-      })
-      .finally(() => (creatingOffscreen = undefined));
-    await creatingOffscreen;
-  }
-  return (await chrome.runtime.sendMessage(message)) as T;
-}
-
-const rescued = new Map<number, string>();
-
-chrome.downloads.onCreated.addListener((item) => {
-  if (!item.url.startsWith(chrome.runtime.getURL(''))) return;
-  const file = parseFilePath(new URL(item.url));
-  if (!file) return;
-  void during(rescueDownload(item.id, item.url, file.name)).catch((e: unknown) =>
-    log('enregistrement d’un fichier reçu', e),
-  );
-});
-
-chrome.downloads.onChanged.addListener((delta) => {
-  const url = rescued.get(delta.id);
-  const state = delta.state?.current;
-  if (!url || !state || state === 'in_progress') return;
-  rescued.delete(delta.id);
-  void offscreen({ target: 'offscreen', type: 'revoke', url }).catch(() => undefined);
-});
-
 async function downloadAll(e: Engine, msgId: string): Promise<void> {
   const item = await e.item(msgId);
-  for (const f of item ? filesOf(item) : []) {
-    const blobUrl = await offscreen<string | null>({
-      target: 'offscreen',
-      type: 'blob',
-      url: fileUrl(f.blobId, f.name),
-    });
-    if (!blobUrl) continue;
-    const id = await chrome.downloads.download({ url: blobUrl, filename: saveName(f.name) });
-    rescued.set(id, blobUrl);
-  }
-}
-
-async function rescueDownload(id: number, url: string, name: string): Promise<void> {
-  await chrome.downloads.cancel(id).catch(() => undefined);
-  await chrome.downloads.erase({ id });
-  const source = new URL(url);
-  source.search = '';
-  const blobUrl = await offscreen<string | null>({
-    target: 'offscreen',
-    type: 'blob',
-    url: source.href,
-  });
-  if (!blobUrl) {
-    await problem('Ce fichier n’est plus disponible.', 'OldTown : enregistrement impossible');
-    return;
-  }
-  const next = await chrome.downloads.download({ url: blobUrl, filename: name, saveAs: true });
-  rescued.set(next, blobUrl);
-}
-
-async function readClipboard(): Promise<string> {
-  return (await offscreen<string | null>({ target: 'offscreen', type: 'read' })) ?? '';
+  for (const f of item ? filesOf(item) : []) await background.saveFile(f.blobId, f.name);
 }

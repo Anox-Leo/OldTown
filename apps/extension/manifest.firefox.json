@@ -1,0 +1,34 @@
+{
+  "key": null,
+  "minimum_chrome_version": null,
+  "background": {
+    "service_worker": null,
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_area": "navbar"
+  },
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "clipboardRead",
+    "contextMenus",
+    "downloads",
+    "notifications",
+    "scripting",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "extension@oldtown",
+      "strict_min_version": "153.0",
+      "update_url": "https://github.com/Anox-Leo/OldTown/releases/latest/download/firefox-updates.json",
+      "data_collection_permissions": {
+        "required": ["personalCommunications", "personallyIdentifyingInfo"],
+        "optional": ["browsingActivity", "websiteContent"]
+      }
+    }
+  }
+}

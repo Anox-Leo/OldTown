@@ -8,6 +8,7 @@
     "test/**/*.ts",
     "scripts/**/*.mts",
     "src/background/**/*.ts",
+    "src/platform/**/*.ts",
     "src/shared/**/*.ts",
     "src/wasm/*.d.ts"
   ]

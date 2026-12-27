@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import { platform } from '../platform';
 import {
   type FileView,
   type Item,
@@ -916,7 +917,7 @@ export class ChatComponent {
       return;
     }
     if (isViewable(f.mime)) {
-      await chrome.tabs.create({ url: chrome.runtime.getURL(filePath(f.blobId, f.name).slice(1)) });
+      await chrome.tabs.create({ url: platform.fileTab(f.blobId, f.name) });
       return;
     }
     const a = document.createElement('a');
@@ -1014,7 +1015,7 @@ export class ChatComponent {
       return;
     }
     if (isViewable(f.mime)) {
-      await chrome.tabs.create({ url: chrome.runtime.getURL(filePath(f.blobId, f.name).slice(1)) });
+      await chrome.tabs.create({ url: platform.fileTab(f.blobId, f.name) });
       return;
     }
     const a = document.createElement('a');
