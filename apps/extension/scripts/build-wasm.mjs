@@ -1,14 +1,27 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const out = path.resolve(root, 'apps/extension/src/wasm');
-const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit' });
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(app, '../..');
+const cargoHome = process.env.CARGO_HOME ?? path.join(homedir(), '.cargo');
+const rustflags = [
+  `--remap-path-prefix=${root}=oldtown`,
+  `--remap-path-prefix=${cargoHome}=cargo`,
+].join('\x1f');
+const run = (cmd, args) =>
+  execFileSync(cmd, args, {
+    cwd: app,
+    stdio: 'inherit',
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags },
+  });
 
 run('cargo', [
   'build',
   '--locked',
+  '--manifest-path',
+  path.join(root, 'Cargo.toml'),
   '-p',
   'ot-wasm',
   '--target',
@@ -20,7 +33,7 @@ run('wasm-bindgen', [
   '--target',
   'web',
   '--out-dir',
-  out,
+  path.join(app, 'src/wasm'),
   '--out-name',
   'ot_wasm',
   path.join(root, 'target/wasm32-unknown-unknown/wasm/ot_wasm.wasm'),
