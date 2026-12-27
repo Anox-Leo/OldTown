@@ -21,7 +21,7 @@ node "Relay host (VPS or home server)" as host {
   node "Caddy\n(TLS, Let's Encrypt)" as front
   artifact "ot-server" as relay
   database "SQLite\n(devices, queued encrypted envelopes)" as sqlite
-  folder "Encrypted file chunks\n(deleted after delivery, 48 h max)" as blobs
+  folder "Encrypted file chunks\n(48 h after upload, or 24 h after\nthe last download if later)" as blobs
 }
 
 app -- appstore

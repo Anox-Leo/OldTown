@@ -7,8 +7,9 @@ devices hold: the relay stores and forwards ciphertext and never sees the
 content. Optionally, the same relay serves people you invite: each keeps
 their own key, and writes only to the people they are linked to.
 
-Think Pushbullet, self-hosted, without an account and without trusting the
-server.
+Think of the messages you send yourself to get a link or a photo onto
+another device, but through your own server, without an account and without
+trusting that server.
 
 > **Status.** A personal project, used daily, published as is under the MIT
 > license, without warranty. The apps' interface is in French for now.
@@ -75,14 +76,19 @@ which its rate limits depend on.
 <details>
 <summary><b>Private mode (Tailscale, Ubuntu with systemd)</b></summary>
 
-Needs [Rust](https://rustup.rs) 1.88 or later and `build-essential`.
+The relay comes from the latest release (`ot-server-linux-x86_64` or
+`ot-server-linux-arm64`, Ubuntu 22.04 or later); the repository holds the
+systemd units. To build it instead, with [Rust](https://rustup.rs) 1.88 or
+later and `build-essential`: `cargo build --release --locked -p ot-server`,
+then install `target/release/ot-server`.
 
 ```sh
-# 1. Build and install, with a dedicated system user
-sudo apt install build-essential sqlite3 jq
+# 1. Install, with a dedicated system user
+git clone https://github.com/Anox-Leo/OldTown && cd OldTown
+sudo apt install curl sqlite3 jq
 sudo useradd --system --home /var/lib/ot-relay --shell /usr/sbin/nologin ot-relay
-cargo build --release --locked -p ot-server
-sudo install -m 0755 target/release/ot-server /usr/local/bin/
+curl -fLO https://github.com/Anox-Leo/OldTown/releases/latest/download/ot-server-linux-x86_64
+sudo install -m 0755 ot-server-linux-x86_64 /usr/local/bin/ot-server
 sudo install -D -m 0755 deploy/ot-backup.sh /usr/local/lib/oldtown/ot-backup.sh
 sudo install -m 0644 deploy/ot-server.service deploy/ot-backup.service \
   deploy/ot-backup.timer deploy/ot-tls-renew.service deploy/ot-tls-renew.timer /etc/systemd/system/
@@ -132,13 +138,20 @@ ot init --device-id <dev_… printed above>
 ot group init                                                              # creates the group
 ```
 
-Prebuilt `ot` binaries for macOS, Windows and Linux are also attached to
-each CI run on `main` (*Actions* tab, kept 14 days).
+Without Rust, take the `ot` binary for macOS (arm64), Windows or Linux from
+the [latest release](https://github.com/Anox-Leo/OldTown/releases/latest).
 
 ### 3. Android phone
 
-Android 13 or later. Build the APK (JDK 21, Android SDK with NDK
-`29.0.14206865`, Rust):
+Android 13 or later. Open `oldtown.apk` from the
+[latest release](https://github.com/Anox-Leo/OldTown/releases/latest) on the
+phone. It works with any relay for your own devices; to invite other people,
+see [Your own network](#your-own-network).
+
+<details>
+<summary><b>Build the app yourself</b></summary>
+
+With JDK 21, the Android SDK with NDK `29.0.14206865`, and Rust:
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -147,6 +160,11 @@ cd apps/android && ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
+This debug build installs next to the released app and never receives in-app
+updates.
+
+</details>
+
 On a group member, run `ot pair new --qr` (or, from a phone already set up,
 *Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*); in the
 app, *J'ai déjà OldTown sur un autre appareil*, then scan the QR code, or
@@ -154,12 +172,25 @@ paste the copied code (*Coller le code*). The app guesses the device's name
 and whether it is a phone or a tablet; both can be changed later in *Mes
 appareils*. Then tap *Me prévenir* to accept notifications and the battery
 optimization exemption: the app keeps a connection to the relay to receive
-messages. The released app then offers to receive its new versions, which
-needs Android's permission to install apps.
+messages. The app then offers to receive its new versions, which needs
+Android's permission to install apps.
 
 ### 4. Chrome or Brave extension
 
-Build it (Node 24, Rust):
+Install it from the
+[Chrome Web Store](https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii):
+the browser then updates it by itself. Google reviews each version, so the
+store can be a few days behind the latest release.
+
+Without the store, unzip `oldtown-extension-v*.zip` from the
+[latest release](https://github.com/Anox-Leo/OldTown/releases/latest), open
+`chrome://extensions` (or `brave://extensions`), enable *Developer mode*,
+*Load unpacked*, and pick the folder.
+
+<details>
+<summary><b>Build the extension yourself</b></summary>
+
+With Node 24.15 or later and Rust:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -167,13 +198,15 @@ cargo install --locked wasm-bindgen-cli --version 0.2.130
 cd apps/extension && npm ci && npm run build      # output: dist/extension
 ```
 
-Open `chrome://extensions` (or `brave://extensions`), enable *Developer
-mode*, *Load unpacked*, pick `dist/extension`. A welcome tab opens:
-*OldTown est sur mon téléphone*, then show the camera the QR code of the
-phone (*Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*).
-Without a camera, *Pas de caméra*: copy the address shown by the phone
-under *Scanner le nouvel appareil*, then scan the computer's QR code with
-the phone.
+Then *Load unpacked*, as above, with `dist/extension`.
+
+</details>
+
+Once installed, a welcome tab opens: *OldTown est sur mon téléphone*, then
+show the camera the QR code of the phone (*Mes appareils* → *Ajouter un
+appareil* → *Montrer un QR code*). Without a camera, *Pas de caméra*: copy
+the address shown by the phone under *Scanner le nouvel appareil*, then scan
+the computer's QR code with the phone.
 
 ### 5. More computers with the command line
 
@@ -202,7 +235,8 @@ Invite someone from an admin device:
 
 - **Android**: settings → *Administration* → *Inviter*: a message to send
   with its link, or a QR code to scan in person;
-- **extension**: settings → *Ouvrir l'administration*;
+- **extension**: settings → *Administration* → *Personnes, invitations
+  et réseau*;
 - **command line**:
 
 ```sh
@@ -300,9 +334,9 @@ The admin sees who writes to you and when, never what.
   the paperclip of a conversation, which opens a photo grid in place of
   the keyboard (*Photos* and *Documents* for the system pickers). Photos
   and videos show as a mosaic; tap to view or download, *Tout
-  télécharger* for all. Received items come as notifications with *Copy*
-  and *Open*. Settings → *Ma photo* sets a profile photo, sent encrypted
-  to the people you are linked to.
+  télécharger* for all. Received items come as notifications with *Copier*
+  (copy) and *Ouvrir* (open). Settings → *Ma photo* sets a profile photo,
+  sent encrypted to the people you are linked to.
 - **Android updates**: in *Administration* → *Mises à jour*, the admin
   checks the latest release (same signing key, same app) and offers it to
   the phones of the people linked to them; each phone shows *Mettre à jour*
@@ -322,8 +356,8 @@ The admin sees who writes to you and when, never what.
   OldTown*; `Alt+Shift+S` sends the current tab, `Alt+Shift+V` the
   clipboard, to the last conversation opened (otherwise to my main
   device); in the popup, the paperclip or a drop adds several files to
-  one message. Chrome must be running to receive; the relay keeps messages
-  for 7 days.
+  one message. The browser must be running to receive; the relay keeps
+  messages for 7 days.
 - **Errors** say what to do in plain words, on the message or line they
   concern, with *Réessayer* (retry) where it helps; every error can be
   closed. The admin also gets a *Détails* (details) with the technical
@@ -353,10 +387,8 @@ The admin sees who writes to you and when, never what.
   ot devices                             # my person's devices on the relay
   ot device default phone                # my main device: the only one that notifies
   ot device rename laptop "Work laptop"  # rename one of my devices (the admin: a service's too)
-  ot device revoke old-phone             # new group key without it, then revoked
+  ot device revoke old-phone             # lost or retired: new group key without it, then revoked
   ot group show                          # members and key fingerprints
-  ot group rotate --exclude phone        # lost device: new group key without it
-  ots device revoke phone                # then, on the relay: refuse its connections
   ```
 
 ## How it works
@@ -364,17 +396,21 @@ The admin sees who writes to you and when, never what.
 Each device has its own Ed25519 identity (authentication and signatures) and
 X25519 key (to receive the group key). All devices of a group share a
 **group key**; messages are encrypted with XChaCha20-Poly1305 under it and
-signed by the sender. The relay authenticates devices by a signed challenge,
-queues envelopes for offline devices, stores encrypted file chunks, and
-deletes everything once delivered. It never holds a key: a compromised relay
-can drop or delay messages, not read, alter or forge them.
+signed by the sender. A message to another person uses its own key, sealed
+to each of their devices. The relay authenticates devices by a signed
+challenge, queues envelopes for offline devices and stores encrypted file
+chunks. It deletes messages once acknowledged, and files 48 h after their
+upload (or 24 h after the last recipient downloaded them, if that is later).
+It never holds a key: a compromised relay can drop or delay messages, not
+read, alter or forge them.
 
 ![Deployment diagram](assets/diagrams/architecture.svg)
 
 **Sending a message.** The sender encrypts and signs; the relay stores the
 envelope, delivers it when the recipient is online, and purges it once
-acknowledged. The recipient accepts it only from a member of its group
-roster, with a valid signature.
+acknowledged. The recipient accepts it only with a valid signature, from a
+member of its own group or from a person or service certified in the admin's
+directory.
 
 ![Sequence diagram: sending a text](assets/diagrams/send-message.svg)
 
@@ -393,13 +429,14 @@ inside the encrypted announcement.
 
 | The relay sees | The relay never sees |
 | --- | --- |
-| Device names and public keys | Message content, links, file names and types |
+| Names of people and devices, public keys, who is linked to whom | Message content, links, file names and types |
 | Who sends to whom, when, and sizes (files to the nearest 1 MiB chunk) | Group keys, file keys, private keys |
 | IP addresses of connected devices (in memory, for rate limits) | Anything it could use to forge a message from a member |
 
-Removing a lost device is two steps: rotate the group key without it (from
-any member: the app, the extension or `ot group rotate --exclude`), then
-revoke it on the relay. Threat model and limits: [SECURITY.md](SECURITY.md).
+Removing a lost device takes one step, from any of your other devices
+(*Mes appareils* in the app or the extension, or `ot device revoke`): the
+group key is rotated without it, then the relay refuses it. Threat model
+and limits: [SECURITY.md](SECURITY.md).
 
 ## Repository
 
@@ -415,7 +452,11 @@ revoke it on the relay. Threat model and limits: [SECURITY.md](SECURITY.md).
 | `apps/android` | Android app (Kotlin, Jetpack Compose) |
 | `apps/extension` | Chrome extension (Manifest V3, Angular, TypeScript protocol client) |
 | `apps/site` | Invitation page (static, hosted on Netlify). It never sends the invitation anywhere: the link carries it after the `#`. A fork that signs its own app hosts its own page: change the address in `crates/ot-core/src/uri.rs`, `apps/site/i/invite.js` and `apps/android/app/build.gradle.kts`, and the certificate in `apps/site/.well-known/assetlinks.json` |
+| `apps/shared` | Known networks and test cases shared by the app, the extension and the page |
+| `tools/otp-relay` | Daemon that finds one-time codes in a mailbox (Python) |
 | `deploy/` | systemd units, Caddyfile, Docker image and compose file |
+| `design/`, `tools/design-tokens` | Colors, type and spacing, and the generator of each client's theme |
+| `branding/` | Logo and icons |
 | `assets/diagrams/` | PlantUML sources of the diagrams above |
 
 The code is the detailed documentation and carries no comments; the
@@ -451,8 +492,8 @@ any secret. Its last job waits for an approval in the GitHub environment
 `release`, which alone holds the secrets: it then signs the APK, publishes
 the release, puts the invitation page online and sends the extension to the
 Chrome Web Store. Between two releases, a tag `page-*` publishes the page
-alone, with the same approval. The first package of the store, made by
-`apps/extension/scripts/store-package.sh`, is uploaded by hand. Privacy policy of the extension: [PRIVACY.md](PRIVACY.md).
+alone, with the same approval. Privacy policy of the extension:
+[PRIVACY.md](PRIVACY.md).
 
 Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 
