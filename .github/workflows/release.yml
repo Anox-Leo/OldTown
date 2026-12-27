@@ -206,7 +206,7 @@ jobs:
         if: steps.before.outputs.draft == 'true'
         with:
           pattern: release-*
-          path: assets
+          path: to-publish
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.before.outputs.draft == 'true'
@@ -223,8 +223,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "assets/oldtown-$TAG.apk"
-          cp "assets/oldtown-$TAG.apk" assets/oldtown.apk
+          apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "to-publish/oldtown-$TAG.apk"
+          cp "to-publish/oldtown-$TAG.apk" to-publish/oldtown.apk
       # Un fichier déposé à la main dans le brouillon est retiré ; ce qui est
       # publié est relu et comparé juste avant.
       - name: Release
@@ -232,12 +232,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd assets && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          (cd to-publish && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
           gh release view "$TAG" --json assets --jq '.assets[].name' |
-            while read -r name; do gh release delete-asset "$TAG" "$name" --yes; done
-          gh release upload "$TAG" assets/*
+            while read -r name; do gh release delete-asset "$TAG" "$name" --yes </dev/null; done
+          gh release upload "$TAG" to-publish/*
           gh release download "$TAG" --dir published
-          diff -r assets published
+          diff -r to-publish published
           gh release edit "$TAG" --verify-tag --draft=false --latest
       - name: Page d'invitation
         env:
