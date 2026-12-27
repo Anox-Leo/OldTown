@@ -29,7 +29,7 @@ l'interface.
   l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `openShortcuts`, `browserName`, `mayRead`,
   `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
   écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
-  `saveFile`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
+  `saveFiles`, `download`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
   (`no-restricted-syntax`) y refuse `GECKO`, `chrome.offscreen`,
   `notifications.create`, `navigator.userAgent` et les adresses `chrome://`. `notify` prend une `Alert` : sur
   Firefox jamais de `buttons` ni de `contextMessage`, qui feraient refuser
@@ -43,6 +43,8 @@ l'interface.
   menu ou dans une page ; un raccourci clavier ne peut pas afficher la
   demande, il ouvre `send.html?page=…`. `permissions.request()` ne suit
   jamais un `await`. Firefox refuse aussi d'enregistrer un nom qu'il corrigerait (`downloadName`).
+  Il abandonne aussi, sans erreur, le téléchargement d'un gros `blob:` lancé par un
+  lien : passer par `geckoDownload`.
   `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
   `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
   `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est
