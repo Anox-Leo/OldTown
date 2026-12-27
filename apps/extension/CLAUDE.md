@@ -38,7 +38,7 @@ l'interface.
   téléchargement ni traitement en cours (`during`). `deploy.sh` écrit le
   manifeste en dernier, avec l'empreinte de la construction dans
   `version_name` (`stamp-build.mjs`). Web Store : `store-package.sh`
-  retire `key`, `publish-store.mts` envoie (workflow `web-store.yml`).
+  retire `key`, `publish-store.mts` envoie (dernier travail de `release.yml`).
   Une permission obligatoire de plus désactiverait l'extension jusqu'à
   l'accord de la personne : toute nouvelle permission est optionnelle.
 - **Accueil** (`welcome.html`, `src/app/welcome/`) : ouvert par

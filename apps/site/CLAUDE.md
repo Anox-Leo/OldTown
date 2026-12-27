@@ -1,11 +1,14 @@
 # apps/site
 
-Page d'invitation, servie par Netlify (`netlify.toml` à la racine), jamais
-par le relais. HTML, CSS et modules JavaScript livrés tels quels : aucune
+Page d'invitation, servie par Netlify, jamais par le relais. Mise en ligne
+par `tools/publish-page/publish.mjs`, après approbation : à chaque release
+(`release.yml`) ou, entre deux, sur un tag `page-*` (`page.yml`), jamais au
+merge. HTML, CSS et modules JavaScript livrés tels quels : aucune
 construction, aucune dépendance d'exécution.
 
 - `i/invite.js` : fonctions pures (lecture du lien, aiguillage) et seule
-  définition de l'adresse de la page (`PAGE_HOST`). Même lecture que
+  définition de l'adresse de la page (`PAGE_HOST`) et de la version dont elle
+  propose l'APK (`VERSION`, celle de `Cargo.toml`). Même lecture que
   `ot-core` : cas communs dans `apps/shared/invite-links.json`.
   Seuls les réseaux de `KNOWN_NETWORKS` passent (`isKnownNetwork`, écran
   `unknown`) : la même liste que `ot-core`, dans
@@ -33,7 +36,7 @@ Règles :
 Valider (Playwright vient d'`apps/extension` : `npm ci` d'abord) :
 
 ```sh
-node --test 'apps/site/tests/*.test.mjs'
+node --test 'apps/site/tests/*.test.mjs' 'tools/publish-page/*.test.mjs'
 node --test apps/site/tests/browser.mjs
 SITE_CAPTURES=/chemin/absolu node --test apps/site/tests/browser.mjs
 node apps/site/tests/serve.mjs 8080

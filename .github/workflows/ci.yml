@@ -66,7 +66,7 @@ jobs:
         with:
           persist-credentials: false
       # shellcheck est installé sur les images Ubuntu de GitHub.
-      - run: shellcheck deploy/ot-diag.sh deploy/tests/ot-diag-test.sh
+      - run: shellcheck deploy/ot-diag.sh deploy/tests/ot-diag-test.sh apps/android/scripts/sign-release.sh
       - run: sh deploy/tests/ot-diag-test.sh
 
   otp-relay:

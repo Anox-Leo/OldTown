@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import test from 'node:test';
+
+import { APK_URL, PAGE_HOST } from '../../apps/site/i/invite.js';
+import { comments } from '../design-tokens/comments.mjs';
+import { expectedCsp, publish, siteFiles } from './publish.mjs';
+
+const TOKEN = 'secret';
+const API = 'https://api.netlify.com/api/v1';
+const sha1 = (bytes) => createHash('sha1').update(bytes).digest('hex');
+const files = siteFiles();
+
+function netlify({
+  apk = 200,
+  states = ['uploaded', 'ready'],
+  csp = expectedCsp(files),
+  served,
+} = {}) {
+  const stored = new Map();
+  const calls = [];
+  const wanted = sha1(files.get('/i/page.js'));
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const deps = {
+    waits: 0,
+    lines: [],
+    wait: async () => (deps.waits += 1),
+    log: (line) => deps.lines.push(line),
+    fetch: async (url, init = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${url}`);
+      assert.equal(url.startsWith(API), init.headers?.Authorization === `Bearer ${TOKEN}`, url);
+      if (url === APK_URL) return new Response(null, { status: apk });
+      if (url === `${API}/sites/${PAGE_HOST}/deploys`) {
+        deps.sent = JSON.parse(init.body);
+        return reply({ id: 'd1', state: 'uploading', required: [wanted] });
+      }
+      if (url.startsWith(`${API}/deploys/d1/files/`)) {
+        stored.set(url.slice(`${API}/deploys/d1/files`.length), init.body);
+        return reply({});
+      }
+      if (url === `${API}/deploys/d1`) return reply({ id: 'd1', state: states.shift() ?? 'ready' });
+      assert.equal(url, `https://${PAGE_HOST}/i/invite.js`);
+      const headers = csp ? { 'Content-Security-Policy': csp } : {};
+      return new Response(served ?? files.get('/i/invite.js'), { headers });
+    },
+  };
+  return { deps, calls, stored };
+}
+
+test('seuls les fichiers servis partent, en-têtes compris', () => {
+  for (const url of [
+    '/_headers',
+    '/index.html',
+    '/404.html',
+    '/i/index.html',
+    '/.well-known/assetlinks.json',
+  ]) {
+    assert.ok(files.has(url), url);
+  }
+  assert.ok(
+    ![...files.keys()].some((url) => url.startsWith('/tests/') || url.endsWith('CLAUDE.md')),
+  );
+});
+
+test("la page part, n'envoie que ce qui manque, puis se vérifie en ligne", async () => {
+  const { deps, stored } = netlify();
+  await publish(files, TOKEN, deps);
+  assert.equal(deps.sent.files['/i/page.js'], sha1(files.get('/i/page.js')));
+  assert.equal(Object.keys(deps.sent.files).length, files.size);
+  assert.deepEqual([...stored.keys()], ['/i/page.js']);
+  assert.equal(deps.lines.length, 1);
+});
+
+test("rien ne part tant que l'APK de cette version n'est pas publiée", async () => {
+  const { deps, calls } = netlify({ apk: 404 });
+  await assert.rejects(publish(files, TOKEN, deps), /release pas encore publiée/);
+  assert.deepEqual(calls, [`HEAD ${APK_URL}`]);
+});
+
+test('un échec de Netlify, un autre contenu ou des en-têtes absents se voient', async () => {
+  await assert.rejects(publish(files, TOKEN, netlify({ states: ['error'] }).deps), /error/);
+  await assert.rejects(publish(files, TOKEN, netlify({ served: 'autre' }).deps), /ne sert pas/);
+  await assert.rejects(publish(files, TOKEN, netlify({ csp: null }).deps), /ne sert pas/);
+});
+
+test('aucun commentaire', () => {
+  for (const file of ['publish.mjs', 'publish.test.mjs']) {
+    assert.deepEqual(comments(fs.readFileSync(new URL(file, import.meta.url), 'utf8')), [], file);
+  }
+});

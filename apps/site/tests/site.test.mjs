@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { comments } from '../../../tools/design-tokens/comments.mjs';
-import { PAGE_HOST } from '../i/invite.js';
+import { APK_URL, PAGE_HOST, VERSION } from '../i/invite.js';
 import { qrcode } from '../i/qrcode.js';
 import { headersFor, SITE } from './fixtures.mjs';
 
@@ -95,6 +95,12 @@ test('les tests et les consignes ne sont pas servis', () => {
       hidden,
     );
   }
+});
+
+test("l'APK proposée est celle de la version du dépôt", () => {
+  const cargo = fs.readFileSync(path.join(ROOT, 'Cargo.toml'), 'utf8');
+  assert.equal(VERSION, /^version = "(.+)"$/m.exec(cargo)[1]);
+  assert.ok(APK_URL.endsWith(`/releases/download/v${VERSION}/oldtown.apk`));
 });
 
 test('police et signe identiques à ceux du dépôt', () => {

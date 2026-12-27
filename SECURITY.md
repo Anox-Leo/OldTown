@@ -120,7 +120,11 @@ vulnerability*), not a public issue.
   page of the same registrable domain (Public Suffix List, private suffixes
   included) over HTTPS; never a password field.
 - Supply chain: `cargo deny` in CI (advisories, licenses, sources), CI
-  actions pinned by commit.
+  actions pinned by commit. The signing key and the publishing tokens are
+  only given to one job, after an approval; that job builds nothing. The
+  invitation page goes online the same way, never on a merge, and links the
+  APK of one version, whose published files can no longer change. An
+  administrator of the repository can still change these rules.
 
 ## Known limits
 
