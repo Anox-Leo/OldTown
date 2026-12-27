@@ -3,6 +3,7 @@ export type OwnPage = 'messages' | 'settings' | 'admin' | 'welcome';
 export interface View {
   documentUrl?: string;
   tabId: number;
+  windowId: number;
 }
 
 const PAGES: Readonly<Record<string, OwnPage>> = {
@@ -11,6 +12,7 @@ const PAGES: Readonly<Record<string, OwnPage>> = {
   '/admin.html': 'admin',
   '/welcome.html': 'welcome',
 };
+const PANEL = '/panel.html';
 const NO_TAB = -1;
 
 export function watchedPage(
@@ -22,9 +24,34 @@ export function watchedPage(
   return pages.includes('messages') ? 'messages' : pages.find((p) => !!p) || undefined;
 }
 
+export function watchedPanel(
+  views: readonly View[],
+  frontWindow: number | undefined,
+): string | undefined {
+  for (const { documentUrl, windowId } of views) {
+    const url = documentUrl && new URL(documentUrl);
+    if (url && url.pathname === PANEL && windowId === frontWindow)
+      return decodeURIComponent(url.hash.slice(1));
+  }
+  return undefined;
+}
+
+export interface Watched {
+  page?: OwnPage | undefined;
+  panel?: 'same' | 'other' | undefined;
+}
+
 export type Arrival = 'stay' | 'notify' | 'open';
 
-export function onArrival(page: OwnPage | undefined, recent: boolean): Arrival {
-  if (page === 'messages') return 'stay';
-  return page === undefined && recent ? 'open' : 'notify';
+export function isRead({ page, panel }: Watched): boolean {
+  return page === 'messages' || panel === 'same';
+}
+
+export function onArrival(
+  watched: Watched,
+  { recent, inTab }: { recent: boolean; inTab: boolean },
+): Arrival {
+  const { page, panel } = watched;
+  if (page === undefined && recent && (inTab || panel === undefined)) return 'open';
+  return isRead(watched) ? 'stay' : 'notify';
 }

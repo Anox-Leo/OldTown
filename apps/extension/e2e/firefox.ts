@@ -21,6 +21,8 @@ interface Listener {
 interface Window {
   document: Document;
   focus(): void;
+  synthesizeMouseEvent(type: string, x: number, y: number, event: object): void;
+  SidebarController: { browser: HTMLIFrameElement; hide(): void };
   recorded?: { alerts: Map<string, Listener>; shown: Shown[] };
 }
 
@@ -138,17 +140,19 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
     await driver.get(base + CONTROL_PAGE);
     const control = await driver.getWindowHandle();
 
+    const inTab: Browser['inTab'] = async (address, fn, arg) => {
+      try {
+        await goTo(address);
+        return await run(fn, arg);
+      } finally {
+        await driver.switchTo().window(control);
+      }
+    };
+
     return {
       base,
       inPage: run,
-      inTab: async (address, fn, arg) => {
-        try {
-          await goTo(address);
-          return await run(fn, arg);
-        } finally {
-          await driver.switchTo().window(control);
-        }
-      },
+      inTab,
       click: async (address, selector) => {
         try {
           await goTo(address);
@@ -188,6 +192,43 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
             ?.getService(Ci['nsIClipboardHelper'])
             .copyString(text);
         }, text),
+      pasteImage: (address, png) =>
+        inTab(
+          address,
+          async (png) => {
+            const image = await (await fetch(png)).blob();
+            const clipboardData = new DataTransfer();
+            clipboardData.items.add(new File([image], 'image.png', { type: image.type }));
+            const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+            Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+            document.activeElement?.dispatchEvent(paste);
+          },
+          png,
+        ),
+      tap: (view, x, y) =>
+        inBrowser(
+          ({ view, x, y }) => {
+            const [window] = Services.wm.getEnumerator('navigator:browser');
+            const holder =
+              view === 'popup'
+                ? window?.document
+                : window?.SidebarController.browser.contentDocument;
+            const shown = holder?.querySelector(
+              view === 'popup' ? '.webextension-popup-browser' : '#webext-panels-browser',
+            );
+            const box = shown?.getBoundingClientRect();
+            const around = holder?.defaultView as unknown as Window | undefined;
+            if (!box || !around) throw new Error(`${view} fermé`);
+            for (const type of ['mousedown', 'mouseup'])
+              around.synthesizeMouseEvent(type, box.x + x, box.y + y, { clickCount: 1 });
+          },
+          { view, x, y },
+        ),
+      closeSidebar: () =>
+        inBrowser(() => {
+          for (const window of Services.wm.getEnumerator('navigator:browser'))
+            window.SidebarController.hide();
+        }, null),
       inFrame: async (address, fn, arg) => {
         try {
           await goTo(address);

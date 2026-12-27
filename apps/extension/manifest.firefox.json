@@ -9,6 +9,12 @@
   "action": {
     "default_area": "navbar"
   },
+  "sidebar_action": {
+    "default_title": "OldTown",
+    "default_panel": "panel.html",
+    "default_icon": "icons/icon-48.png",
+    "open_at_install": false
+  },
   "permissions": [
     "activeTab",
     "alarms",

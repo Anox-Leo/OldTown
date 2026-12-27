@@ -4,6 +4,7 @@ import { AdminComponent } from './admin';
 import { BackgroundService } from './background.service';
 import { BriefComponent } from './errors';
 import { HomeComponent } from './home';
+import { PanelService } from './panel';
 import { SettingsComponent } from './settings';
 import { StartComponent } from './start';
 import { WelcomeComponent } from './welcome/welcome';
@@ -62,6 +63,7 @@ export class App {
 
   constructor() {
     if (this.welcome) document.body.classList.add('welcome');
+    else if (inject(PanelService).here) document.body.classList.add('panel');
     else if (!this.options && !this.admin) document.body.classList.add('popup');
     this.bg.connect();
   }

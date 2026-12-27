@@ -33,6 +33,7 @@ import {
 import { IconComponent, type IconName } from './icon';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent } from './errors';
+import { PanelService } from './panel';
 import { userError } from '../shared/user-error';
 
 const PRESENCE_EVERY_MS = 15_000;
@@ -58,7 +59,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
   template: `
     @let s = state();
     @if (open(); as channel) {
-      <app-chat [channel]="channel" [presence]="presence()" (back)="open.set(undefined)" />
+      <app-chat [channel]="channel" [presence]="presence()" (back)="leave()" />
     } @else {
       <header class="topbar">
         <h1 class="grow"><app-logo [size]="26" /></h1>
@@ -151,7 +152,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     :host {
       display: flex;
       flex-direction: column;
-      height: 580px;
+      height: var(--view-height);
     }
     .topbar {
       flex: none;
@@ -340,6 +341,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
 })
 export class HomeComponent {
   protected readonly bg = inject(BackgroundService);
+  private readonly panel = inject(PanelService);
   protected readonly state = computed(() => this.bg.state() as StateView);
   protected readonly lost = computed(() => {
     const s = this.state();
@@ -404,8 +406,14 @@ export class HomeComponent {
     }
   }
 
+  protected leave(): void {
+    this.open.set(undefined);
+    this.panel.show(undefined);
+  }
+
   protected select(channel: string): void {
     this.open.set(channel);
+    this.panel.show(channel);
     void this.bg.run({ type: 'set-recipient', to: channel }, { place: 'setting' });
   }
 

@@ -1,7 +1,10 @@
 import type { Reply } from '../shared/api';
 import type { PageData, Platform } from './index';
 
-declare const browser: { commands: { openShortcutSettings(): Promise<void> } };
+declare const browser: {
+  commands: { openShortcutSettings(): Promise<void> };
+  sidebarAction: { open(): Promise<void> };
+};
 
 const CONSENT: Record<PageData, string> = {
   address: 'browsingActivity',
@@ -19,6 +22,8 @@ export const gecko: Platform = {
     },
   downloadLink: (blobId) => `view.html#${blobId}`,
   linkDownloads: false,
+  filePanel: () =>
+    chrome.extension.getViews({ type: 'popup' }).includes(window) ? attachInPanel : undefined,
   openShortcuts: () => browser.commands.openShortcutSettings(),
   browserName: () => 'Firefox',
   mayRead: (data) => chrome.permissions.contains(consent(data)),
@@ -27,4 +32,11 @@ export const gecko: Platform = {
 
 function consent(data: PageData): chrome.permissions.Permissions {
   return { data_collection: [CONSENT[data]] } as chrome.permissions.Permissions;
+}
+
+async function attachInPanel(channel: string): Promise<void> {
+  await browser.sidebarAction.open();
+  const { id: windowId } = await chrome.windows.getCurrent();
+  await chrome.runtime.sendMessage({ type: 'attach', channel, windowId });
+  window.close();
 }

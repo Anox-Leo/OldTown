@@ -14,6 +14,7 @@ import { detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
 import { BackgroundService, type Place } from './background.service';
+import { PanelService } from './panel';
 
 class FakeBackground {
   readonly state = signal<StateView | undefined>(undefined);
@@ -690,6 +691,99 @@ const labels = (el: Element | null | undefined) =>
   [...(el?.querySelectorAll('button') ?? [])]
     .filter((b) => b.getAttribute('aria-label') !== 'Fermer')
     .map((b) => b.textContent?.trim());
+
+describe('volet de Firefox', () => {
+  let focus: (window: number) => void;
+
+  beforeEach(() => {
+    document.body.className = '';
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: (l: typeof focus) => (focus = l) },
+      },
+    });
+  });
+
+  afterEach(() => {
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    vi.unstubAllGlobals();
+  });
+
+  const read = (bg: FakeBackground) => bg.sent.filter((r) => r.type === 'mark-read').length;
+
+  it('dit à l’arrière-plan, par son adresse, quelle conversation il montre', async () => {
+    const { fixture, el } = mount({});
+    expect(document.body.className).toBe('panel');
+    openChat(fixture, 'Bob');
+    expect(location.hash).toBe(`#${encodeURIComponent('user:usr_bob')}`);
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    expect(location.hash).toBe('');
+  });
+
+  it('un message n’est lu que si la fenêtre est devant', async () => {
+    const { bg, fixture } = mount({});
+    await settle(fixture);
+    focus(-1);
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(read(bg)).toBe(0);
+    focus(2);
+    await settle(fixture);
+    expect(read(bg)).toBe(0);
+    focus(1);
+    await settle(fixture);
+    expect(read(bg)).toBe(1);
+  });
+
+  it('zone de dépôt : affichée sur demande, retirée au retour ou à la fermeture', async () => {
+    const { bg, fixture, el } = mount({});
+    const panel = TestBed.inject(PanelService);
+    const zone = () => el.querySelector('.attach');
+    const show = () => {
+      bg.openChat.set('user:usr_bob');
+      panel.attaching.set(true);
+      fixture.detectChanges();
+    };
+    show();
+    expect(el.querySelector('header .name')?.textContent?.trim()).toBe('Bob');
+    expect(zone()?.textContent).toContain('Déposez un fichier ici');
+    expect(labels(zone())).toEqual(['Choisir un fichier']);
+    el.querySelector<HTMLButtonElement>('[aria-label="Fermer"]')?.click();
+    fixture.detectChanges();
+    expect(zone()).toBeNull();
+    show();
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    expect(zone()).toBeNull();
+  });
+});
+
+describe('collage dans la conversation', () => {
+  function paste(files: File[], text = '') {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(event, { clipboardData: { files, getData: () => text } });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('une image est jointe, du texte se colle comme avant', () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x' }));
+    const { fixture, el } = mount({});
+    const image = new File(['x'], 'image.png', { type: 'image/png' });
+    expect(paste([image])).toBe(false);
+    openChat(fixture, 'Bob');
+    expect(paste([], 'bonjour')).toBe(false);
+    expect(paste([image], 'A1\tB1')).toBe(false);
+    expect(el.querySelector('.pend')).toBeNull();
+    expect(paste([image])).toBe(true);
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.pend').length).toBe(1);
+  });
+});
 
 describe('erreurs de la popup (J4)', () => {
   it('coupure courte : rien ; longue : une bannière avec Réessayer, sans Tailscale', () => {

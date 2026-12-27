@@ -299,6 +299,7 @@ export type Request =
   | { type: 'file'; blobId: string }
   | { type: 'save-file'; msgId: string; blobId: string }
   | { type: 'mark-read'; channel: string }
+  | { type: 'attach'; channel: string; windowId: number }
   | { type: 'reconnect' }
   | { type: 'retry-upload'; path: string }
   | { type: 'cancel-upload'; path: string }
@@ -351,6 +352,7 @@ export type Push =
   | { type: 'state'; state: StateView }
   | { type: 'item'; item: Item }
   | { type: 'open'; channel: string }
+  | { type: 'attach'; channel: string; windowId: number }
   | { type: 'read'; channel: string; until: number }
   | { type: 'photos'; photos: PhotosView }
   | { type: 'person-joined'; user: string; name: string; deviceName: string };

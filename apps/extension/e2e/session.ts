@@ -1,6 +1,6 @@
 import type { Item, Reply, Request, StateView } from '../src/shared/api';
 import { eventually } from '../test/processes';
-import type { Browser, Shown } from './browser';
+import type { Browser, Shown, View } from './browser';
 import type { Phone } from './phone';
 
 export interface Download {
@@ -134,6 +134,37 @@ export class Session {
 
   conversationInPopup(text: string): Promise<boolean> {
     return eventually(`« ${text} » dans la popup`, () => this.popup(text));
+  }
+
+  shown(view: View): Promise<string | undefined> {
+    return this.browser.inPage((view) => {
+      const [open] = chrome.extension.getViews({ type: view as 'popup' });
+      return open && `${open.location.hash}\n${open.document.body.innerText}`;
+    }, view);
+  }
+
+  shows(view: View, ...texts: string[]): Promise<string> {
+    return eventually(`${view} : ${texts.join(', ')}`, async () => {
+      const shown = await this.shown(view);
+      return shown !== undefined && texts.every((t) => shown.includes(t)) ? shown : undefined;
+    });
+  }
+
+  async tap(view: View, selector: string): Promise<void> {
+    const at = await this.browser.inPage(
+      ({ view, selector }) => {
+        const [open] = chrome.extension.getViews({ type: view as 'popup' });
+        const box = open?.document.querySelector(selector)?.getBoundingClientRect();
+        return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      },
+      { view, selector },
+    );
+    if (!at) throw new Error(`absent dans ${view} : ${selector}`);
+    await this.browser.tap(view, at.x, at.y);
+  }
+
+  async gone(view: View): Promise<void> {
+    await eventually(`${view} fermé`, async () => (await this.shown(view)) === undefined);
   }
 
   async closePopup(): Promise<void> {

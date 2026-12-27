@@ -43,6 +43,8 @@ import { BackgroundService } from './background.service';
 import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
 import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
+import { PanelService } from './panel';
+import { pastedFiles } from './paste';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent, ErrorStateComponent } from './errors';
@@ -65,6 +67,7 @@ interface Pending {
     '(dragover)': 'onDragOver($event)',
     '(dragleave)': 'dropping.set(false)',
     '(drop)': 'onDrop($event)',
+    '(document:paste)': 'onPaste($event)',
   },
   imports: [
     AvatarComponent,
@@ -329,6 +332,21 @@ interface Pending {
         } @else if (notice(); as n) {
           <p class="small muted notice">{{ n }}</p>
         }
+        @if (panel.attaching()) {
+          <div class="attach">
+            <button
+              class="icon ghost"
+              (click)="panel.attaching.set(false)"
+              title="Fermer"
+              aria-label="Fermer"
+            >
+              <app-icon name="x" [size]="16" />
+            </button>
+            <app-icon name="paperclip" [size]="28" />
+            <p>Déposez un fichier ici</p>
+            <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
+          </div>
+        }
         @if (pending().length) {
           <div class="pending" aria-label="Pièces jointes">
             @for (p of pending(); track p.id) {
@@ -385,7 +403,7 @@ interface Pending {
     :host {
       display: flex;
       flex-direction: column;
-      height: 580px;
+      height: var(--view-height);
       padding: 10px 12px 12px;
       gap: 8px;
     }
@@ -572,6 +590,29 @@ interface Pending {
     }
     .notice {
       margin: 0;
+    }
+    .attach {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      padding: 28px 16px 24px;
+      border-radius: var(--radius-card);
+      background: var(--grouped);
+      color: var(--muted);
+    }
+    .attach p {
+      margin: 0;
+      color: var(--fg);
+    }
+    .attach .ghost {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 32px;
+      height: 32px;
     }
     :host(.dropping) .composer {
       outline: 2px dashed var(--primary);
@@ -768,6 +809,7 @@ interface Pending {
 })
 export class ChatComponent {
   protected readonly bg = inject(BackgroundService);
+  protected readonly panel = inject(PanelService);
   protected readonly state = computed(() => this.bg.state() as StateView);
   protected readonly relayAccess = computed(() =>
     userError('relay_access', { place: 'attach', admin: this.state().admin }),
@@ -854,7 +896,7 @@ export class ChatComponent {
     effect(() => {
       const channel = this.channel();
       const n = this.visible().length;
-      if (n < 0) return;
+      if (n < 0 || !this.panel.seen()) return;
       untracked(() => void this.bg.request({ type: 'mark-read', channel }).catch(() => undefined));
     });
     afterRenderEffect(() => {
@@ -1065,12 +1107,21 @@ export class ChatComponent {
     this.addPending(files);
   }
 
+  protected onPaste(event: ClipboardEvent): void {
+    if (this.person()?.role === 'service') return;
+    const files = pastedFiles(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    this.addPending(files);
+  }
+
   protected pick(picker: HTMLInputElement): void {
     this.addPending([...(picker.files ?? [])]);
     picker.value = '';
   }
 
   private addPending(files: File[]): void {
+    if (files.length > 0) this.panel.attaching.set(false);
     const room = MAX_POST_FILES - this.pending().length;
     const added = files.slice(0, Math.max(room, 0)).map((file): Pending => ({
       id: crypto.randomUUID(),
@@ -1241,6 +1292,11 @@ export class ChatComponent {
   protected async openSendFile(picker: HTMLInputElement): Promise<void> {
     if (!this.state().relayAccess) {
       await this.grantRelay();
+      return;
+    }
+    const attach = platform.filePanel();
+    if (attach) {
+      await attach(this.channel()).catch((e: unknown) => this.failComposer(e, 'attach'));
       return;
     }
     picker.value = '';

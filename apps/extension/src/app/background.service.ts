@@ -21,6 +21,7 @@ import {
   userError,
 } from '../shared/user-error';
 import { BriefMessages } from './errors';
+import { PanelService } from './panel';
 
 const CLOCK_MS = 5_000;
 
@@ -41,6 +42,7 @@ export class BackgroundService {
   readonly photos = signal<PhotosView>(NO_PHOTOS);
 
   private readonly briefs = inject(BriefMessages);
+  private readonly panel = inject(PanelService);
   private port?: chrome.runtime.Port;
   private reconnected = false;
   private clock?: ReturnType<typeof setInterval>;
@@ -54,7 +56,8 @@ export class BackgroundService {
       if (push.type === 'state') this.state.set(push.state);
       else if (push.type === 'open') {
         if (!this.reconnected) this.openChat.set(push.channel);
-      } else if (push.type === 'person-joined') this.joined.set(push);
+      } else if (push.type === 'attach') void this.attach(push);
+      else if (push.type === 'person-joined') this.joined.set(push);
       else if (push.type === 'photos') this.photos.set(push.photos);
       else if (push.type === 'item')
         this.items.update((items) =>
@@ -68,6 +71,12 @@ export class BackgroundService {
     });
     void this.refreshHistory();
     void this.refreshPhotos();
+  }
+
+  private async attach(push: Extract<Push, { type: 'attach' }>): Promise<void> {
+    if (!(await this.panel.accepts(push))) return;
+    this.openChat.set(push.channel);
+    this.panel.attaching.set(true);
   }
 
   async refreshPhotos(): Promise<void> {

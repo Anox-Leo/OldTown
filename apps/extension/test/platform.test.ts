@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { failedAlert, foreignOtpAlert, itemAlert, otpAlert } from '../src/background/alerts';
 import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/background';
@@ -12,6 +12,8 @@ import { userError } from '../src/shared/user-error';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
+const views: unknown[] = [];
+
 const event = () => {
   const listeners: ((arg: unknown) => void)[] = [];
   return {
@@ -20,7 +22,9 @@ const event = () => {
   };
 };
 
-function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
+function browser(
+  sendMessage: Mock<(message?: unknown) => Promise<unknown>> = vi.fn(async () => null),
+) {
   const onCreated = event();
   const onChanged = event();
   const onClicked = event();
@@ -40,6 +44,7 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
     request: vi.fn(async () => true),
     contains: vi.fn(async () => false),
     platformInfo: vi.fn(async () => ({})),
+    sidebar: vi.fn(async () => undefined),
     sendMessage,
   };
   vi.stubGlobal('chrome', {
@@ -65,6 +70,8 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
       },
     },
     tabs: { create: calls.tab },
+    windows: { getCurrent: async () => ({ id: 4 }) },
+    extension: { getViews: () => views },
     downloads: {
       download: calls.download,
       cancel: calls.cancel,
@@ -73,7 +80,10 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
       onChanged,
     },
   });
-  vi.stubGlobal('browser', { commands: { openShortcutSettings: calls.shortcuts } });
+  vi.stubGlobal('browser', {
+    commands: { openShortcutSettings: calls.shortcuts },
+    sidebarAction: { open: calls.sidebar },
+  });
   vi.stubGlobal('self', { addEventListener: calls.fetch });
   vi.stubGlobal('navigator', { storage: { persist } });
   return { ...calls, onCreated, onChanged, onClicked, onButtonClicked, session };
@@ -99,6 +109,7 @@ const base: Alert = { title: 'Alice', message: 'Bonjour' };
 
 beforeEach(() => void browser());
 afterEach(() => {
+  views.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -167,6 +178,10 @@ describe('Chromium', () => {
     expect(await chromium.mayRead('address')).toBe(true);
     expect(await chromium.askToRead('content')).toBe(true);
     expect([platformInfo.mock.calls, request.mock.calls]).toEqual([[], []]);
+  });
+
+  it('les fichiers se choisissent dans la popup, sans volet', () => {
+    expect(chromium.filePanel()).toBeUndefined();
   });
 
   it('page des raccourcis', async () => {
@@ -302,6 +317,39 @@ describe('Firefox', () => {
     const { notify } = browser();
     await geckoBackground.notify('a', { ...base, warning: 'Attention', hint: 'Cliquer' });
     expect(shown(notify)['message']).toBe('Attention\nBonjour\nCliquer');
+  });
+
+  it('depuis la popup, le volet s’ouvre d’abord, sur la même conversation', async () => {
+    const calls: string[] = [];
+    const { sidebar, sendMessage } = browser(
+      vi.fn(async (message?: unknown) => void calls.push(JSON.stringify(message))),
+    );
+    const popup = { close: () => calls.push('fermée') };
+    vi.stubGlobal('window', popup);
+    expect(gecko.filePanel()).toBeUndefined();
+    views.push(popup);
+    sidebar.mockImplementation(async () => void calls.push('volet'));
+    const opened = gecko.filePanel()?.('user:alice');
+    expect(calls).toEqual(['volet']);
+    await opened;
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(calls).toEqual([
+      'volet',
+      JSON.stringify({ type: 'attach', channel: 'user:alice', windowId: 4 }),
+      'fermée',
+    ]);
+  });
+
+  it('volet refusé : la popup reste ouverte, rien n’est demandé', async () => {
+    const { sidebar, sendMessage } = browser();
+    const close = vi.fn();
+    const popup = { close };
+    vi.stubGlobal('window', popup);
+    views.push(popup);
+    sidebar.mockRejectedValue(new Error('sans geste'));
+    await expect(gecko.filePanel()?.('dev_a')).rejects.toThrow('sans geste');
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('page des raccourcis et nom', async () => {
