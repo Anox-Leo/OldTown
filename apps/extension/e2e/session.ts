@@ -1,0 +1,127 @@
+import type { Item, Reply, Request, StateView } from '../src/shared/api';
+import { eventually } from '../test/processes';
+import type { Browser, Shown } from './browser';
+
+export interface Download {
+  path: string;
+  url: string;
+}
+
+export class Session {
+  constructor(private readonly browser: Browser) {}
+
+  async ask<T>(request: Request): Promise<T> {
+    const reply = await this.browser.inPage<Request, Reply<T>>(
+      (request) => chrome.runtime.sendMessage(request),
+      request,
+    );
+    if (!reply.ok) throw new Error(`${request.type} : ${reply.error}`);
+    return reply.value;
+  }
+
+  state(): Promise<StateView> {
+    return this.ask({ type: 'state' });
+  }
+
+  ready(): Promise<StateView> {
+    return eventually('relié et en ligne', async () => {
+      const state = await this.state();
+      return state.phase === 'ready' && state.connection === 'online' ? state : undefined;
+    });
+  }
+
+  received(match: (item: Item) => boolean): Promise<Item> {
+    return eventually('message dans l’historique', async () =>
+      (await this.ask<Item[]>({ type: 'history' })).find((item) => match(item)),
+    );
+  }
+
+  async tabs(): Promise<string[]> {
+    const urls = await this.browser.inPage(
+      async () => (await chrome.tabs.query({})).map((tab) => tab.url ?? ''),
+      null,
+    );
+    return urls.map((url) => url.replace(this.browser.base, ''));
+  }
+
+  tab(address: string): Promise<string> {
+    return eventually(`onglet ${address}`, async () =>
+      (await this.tabs()).find((url) => url.startsWith(address)),
+    );
+  }
+
+  async show(url: string): Promise<void> {
+    await this.browser.inPage(async (url) => {
+      const [open] = (await chrome.tabs.query({})).filter((tab) => tab.url === url);
+      if (open?.id !== undefined) await chrome.tabs.update(open.id, { active: true });
+      else await chrome.tabs.create({ url, active: true });
+      for (;;) {
+        const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        if (front?.url === url && front.status === 'complete') return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }, url);
+  }
+
+  showOwn(page: string): Promise<void> {
+    return this.show(this.browser.base + page);
+  }
+
+  async closeTab(address: string): Promise<void> {
+    await this.browser.inPage(async (address) => {
+      for (const tab of await chrome.tabs.query({}))
+        if (tab.id !== undefined && tab.url?.startsWith(address)) await chrome.tabs.remove(tab.id);
+    }, address);
+  }
+
+  async notified(): Promise<Shown> {
+    const [shown, ...others] = await eventually('notification', async () => {
+      const all = await this.browser.notifications();
+      return all.length > 0 ? all : undefined;
+    });
+    if (!shown || others.length > 0) {
+      throw new Error(`notifications en trop : ${others.map((n) => n.message).join(', ')}`);
+    }
+    return shown;
+  }
+
+  async displayed(id: string): Promise<void> {
+    await eventually(`notification affichée : ${id}`, () =>
+      this.browser.inPage(async (id) => id in (await chrome.notifications.getAll()), id),
+    );
+  }
+
+  conversationInPopup(text: string): Promise<boolean> {
+    return eventually(`« ${text} » dans la popup`, () =>
+      this.browser.inPage((text) => {
+        const popup = chrome.extension.getViews({ type: 'popup' })[0];
+        const chat = popup?.document.querySelector<HTMLElement>('app-chat');
+        return chat?.innerText.includes(text) || undefined;
+      }, text),
+    );
+  }
+
+  async closePopup(): Promise<void> {
+    await this.browser.inPage(
+      () => chrome.extension.getViews({ type: 'popup' }).forEach((view) => view.close()),
+      null,
+    );
+  }
+
+  downloads(): Promise<string[]> {
+    return this.browser.inPage(
+      async () => (await chrome.downloads.search({})).map((d) => d.url),
+      null,
+    );
+  }
+
+  downloaded(name: string): Promise<Download> {
+    return eventually(`fichier enregistré : ${name}`, async () =>
+      this.browser.inPage(async (name) => {
+        const done = await chrome.downloads.search({ state: 'complete' });
+        const file = done.find((d) => d.filename.split(/[\\/]/).at(-1)?.normalize() === name);
+        return file && { path: file.filename, url: file.url };
+      }, name),
+    );
+  }
+}

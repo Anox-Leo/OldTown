@@ -295,6 +295,20 @@ l'interface.
   `OT_BIN_DIR`), puis `ng test`
   (interface). `npm run lint` = ESLint, Prettier et `tsc` du service worker
   et des tests.
+- **Parcours** (`e2e/`, note 0096) : `npm run e2e` lance l'extension
+  construite (`dist/` tel quel : construire d'abord) dans un vrai navigateur, avec un vrai relais et la CLI comme
+  téléphone. `E2E_BROWSER=chromium` (par défaut, Playwright,
+  `npx playwright install chromium`) ou `firefox` (geckodriver,
+  `FIREFOX_BIN` et `GECKODRIVER_BIN`). `journey.test.ts` est commun aux
+  deux familles ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
+  autrement : notifications affichées et cliquées, raccourcis, arrêt de
+  l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
+  notifications : une notification refusée par Firefox n'y arrive pas. La
+  copie essayée a `http://127.0.0.1/*` d'avance, pour le relais : le
+  parcours ne prouve donc pas `activeTab`. La CI le
+  passe sur Chromium, Firefox et Firefox ESR, et `npm run lint:firefox`
+  (validation de Mozilla, sans erreur ni avertissement). Toute
+  fonction qui diffère d'un navigateur à l'autre y ajoute son cas.
 - **Captures** (Playwright, dépendance de développement) : `npm run capture`
   construit la popup (`ng build` en développement, dans `dist/captures`),
   la sert en local et la rend dans Chromium sans service worker : un faux
