@@ -1,7 +1,6 @@
 import { platform } from '../platform';
 import {
   type Item,
-  type Reply,
   type Request,
   type StateView,
   shortcutChannel,
@@ -20,10 +19,10 @@ import {
   kindOf,
   userError,
 } from '../shared/user-error';
+import { $, request } from './page';
 
 followTheme();
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 const image = params.get('image');
 const page = params.get('page');
@@ -31,13 +30,6 @@ const grantRelay = params.get('grant') === 'relay';
 const grantOtp = params.get('grant') === 'otp';
 
 let admin = false;
-
-async function request<T>(req: Request): Promise<T> {
-  const reply = (await chrome.runtime.sendMessage(req)) as Reply<T> | undefined;
-  if (!reply) throw new OtFailure('unavailable', 'le service worker ne répond pas');
-  if (!reply.ok) throw new OtFailure(reply.kind ?? 'internal', reply.error);
-  return reply.value;
-}
 
 function clearError(): void {
   $('error').textContent = '';

@@ -54,6 +54,8 @@ export const geckoBackground: BackgroundPlatform = {
       throw e;
     }
   },
+
+  download: (blobId, name) => geckoBackground.saveFile(blobId, name),
 };
 
 async function clicked(host: BackgroundHost, id: string): Promise<void> {

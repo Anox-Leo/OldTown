@@ -56,6 +56,10 @@ export const chromiumBackground: BackgroundPlatform = {
     const url = await blobUrl(fileUrl(blobId, name));
     if (url) await save({ url, filename: saveName(name) });
   },
+
+  async download(blobId, name) {
+    await chrome.tabs.create({ url: fileUrl(blobId, name, true), active: false });
+  },
 };
 
 function buttonOf(action: AlertAction): string | undefined {

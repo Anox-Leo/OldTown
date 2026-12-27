@@ -27,6 +27,7 @@ export interface BackgroundPlatform {
   readClipboard(): Promise<string>;
   notify(id: string, alert: Alert): Promise<void>;
   saveFile(blobId: string, name: string): Promise<void>;
+  download(blobId: string, name: string): Promise<void>;
 }
 
 export const background: BackgroundPlatform = GECKO ? geckoBackground : chromiumBackground;

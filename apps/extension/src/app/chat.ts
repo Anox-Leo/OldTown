@@ -25,7 +25,7 @@ import {
   parseChannel,
   photoOf,
 } from '../shared/api';
-import { filePath, isDisplayable, isGone, isViewable } from '../shared/files';
+import { isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import {
@@ -41,6 +41,7 @@ import {
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
+import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
@@ -70,6 +71,7 @@ interface Pending {
     ConnectionBannerComponent,
     ErrorBannerComponent,
     ErrorStateComponent,
+    FileSrcDirective,
     FormsModule,
     IconComponent,
   ],
@@ -138,7 +140,7 @@ interface Pending {
                             <span class="small">Expiré</span>
                           </span>
                         } @else {
-                          @let original = originalOf(f);
+                          @let original = hasOriginal(f);
                           @if (f.thumb) {
                             @if (!original || loaded().get(f.blobId) !== 'ok') {
                               <img [src]="thumbUrl(f)" alt="" draggable="false" />
@@ -150,7 +152,7 @@ interface Pending {
                             <img
                               #photo
                               class="original"
-                              [src]="original"
+                              [appFileSrc]="f"
                               alt=""
                               loading="lazy"
                               decoding="async"
@@ -258,7 +260,7 @@ interface Pending {
                   [href]="downloadPath(f)"
                   target="_blank"
                   rel="noopener"
-                  (click)="onDownload($event, f)"
+                  (click)="onDownload($event, item, f)"
                   title="Télécharger"
                   aria-label="Télécharger"
                 >
@@ -879,13 +881,33 @@ export class ChatComponent {
   }
 
   protected downloadPath(f: FileView): string {
-    return filePath(f.blobId, f.name, true).slice(1);
+    return platform.downloadLink(f.blobId, f.name);
   }
 
-  protected onDownload(event: Event, f: FileView): void {
-    if (this.state().relayAccess || f.cached) return;
+  protected onDownload(event: Event, item: Item, f: FileView): void {
+    const allowed = this.state().relayAccess || f.cached;
+    if (allowed && platform.linkDownloads) return;
     event.preventDefault();
-    void this.grantRelay();
+    void (allowed ? this.save(item, f) : this.grantRelay());
+  }
+
+  private async download(item: Item, f: FileView): Promise<void> {
+    if (!platform.linkDownloads) {
+      await this.save(item, f);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = this.downloadPath(f);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.click();
+  }
+
+  private async save(item: Item, f: FileView): Promise<void> {
+    await this.bg.run(
+      { type: 'save-file', msgId: item.msgId, blobId: f.blobId },
+      { place: 'download' },
+    );
   }
 
   protected expired(item: Item): boolean {
@@ -920,11 +942,7 @@ export class ChatComponent {
       await chrome.tabs.create({ url: platform.fileTab(f.blobId, f.name) });
       return;
     }
-    const a = document.createElement('a');
-    a.href = this.downloadPath(f);
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.click();
+    await this.download(item, f);
   }
 
   protected mosaicOf(files: readonly FileView[]): Mosaic {
@@ -947,10 +965,8 @@ export class ChatComponent {
     return f.thumb ? `data:image/webp;base64,${f.thumb}` : null;
   }
 
-  protected originalOf(f: FileView): string | undefined {
-    if (!f.cached || !isDisplayable(f.mime)) return undefined;
-    if (this.loaded().get(f.blobId) === 'broken') return undefined;
-    return filePath(f.blobId, f.name).slice(1);
+  protected hasOriginal(f: FileView): boolean {
+    return !!f.cached && isDisplayable(f.mime) && this.loaded().get(f.blobId) !== 'broken';
   }
 
   protected async paint(f: FileView, photo: HTMLImageElement): Promise<void> {
@@ -1018,11 +1034,7 @@ export class ChatComponent {
       await chrome.tabs.create({ url: platform.fileTab(f.blobId, f.name) });
       return;
     }
-    const a = document.createElement('a');
-    a.href = this.downloadPath(f);
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.click();
+    await this.download(item, f);
   }
 
   protected async downloadAll(event: Event, item: Item): Promise<void> {

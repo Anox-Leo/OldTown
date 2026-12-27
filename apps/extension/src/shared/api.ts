@@ -296,6 +296,8 @@ export type Request =
   | { type: 'send-file'; path: string; name: string; mime: string; size: number; to: string }
   | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
   | { type: 'download-all'; msgId: string }
+  | { type: 'file'; blobId: string }
+  | { type: 'save-file'; msgId: string; blobId: string }
   | { type: 'mark-read'; channel: string }
   | { type: 'reconnect' }
   | { type: 'retry-upload'; path: string }

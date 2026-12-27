@@ -129,6 +129,40 @@ export class Session {
     );
   }
 
+  async openChat(): Promise<void> {
+    await eventually('conversation', () =>
+      this.browser.inTab(
+        `${this.browser.base}index.html`,
+        () => {
+          if (document.querySelector('app-chat')) return true;
+          document.querySelector<HTMLElement>('.band-item')?.click();
+          return false;
+        },
+        null,
+      ),
+    );
+  }
+
+  async dropInChat(name: string, source: string): Promise<void> {
+    await this.openChat();
+    const chat = `${this.browser.base}index.html`;
+    await this.browser.inTab(
+      chat,
+      async ({ name, source }) => {
+        const content = await (await fetch(source)).blob();
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([content], name, { type: content.type }));
+        const drop = new DragEvent('drop', { dataTransfer, bubbles: true });
+        document.querySelector('app-chat')?.dispatchEvent(drop);
+      },
+      { name, source },
+    );
+    await eventually('fichier prêt', () =>
+      this.browser.inTab(chat, () => !!document.querySelector('app-chat .pend'), null),
+    );
+    await this.browser.click(chat, 'app-chat button[aria-label="Envoyer"]');
+  }
+
   downloads(): Promise<string[]> {
     return this.browser.inPage(
       async () => (await chrome.downloads.search({})).map((d) => d.url),

@@ -22,6 +22,8 @@ export interface Browser {
   notifications(): Promise<Shown[]>;
   clickNotification(id: string): Promise<void>;
   command(name: string): Promise<void>;
+  inFrame<A, T>(address: string, fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  press(address: string, ...keys: string[]): Promise<void>;
   menu(address: string, selector: string, item: string): Promise<void>;
   copy(text: string): Promise<void>;
   answer(accept: boolean): Promise<void>;

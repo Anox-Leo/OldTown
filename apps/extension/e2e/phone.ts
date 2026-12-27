@@ -15,6 +15,7 @@ export interface Samples {
 export interface Phone {
   readonly relayUrl: string;
   readonly samples: Samples;
+  file(name: string, content: string | Uint8Array): string;
   approve(offer: string): Promise<void>;
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
@@ -78,6 +79,11 @@ export async function startPhone(): Promise<Phone> {
   return {
     relayUrl: relay.url,
     samples: samples(relay.dir),
+    file: (name, content) => {
+      const file = path.join(relay.dir, name);
+      writeFileSync(file, content);
+      return file;
+    },
     approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
     send: send(cli),
     sendFile: async (to, file) => void (await cli.run('send', '--to', to, '--file', file)),

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Builder } from 'selenium-webdriver';
+import { Builder, Key } from 'selenium-webdriver';
 import { Context, type Driver, Options, ServiceBuilder } from 'selenium-webdriver/firefox';
 
 import { eventually } from '../test/processes';
@@ -188,6 +188,30 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
             ?.getService(Ci['nsIClipboardHelper'])
             .copyString(text);
         }, text),
+      inFrame: async (address, fn, arg) => {
+        try {
+          await goTo(address);
+          await driver.switchTo().frame(0);
+          return await run(fn, arg);
+        } finally {
+          await driver.switchTo().window(control);
+        }
+      },
+      press: async (address, ...keys) => {
+        try {
+          await goTo(address);
+          const [key = '', ...held] = keys
+            .map((k) => (Key as unknown as Record<string, string>)[k.toUpperCase()] ?? k)
+            .reverse();
+          const actions = driver.actions();
+          for (const k of held) actions.keyDown(k);
+          actions.sendKeys(key);
+          for (const k of held) actions.keyUp(k);
+          await actions.perform();
+        } finally {
+          await driver.switchTo().window(control);
+        }
+      },
       menu: async (address, selector, item) => {
         await goTo(address);
         await driver

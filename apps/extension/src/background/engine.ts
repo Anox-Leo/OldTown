@@ -40,7 +40,7 @@ import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
 import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
-import { AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
+import { FILE_GONE, AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
 import {
   type ClientEvent,
   type ClientStorage,
@@ -1431,7 +1431,7 @@ export class Engine {
     opts: { download: boolean; range: string | null },
   ): Promise<Response> {
     const notFound = () =>
-      new Response('Fichier inconnu ou expiré : il n’est plus sur cet appareil.', {
+      new Response(FILE_GONE, {
         status: 404,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });

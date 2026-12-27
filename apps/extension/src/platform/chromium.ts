@@ -1,5 +1,5 @@
 import type { Platform } from './index';
-import { fileUrl } from '../shared/files';
+import { filePath, fileUrl } from '../shared/files';
 
 const BRANDS: Readonly<Record<string, string>> = {
   Opera: 'Opera',
@@ -19,6 +19,9 @@ function browserName(): string {
 
 export const chromium: Platform = {
   fileTab: (blobId, name) => fileUrl(blobId, name),
+  fileSource: ({ blobId, name }) => filePath(blobId, name).slice(1),
+  downloadLink: (blobId, name) => filePath(blobId, name, true).slice(1),
+  linkDownloads: true,
   openShortcuts: async () => {
     await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
   },

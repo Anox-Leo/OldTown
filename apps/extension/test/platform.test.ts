@@ -93,6 +93,7 @@ function shown(notify: ReturnType<typeof browser>['notify']): Record<string, unk
   return (notify.mock.calls as unknown[][])[0]?.[1] as Record<string, unknown>;
 }
 
+const received = { blobId: BLOB, name: 'a.pdf', mime: 'application/pdf', size: 2_000 };
 const base: Alert = { title: 'Alice', message: 'Bonjour' };
 
 beforeEach(() => void browser());
@@ -130,6 +131,18 @@ describe('Chromium', () => {
     expect(chromium.fileTab(BLOB, 'été.pdf')).toBe(
       `chrome-extension://x/f/${BLOB}/${encodeURIComponent('été.pdf')}`,
     );
+  });
+
+  it('un fichier à enregistrer passe par son adresse, dans un onglet en arrière-plan', async () => {
+    const { tab } = browser();
+    expect(chromium.linkDownloads).toBe(true);
+    expect(chromium.downloadLink(BLOB, 'a.zip')).toBe(`f/${BLOB}/a.zip?dl=1`);
+    expect(chromium.fileSource(received)).toBe(`f/${BLOB}/a.pdf`);
+    await chromiumBackground.download(BLOB, 'a.zip');
+    expect(tab).toHaveBeenCalledWith({
+      url: `chrome-extension://x/f/${BLOB}/a.zip?dl=1`,
+      active: false,
+    });
   });
 
   it.each([
@@ -309,6 +322,32 @@ describe('Firefox', () => {
     expect(revoke).toHaveBeenCalledWith('blob:copie');
   });
 
+  it('un fichier reçu s’ouvre dans la visionneuse, et s’enregistre sans onglet', async () => {
+    const b = browser();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    geckoBackground.start(host());
+    expect(gecko.linkDownloads).toBe(false);
+    expect(gecko.fileTab(BLOB, 'a.pdf')).toBe(`chrome-extension://x/view.html#${BLOB}`);
+    expect(gecko.downloadLink(BLOB, 'a.pdf')).toBe(`view.html#${BLOB}`);
+    await geckoBackground.download(BLOB, 'a.zip');
+    expect(b.download).toHaveBeenCalledWith({ url: 'blob:copie', filename: 'a.zip' });
+    expect(b.tab).not.toHaveBeenCalled();
+  });
+
+  it('une image de la conversation prend le type annoncé, jamais celui du contenu', async () => {
+    const content = new Blob(['<svg/>'], { type: 'image/svg+xml' });
+    const send = vi.fn(async (): Promise<unknown> => ({ ok: true, value: content }));
+    browser(send);
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:image');
+    const source = gecko.fileSource({ ...received, mime: 'image/PNG' });
+    expect(send).not.toHaveBeenCalled();
+    expect(typeof source === 'function' && (await source())).toBe('blob:image');
+    expect(send).toHaveBeenCalledWith({ type: 'file', blobId: BLOB });
+    expect((create.mock.calls[0]?.[0] as Blob).type).toBe('image/png');
+    send.mockResolvedValue({ ok: false, error: 'disparu', kind: 'file_expired' });
+    await expect((source as () => Promise<string>)()).rejects.toThrow('disparu');
+  });
+
   it('un fichier disparu n’est pas enregistré', async () => {
     const { download } = browser();
     geckoBackground.start(host({ file: async () => new Response('', { status: 404 }) }));
@@ -375,7 +414,7 @@ const file: Item = {
   ...text,
   kind: 'file',
   body: '',
-  file: { blobId: BLOB, name: 'a.pdf', mime: 'application/pdf', size: 2_000 },
+  file: received,
 };
 const otp: OtpView = {
   display: '482 913',

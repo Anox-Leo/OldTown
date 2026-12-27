@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>OldTown</title>
+    <link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="page.css" />
+    <link rel="stylesheet" href="view.css" />
+    <script type="module" src="view.js"></script>
+  </head>
+  <body>
+    <header class="row">
+      <h1 id="name" class="grow">OldTown</h1>
+      <button id="save" class="primary" hidden>Télécharger</button>
+    </header>
+    <progress id="progress" aria-label="Réception" hidden></progress>
+    <p id="status" class="muted" role="status"></p>
+    <div class="row">
+      <p id="error" class="error" role="alert"></p>
+      <button id="act" hidden></button>
+    </div>
+    <main id="view"></main>
+  </body>
+</html>
