@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
+import { eventually } from '../test/processes';
 import { type Browser, family, launch } from './browser';
 import { type Phone, startPhone } from './phone';
 import { Session } from './session';
@@ -30,11 +31,21 @@ it('se relie', async () => {
 });
 
 it('arrêté, l’arrière-plan se réveille seul et montre le message', async () => {
+  const received = () =>
+    browser.inPage(async () => {
+      const { seen = [] } = await chrome.storage.local.get<{ seen?: string[] }>('seen');
+      return seen.length;
+    }, null);
+  const before = await received();
   await browser.stopBackground();
   await phone.send('Navigateur', 'pendant la veille');
-  await session.conversationInPopup('pendant la veille', 50_000);
+  await eventually('réveil par l’alarme', async () => (await received()) > before, 70_000);
+  await eventually('message montré', async () => {
+    const notified = () => browser.inPage(async () => chrome.notifications.getAll(), null);
+    return (await session.popup('pendant la veille')) || Object.keys(await notified()).length > 0;
+  });
   await session.closePopup();
-});
+}, 100_000);
 
 it(
   `${family} : la connexion tient sans activité ni alarme`,

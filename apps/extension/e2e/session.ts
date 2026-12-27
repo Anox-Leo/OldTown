@@ -110,14 +110,16 @@ export class Session {
     );
   }
 
-  conversationInPopup(text: string, timeout?: number): Promise<boolean> {
-    const visible = () =>
-      this.browser.inPage((text) => {
-        const popup = chrome.extension.getViews({ type: 'popup' })[0];
-        const chat = popup?.document.querySelector<HTMLElement>('app-chat');
-        return chat?.innerText.includes(text) || undefined;
-      }, text);
-    return eventually(`« ${text} » dans la popup`, visible, timeout);
+  popup(text: string): Promise<boolean> {
+    return this.browser.inPage((text) => {
+      const popup = chrome.extension.getViews({ type: 'popup' })[0];
+      const chat = popup?.document.querySelector<HTMLElement>('app-chat');
+      return chat?.innerText.includes(text) ?? false;
+    }, text);
+  }
+
+  conversationInPopup(text: string): Promise<boolean> {
+    return eventually(`« ${text} » dans la popup`, () => this.popup(text));
   }
 
   async closePopup(): Promise<void> {
