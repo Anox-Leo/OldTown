@@ -148,8 +148,12 @@ export class Cli {
     return id;
   }
 
-  listen(): { messages: Record<string, unknown>[]; ready: Promise<void>; stop(): void } {
-    const proc = spawn(binary('ot'), ['--home', this.home, 'listen', '--json'], {
+  listen(...args: string[]): {
+    messages: Record<string, unknown>[];
+    ready: Promise<void>;
+    stop(): void;
+  } {
+    const proc = spawn(binary('ot'), ['--home', this.home, 'listen', '--json', ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const messages: Record<string, unknown>[] = [];

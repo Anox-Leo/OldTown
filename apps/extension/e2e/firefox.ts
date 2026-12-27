@@ -20,8 +20,7 @@ interface Listener {
 
 interface Window {
   document: Document;
-  alerts?: Map<string, Listener>;
-  shown?: Shown[];
+  recorded?: { alerts: Map<string, Listener>; shown: Shown[] };
 }
 
 declare const Ci: Record<string, unknown>;
@@ -31,7 +30,7 @@ declare const Components: {
 };
 declare const Services: {
   uuid: { generateUUID(): unknown };
-  wm: { getMostRecentWindow(type: string): Window };
+  wm: { getEnumerator(type: string): Iterable<Window> };
 };
 declare const WebExtensionPolicy: {
   getByID(id: string): {
@@ -41,9 +40,12 @@ declare const WebExtensionPolicy: {
 };
 
 function recordAlerts(): void {
-  const window = Services.wm.getMostRecentWindow('navigator:browser');
-  const alerts = (window.alerts = new Map<string, Listener>());
-  const shown: Shown[] = (window.shown = []);
+  const [window] = Services.wm.getEnumerator('navigator:browser');
+  if (!window) throw new Error('aucune fenêtre');
+  const { alerts, shown } = (window.recorded = {
+    alerts: new Map<string, Listener>(),
+    shown: [] as Shown[],
+  });
   const service = {
     QueryInterface: ChromeUtils.generateQI(['nsIAlertsService']),
     showAlert(alert: Alert, listener: Listener) {
@@ -127,22 +129,25 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
         }
       },
       notifications: () =>
-        inBrowser(
-          () => Services.wm.getMostRecentWindow('navigator:browser').shown?.splice(0) ?? [],
-          null,
-        ),
+        inBrowser(() => {
+          const windows = [...Services.wm.getEnumerator('navigator:browser')];
+          const recorded = windows.find((w) => w.recorded)?.recorded;
+          if (!recorded) throw new Error('notifications non enregistrées');
+          return recorded.shown.splice(0);
+        }, null),
       clickNotification: (id) =>
         inBrowser((id) => {
-          const window = Services.wm.getMostRecentWindow('navigator:browser');
-          window.alerts?.get(id)?.observe(null, 'alertclickcallback', '');
+          const windows = [...Services.wm.getEnumerator('navigator:browser')];
+          const alert = windows.find((w) => w.recorded)?.recorded?.alerts.get(id);
+          if (!alert) throw new Error(`notification absente : ${id}`);
+          alert.observe(null, 'alertclickcallback', '');
         }, id),
       command: (name) =>
         inBrowser(
           (key) => {
-            const { document } = Services.wm.getMostRecentWindow('navigator:browser');
-            const shortcut = [...document.querySelectorAll('keyset[id*="oldtown"] key')].find(
-              (k) => k.getAttribute('key') === key,
-            );
+            const [window] = Services.wm.getEnumerator('navigator:browser');
+            const keys = window?.document.querySelectorAll('keyset[id*="oldtown"] key') ?? [];
+            const shortcut = [...keys].find((k) => k.getAttribute('key') === key);
             if (!shortcut) throw new Error(`raccourci absent : ${key}`);
             shortcut.dispatchEvent(new Event('command'));
           },

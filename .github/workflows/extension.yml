@@ -91,6 +91,9 @@ jobs:
       - name: Build Firefox
         working-directory: apps/extension
         run: npm run build:firefox
+      - name: Validation de Mozilla
+        working-directory: apps/extension
+        run: npm run lint:firefox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oldtown-extension
@@ -151,20 +154,16 @@ jobs:
       - name: Chromium
         if: matrix.browser == 'chromium'
         working-directory: apps/extension
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --no-shell chromium
       - name: Firefox
         if: matrix.browser == 'firefox'
         env:
           URL: https://download.mozilla.org/?product=${{ matrix.product }}&os=linux64&lang=fr
         run: |
-          curl -sSfL "$URL" | tar -xJ -C "$RUNNER_TEMP"
+          curl -sSfL --retry 3 "$URL" | tar -xJ -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/firefox/firefox" --version
           echo "FIREFOX_BIN=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
           echo "GECKODRIVER_BIN=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
-      - name: Validation de Mozilla
-        if: matrix.browser == 'firefox'
-        working-directory: apps/extension
-        run: npm run lint:firefox
       - name: Parcours
         working-directory: apps/extension
         run: npm run e2e

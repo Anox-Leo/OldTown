@@ -34,7 +34,12 @@ export interface Workspace {
 
 export const CONTROL_PAGE = 'send.html';
 
-export const family: Family = process.env['E2E_BROWSER'] === 'firefox' ? 'firefox' : 'chromium';
+function chosen(name = 'chromium'): Family {
+  if (name === 'chromium' || name === 'firefox') return name;
+  throw new Error(`E2E_BROWSER inconnu : ${name}`);
+}
+
+export const family: Family = chosen(process.env['E2E_BROWSER']);
 
 const app = path.resolve(__dirname, '..');
 

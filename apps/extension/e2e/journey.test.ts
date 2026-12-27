@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,14 +20,15 @@ let session: Session;
 let telephone = '';
 
 beforeAll(async () => {
-  [phone, site, browser] = await Promise.all([startPhone(), startSite(), launch()]);
+  phone = await startPhone();
+  site = await startSite();
+  browser = await launch();
   session = new Session(browser);
 });
 
 afterAll(async () => {
-  await browser?.close();
   site?.close();
-  await phone?.dispose();
+  await Promise.allSettled([browser?.close(), phone?.dispose()]);
 });
 
 describe(`parcours, ${family}`, () => {
@@ -59,9 +61,11 @@ describe(`parcours, ${family}`, () => {
     await phone.sendFile(NAME, phone.samples.archive);
     const name = path.basename(phone.samples.archive);
     const item = await session.received((i) => i.file?.name === name && !!i.file.cached);
+    expect((await session.notified()).message).toContain(`📎 ${name}`);
     await session.ask({ type: 'download-all', msgId: item.msgId });
-    expect((await session.downloaded(name)).url).toMatch(/^blob:/);
-    await browser.notifications();
+    const saved = await session.downloaded(chromium ? name : name.replace('\u00a0', ' '));
+    expect(saved.url).toMatch(/^blob:/);
+    expect(readFileSync(saved.path)).toEqual(readFileSync(phone.samples.archive));
   });
 
   it('un lien reçu s’ouvre, onglets OldTown oubliés derrière', async () => {
@@ -91,32 +95,38 @@ describe(`parcours, ${family}`, () => {
   });
 
   it('envoie un texte', async () => {
-    await session.ask({ type: 'send', text: 'depuis le navigateur', to: telephone });
-    await session.received((i) => i.body === 'depuis le navigateur' && i.pending === false);
+    const text = 'depuis le navigateur, été';
+    await phone.receivedText(text, () => session.ask({ type: 'send', text, to: telephone }));
+    await session.received((i) => i.body === text && i.pending === false);
   });
 
   it('un fichier déposé dans la conversation part', async () => {
     await session.showOwn('index.html');
-    await browser.inTab(
-      `${browser.base}index.html`,
-      async () => {
-        const find = async <T extends Element>(selector: string): Promise<T> => {
-          for (;;) {
-            const found = document.querySelector<T>(selector);
-            if (found) return found;
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          }
-        };
-        if (!document.querySelector('app-chat')) (await find<HTMLElement>('.band-item')).click();
-        const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(new File(['contenu'], 'envoi été.txt', { type: 'text/plain' }));
-        const chat = await find('app-chat');
-        chat.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
-        await find('app-chat .pend');
-        (await find<HTMLElement>('app-chat button[aria-label="Envoyer"]')).click();
-      },
-      null,
-    );
+    const drop = () =>
+      browser.inTab(
+        `${browser.base}index.html`,
+        async () => {
+          const find = async <T extends Element>(selector: string): Promise<T> => {
+            for (;;) {
+              const found = document.querySelector<T>(selector);
+              if (found) return found;
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+          };
+          if (!document.querySelector('app-chat')) (await find<HTMLElement>('.band-item')).click();
+          const dataTransfer = new DataTransfer();
+          dataTransfer.items.add(
+            new File(['contenu été'], 'envoi été.txt', { type: 'text/plain' }),
+          );
+          const chat = await find('app-chat');
+          chat.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
+          await find('app-chat .pend');
+          (await find<HTMLElement>('app-chat button[aria-label="Envoyer"]')).click();
+        },
+        null,
+      );
+    const content = await phone.receivedFile('envoi été.txt', drop);
+    expect(content.toString('utf8')).toBe('contenu été');
     const sent = await session.received((i) => !!i.outgoing && !!i.files && i.pending === false);
     expect(sent.files?.map((f) => f.name)).toEqual(['envoi été.txt']);
     await session.closeTab(`${browser.base}index.html`);
@@ -125,9 +135,10 @@ describe(`parcours, ${family}`, () => {
   it.runIf(chromium)('un code reçu est annoncé, puis rempli par le raccourci', async () => {
     await session.show(site.at('code'));
     await phone.sendCode(NAME, '482913', true);
-    const { title, message } = await session.notified();
+    const { title, message, buttons } = await session.notified();
     expect(title).toBe('Code 482913');
     expect(message).toContain('Exemple (exemple.net)');
+    expect(buttons).toEqual(chromium ? ['Remplir les codes d’office'] : []);
     await browser.command('fill-otp');
     const value = () =>
       browser.inTab(site.at('code'), () => document.querySelector('input')?.value, null);
@@ -147,8 +158,9 @@ describe(`parcours, ${family}`, () => {
     await browser.stopBackground();
     await phone.send(NAME, 'pendant la veille');
     await session.ready();
-    await session.received((i) => i.body === 'pendant la veille');
+    const { msgId } = await session.received((i) => i.body === 'pendant la veille');
     expect(await browser.backgroundStart()).toBeGreaterThan(before);
+    await session.displayed(msgId);
     await browser.notifications();
   });
 

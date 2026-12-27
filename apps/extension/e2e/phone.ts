@@ -1,4 +1,4 @@
-import { copyFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import path from 'node:path';
 
@@ -19,6 +19,8 @@ export interface Phone {
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
+  receivedText(text: string, act: () => Promise<void>): Promise<void>;
+  receivedFile(name: string, act: () => Promise<void>): Promise<Buffer>;
   pairComputer(): Promise<Pick<Phone, 'send'>>;
   dispose(): Promise<void>;
 }
@@ -28,7 +30,7 @@ function samples(dir: string): Samples {
   const files = {
     image: at('photo été.png'),
     text: at('notes été.txt'),
-    archive: at('archive.zip'),
+    archive: at('archive\u00a0n°1.zip'),
   };
   copyFileSync(path.resolve(__dirname, '../public/icons/icon-128.png'), files.image);
   writeFileSync(files.text, `${TEXT}\n`.repeat(20));
@@ -48,6 +50,22 @@ async function relayCodes(cli: Cli, to: string, socket: string, line: object): P
   } finally {
     bridge.stop();
     server.close();
+  }
+}
+
+async function listening<T>(
+  cli: Cli,
+  act: () => Promise<void>,
+  heard: (messages: Record<string, unknown>[], dir: string) => T | undefined,
+): Promise<T> {
+  const dir = path.join(cli.home, 'recus');
+  const listen = cli.listen('--download-dir', dir);
+  try {
+    await listen.ready;
+    await act();
+    return await eventually('reçu par le téléphone', () => heard(listen.messages, dir));
+  } finally {
+    listen.stop();
   }
 }
 
@@ -73,6 +91,16 @@ export async function startPhone(): Promise<Phone> {
         sender: { name: 'Exemple', domain: 'exemple.net' },
         sender_verified: verified,
         expires_at: new Date(Date.now() + 600_000).toISOString(),
+      }),
+    receivedText: (text, act) =>
+      listening(cli, act, (messages) => messages.some((m) => m['body'] === text) || undefined).then(
+        () => undefined,
+      ),
+    receivedFile: (name, act) =>
+      listening(cli, act, (messages, dir) => {
+        const file = path.join(dir, name);
+        const announced = messages.some((m) => JSON.stringify(m).includes(name));
+        return announced && existsSync(file) ? readFileSync(file) : undefined;
       }),
     pairComputer: async () => {
       const { code, done } = await cli.pairNew();

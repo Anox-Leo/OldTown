@@ -3,7 +3,7 @@ import { eventually } from '../test/processes';
 import type { Browser, Shown } from './browser';
 
 export interface Download {
-  name: string;
+  path: string;
   url: string;
 }
 
@@ -74,8 +74,21 @@ export class Session {
     }, address);
   }
 
-  notified(): Promise<Shown> {
-    return eventually('notification', async () => (await this.browser.notifications())[0]);
+  async notified(): Promise<Shown> {
+    const [shown, ...others] = await eventually('notification', async () => {
+      const all = await this.browser.notifications();
+      return all.length > 0 ? all : undefined;
+    });
+    if (!shown || others.length > 0) {
+      throw new Error(`notifications en trop : ${others.map((n) => n.message).join(', ')}`);
+    }
+    return shown;
+  }
+
+  async displayed(id: string): Promise<void> {
+    await eventually(`notification affichée : ${id}`, () =>
+      this.browser.inPage(async (id) => id in (await chrome.notifications.getAll()), id),
+    );
   }
 
   conversationInPopup(text: string): Promise<boolean> {
@@ -107,7 +120,7 @@ export class Session {
       this.browser.inPage(async (name) => {
         const done = await chrome.downloads.search({ state: 'complete' });
         const file = done.find((d) => d.filename.split(/[\\/]/).at(-1)?.normalize() === name);
-        return file && { name, url: file.url };
+        return file && { path: file.filename, url: file.url };
       }, name),
     );
   }

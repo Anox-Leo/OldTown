@@ -85,6 +85,8 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
       await (
         await worker()
       ).evaluate(async (name) => {
+        const declared = (await chrome.commands.getAll()).find((c) => c.name === name);
+        if (!declared?.shortcut) throw new Error(`raccourci absent : ${name}`);
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         const { onCommand } = chrome.commands as unknown as {
           onCommand: { dispatch(name: string, tab?: chrome.tabs.Tab): void };
