@@ -50,6 +50,7 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
   });
 
   const receive = async (name: string, content: string | Uint8Array): Promise<Item> => {
+    await session.showOwn('options.html');
     await phone.sendFile(NAME, phone.file(name, content));
     return session.received((i) => i.file?.name === name && !!i.file.cached);
   };
@@ -171,12 +172,12 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
   it('un zip s’enregistre par sa notification ou par la conversation, sans onglet', async () => {
     await session.showOwn('options.html');
     await browser.notifications();
-    for (const name of ['un.zip', 'deux.zip']) await receive(name, name);
-    const shown = await browser.notifications();
-    const { id, message } = shown.find((n) => n.message.includes('un.zip')) ?? {};
-    expect(message).toMatch(/Cliquer pour télécharger$/);
+    await receive('un.zip', 'un.zip');
+    const { id, message } = await session.notified();
+    expect(message).toMatch(/un\.zip[^]*Cliquer pour télécharger$/);
+    await receive('deux.zip', 'deux.zip');
     const before = await session.tabs();
-    await browser.clickNotification(id ?? '');
+    await browser.clickNotification(id);
     expect(readFileSync((await session.downloaded('un.zip')).path, 'utf8')).toBe('un.zip');
     expect(await session.tabs()).toEqual(before);
     await session.showOwn('index.html');
