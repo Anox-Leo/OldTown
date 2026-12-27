@@ -43,7 +43,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   dans les extras) et, pour une personne, envoie « lu » à mes autres
   appareils (`markRead` jusqu'au dernier reçu, `readUntil`, capacité
   `read-v1`) ; un « lu » reçu (`Event.Read`) efface de même les
-  notifications jusqu'à son instant. Ouvrir l'appli n'efface plus tout.
+  notifications jusqu'à son instant. Ouvrir l'appli n'efface pas toutes
+  les notifications.
 - **Partage** : `share/ShareActivity` (feuille du bas : texte, ou fichiers
   `SEND`/`SEND_MULTIPLE`, URI `content://` seulement, envoyés en un seul
   `post` par lots de 32 avec un « Message » facultatif prérempli par le
@@ -64,7 +65,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   pastille (« 99+ »), voyant « en ligne » d'`Avatar` sur mes appareils et
   les personnes (`personOnline`). Présence relue toutes les 15 s au premier
   plan (`rememberPresence` : `devices()` et `refreshDirectory()`, l'annuaire
-  portant la présence des personnes). Plus de « Tous mes appareils » ni de
+  portant la présence des personnes). Pas de « Tous mes appareils » ni de
   barre latérale.
   `ui/ConversationScreen` montre les bulles du canal (envois à droite,
   heure dans la bulle, un libellé par jour, `dayBreaks`) et envoie dans ce
@@ -139,7 +140,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   nouvelle clé et révocation ; un appareil ne se retire pas lui-même,
   on le retire depuis un autre), ajouter ; pour l'admin, « Ligne de
   commande » et « Appareils inconnus ». Confirmations
-  en une phrase, pronom selon la catégorie (`pronoun`). Plus de
+  en une phrase, pronom selon la catégorie (`pronoun`). Pas de
   « Joignable » (note 0079) ; la catégorie se corrige dans « Renommer »
   (note 0093, `deviceEdit`, `saveEdit` : seulement ce qui change). Réglages (`ui/SettingsScreen`, sections par
   `settingsSections`) : pour tous, téléphone (notifications, batterie),
@@ -282,7 +283,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   batterie) revient à la prochaine panne ou au prochain lancement
   (`SystemState.dismissed`). Un non-admin ne voit jamais
   `e.message` : il ne va que dans le `detail` d'une `Failure` (sorte et
-  texte), montré à l'admin sous « Détails ». Plus de `Notice.Problem` :
+  texte), montré à l'admin sous « Détails ». Pas d'erreur globale :
   `RelayHub` porte la sorte sur la connexion (`AuthFailed`, `StartFailed`,
   `offlineSince`), les transferts (`Transfer.error`), l'appairage
   (`pairingFailure`), les messages perdus (`lostItems`, `Event.Rejected`)
@@ -291,7 +292,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   2 minutes de coupure (`isLongOutage`), ou aussitôt pour un refus ;
   « Le réinstaller » demande une confirmation dans la bannière puis oublie
   l'appareil (`RelayHub.forget`). Un transfert en échec reste sur sa bulle
-  (plus de carte dans l'accueil) : coupure réessayée seule trois fois
+  (pas de carte dans l'accueil) : coupure réessayée seule trois fois
   (`afterFailure`), puis « Réessayer » et « Annuler »
   (`retryTransfer`, `cancelTransfer`), aussi en actions de la
   notification ; un téléchargement d'office raté ne notifie pas, la bulle
@@ -329,8 +330,9 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - Nouvelle dépendance : licence compatible, version dans
   `gradle/libs.versions.toml`, justifiée dans le compte rendu. Polices et
   icônes tierces : licence dans `third_party/`.
-- CI : `.github/workflows/android.yml` (Linux, filtré sur `apps/android/**`
-  et `crates/**`), produit l'APK de debug.
+- CI : `.github/workflows/android.yml` (Linux, filtré sur `apps/android/**`,
+  `branding/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` et le workflow),
+  produit l'APK de debug.
 - **Pas de commentaires** (note 0072, comme l'extension, note 0066) : le
   pourquoi va dans une note de `docs/decisions/`, le quoi dans les noms et
   les tests, un raccourci dans une issue. `NoCommentsTest` (JVM) échoue sur
