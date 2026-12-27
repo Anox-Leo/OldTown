@@ -295,16 +295,16 @@ describe.runIf(family === 'firefox')('visionneuse de Firefox', () => {
   it('une réception coupée se relance par son bouton', async () => {
     await phone.sendFile(NAME, phone.file('coupé.txt', 'a'.repeat(BIG)));
     const item = await session.received((i) => i.file?.name === 'coupé.txt');
-    const address = await open(item);
-    await eventually('réception commencée', () =>
-      browser.inTab(
-        address,
-        () => (document.querySelector<HTMLProgressElement>('#progress')?.value ?? 0) > 0,
-        null,
-      ),
-    );
-    await browser.stopBackground();
-    expect(await proposal(address)).toEqual({ text: 'Réception interrompue', act: 'Réessayer' });
+    const address = await phone.relayFrozen(async () => {
+      const address = await open(item);
+      await eventually('réception demandée', () =>
+        browser.inTab(address, () => !document.querySelector('#progress[hidden]'), null),
+      );
+      await session.state();
+      await browser.stopBackground();
+      expect(await proposal(address)).toEqual({ text: 'Réception interrompue', act: 'Réessayer' });
+      return address;
+    });
     await browser.click(address, '#act');
     expect((await seen(address)).tag).toBe('PRE');
     await session.closeTab(address);

@@ -21,6 +21,7 @@ export interface Phone {
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
   expire(blobId: string): void;
+  relayFrozen<T>(act: () => Promise<T>): Promise<T>;
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
   receivedText(text: string, act: () => Promise<void>): Promise<void>;
   receivedFile(name: string, act: () => Promise<void>): Promise<Buffer>;
@@ -94,6 +95,7 @@ export async function startPhone(): Promise<Phone> {
       db.prepare('UPDATE blobs SET expires_at = 0 WHERE id = ?').run(blobId);
       db.close();
     },
+    relayFrozen: (act) => relay.frozen(act),
     sendCode: (to, code, verified) =>
       relayCodes(cli, to, path.join(relay.dir, `${code}.sock`), {
         type: 'otp',

@@ -95,6 +95,15 @@ export class Relay {
     ]);
   }
 
+  async frozen<T>(act: () => Promise<T>): Promise<T> {
+    this.proc.kill('SIGSTOP');
+    try {
+      return await act();
+    } finally {
+      this.proc.kill('SIGCONT');
+    }
+  }
+
   async stop(): Promise<void> {
     if (this.proc.exitCode !== null) return;
     const exited = new Promise((r) => this.proc.once('exit', r));
