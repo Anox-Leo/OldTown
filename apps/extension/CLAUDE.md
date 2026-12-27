@@ -282,8 +282,7 @@ l'interface.
   une issue. La règle `local/no-comments` (`eslint-rules/no-comments.js`)
   ne laisse passer que les directives (`@ts-check`, `eslint-disable`,
   `@vitest-environment`…). `eslint-suppressions.json` est vide et le
-  reste : tout commentaire fait échouer `npm run lint`. Pour trier ce qui
-  reviendrait : `/delete-comment`.
+  reste : tout commentaire fait échouer `npm run lint`.
 - UI en français. **Identité visuelle** (note 0059) : couleurs, arrondis,
   tailles et polices viennent de `src/tokens.css` et `src/shared/tokens.ts`
   (avatars, badge), **générés** depuis `design/tokens.json` par
