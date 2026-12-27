@@ -3,7 +3,8 @@ name: Extension
 # Extension Chrome (étape 4) : seulement quand l'extension, ses jetons de
 # design ou le cœur Rust changent, sous Linux. Vérifie les jetons générés,
 # construit le WebAssembly, lance lint et tests (dont un vrai relais et la
-# CLI), et produit l'extension non empaquetée.
+# CLI), et produit l'extension non empaquetée, pour Chromium et pour Firefox.
+# Chaque paquet passe ensuite le même parcours dans de vrais navigateurs.
 on:
   push:
     branches: [main]
@@ -95,3 +96,75 @@ jobs:
           name: oldtown-extension
           path: apps/extension/dist/extension
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oldtown-firefox
+          path: apps/extension/dist/firefox
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relais-et-cli
+          path: |
+            target/debug/ot
+            target/debug/ot-server
+          retention-days: 1
+
+  # Le navigateur que les gens ont : la dernière version de Mozilla et l'ESR,
+  # sans numéro fixé. Un parcours rouge sans changement ici vient d'eux.
+  parcours:
+    name: Parcours (${{ matrix.name }})
+    needs: extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chromium, browser: chromium, artifact: oldtown-extension, dist: extension }
+          - { name: Firefox, browser: firefox, artifact: oldtown-firefox, dist: firefox, product: firefox-latest-ssl }
+          - { name: Firefox ESR, browser: firefox, artifact: oldtown-firefox, dist: firefox, product: firefox-esr-latest-ssl }
+    env:
+      E2E_BROWSER: ${{ matrix.browser }}
+      OT_BIN_DIR: ${{ github.workspace }}/target/debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/extension/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: apps/extension/dist/${{ matrix.dist }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relais-et-cli
+          path: target/debug
+      - name: Relais et CLI
+        run: chmod +x target/debug/ot target/debug/ot-server
+      - name: npm ci
+        working-directory: apps/extension
+        run: npm ci
+      - name: Chromium
+        if: matrix.browser == 'chromium'
+        working-directory: apps/extension
+        run: npx playwright install --with-deps chromium
+      - name: Firefox
+        if: matrix.browser == 'firefox'
+        env:
+          URL: https://download.mozilla.org/?product=${{ matrix.product }}&os=linux64&lang=fr
+        run: |
+          curl -sSfL "$URL" | tar -xJ -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/firefox/firefox" --version
+          echo "FIREFOX_BIN=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+          echo "GECKODRIVER_BIN=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
+      - name: Validation de Mozilla
+        if: matrix.browser == 'firefox'
+        working-directory: apps/extension
+        run: npm run lint:firefox
+      - name: Parcours
+        working-directory: apps/extension
+        run: npm run e2e

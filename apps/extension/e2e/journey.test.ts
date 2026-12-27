@@ -1,0 +1,242 @@
+import path from 'node:path';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { StateView } from '../src/shared/api';
+import { eventually } from '../test/processes';
+import { type Browser, family, launch } from './browser';
+import { type Phone, TEXT, startPhone } from './phone';
+import { Session } from './session';
+import { type Site, startSite } from './site';
+
+const NAME = 'Navigateur';
+const chromium = family === 'chromium';
+
+let browser: Browser;
+let phone: Phone;
+let site: Site;
+let session: Session;
+let telephone = '';
+
+beforeAll(async () => {
+  [phone, site, browser] = await Promise.all([startPhone(), startSite(), launch()]);
+  session = new Session(browser);
+});
+
+afterAll(async () => {
+  await browser?.close();
+  site?.close();
+  await phone?.dispose();
+});
+
+describe(`parcours, ${family}`, () => {
+  it('l’installation ouvre l’accueil', async () => {
+    expect(await session.tab('welcome.html')).toBe('welcome.html');
+  });
+
+  it('se relie à un téléphone', async () => {
+    const offer = await session.ask<StateView>({
+      type: 'setup-offer',
+      serverUrl: phone.relayUrl,
+      name: NAME,
+      kind: 'laptop',
+    });
+    if (offer.pending?.kind !== 'offer') throw new Error('pas d’offre');
+    await phone.approve(offer.pending.text);
+    const state = await session.ready();
+    expect(state.group?.members.map((m) => m.name).sort()).toEqual([NAME, 'telephone']);
+    expect(state.relayAccess).toBe(true);
+    telephone = state.group?.members.find((m) => m.name === 'telephone')?.device_id ?? '';
+  });
+
+  it('avertit d’un texte reçu quand on regarde les réglages', async () => {
+    await session.showOwn('options.html');
+    await phone.send(NAME, 'bonjour été');
+    expect(await session.notified()).toMatchObject({ title: 'telephone', message: 'bonjour été' });
+  });
+
+  it('enregistre un fichier reçu sous son nom', async () => {
+    await phone.sendFile(NAME, phone.samples.archive);
+    const name = path.basename(phone.samples.archive);
+    const item = await session.received((i) => i.file?.name === name && !!i.file.cached);
+    await session.ask({ type: 'download-all', msgId: item.msgId });
+    expect((await session.downloaded(name)).url).toMatch(/^blob:/);
+    await browser.notifications();
+  });
+
+  it('un lien reçu s’ouvre, onglets OldTown oubliés derrière', async () => {
+    await session.show(site.at('travail'));
+    await phone.send(NAME, site.at('lien'));
+    expect(await session.tab(site.at('lien'))).toBe(site.at('lien'));
+    expect(await browser.notifications()).toEqual([]);
+    await session.closeTab(site.at('lien'));
+  });
+
+  it('un texte reçu ouvre la popup sur sa conversation', async () => {
+    await session.show(site.at('travail'));
+    await phone.send(NAME, 'pour la popup');
+    expect(await session.conversationInPopup('pour la popup')).toBe(true);
+    expect(await browser.notifications()).toEqual([]);
+    await session.closePopup();
+  });
+
+  it('le clic sur la notification d’un lien l’ouvre', async () => {
+    await session.showOwn('options.html');
+    await phone.send(NAME, site.at('clic'));
+    const { id, message } = await session.notified();
+    expect(message).toBe(`${site.at('clic')}\nCliquer pour ouvrir`);
+    await browser.clickNotification(id);
+    expect(await session.tab(site.at('clic'))).toBe(site.at('clic'));
+    await session.closeTab(site.at('clic'));
+  });
+
+  it('envoie un texte', async () => {
+    await session.ask({ type: 'send', text: 'depuis le navigateur', to: telephone });
+    await session.received((i) => i.body === 'depuis le navigateur' && i.pending === false);
+  });
+
+  it('un fichier déposé dans la conversation part', async () => {
+    await session.showOwn('index.html');
+    await browser.inTab(
+      `${browser.base}index.html`,
+      async () => {
+        const find = async <T extends Element>(selector: string): Promise<T> => {
+          for (;;) {
+            const found = document.querySelector<T>(selector);
+            if (found) return found;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        };
+        if (!document.querySelector('app-chat')) (await find<HTMLElement>('.band-item')).click();
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['contenu'], 'envoi été.txt', { type: 'text/plain' }));
+        const chat = await find('app-chat');
+        chat.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
+        await find('app-chat .pend');
+        (await find<HTMLElement>('app-chat button[aria-label="Envoyer"]')).click();
+      },
+      null,
+    );
+    const sent = await session.received((i) => !!i.outgoing && !!i.files && i.pending === false);
+    expect(sent.files?.map((f) => f.name)).toEqual(['envoi été.txt']);
+    await session.closeTab(`${browser.base}index.html`);
+  });
+
+  it.runIf(chromium)('un code reçu est annoncé, puis rempli par le raccourci', async () => {
+    await session.show(site.at('code'));
+    await phone.sendCode(NAME, '482913', true);
+    const { title, message } = await session.notified();
+    expect(title).toBe('Code 482913');
+    expect(message).toContain('Exemple (exemple.net)');
+    await browser.command('fill-otp');
+    const value = () =>
+      browser.inTab(site.at('code'), () => document.querySelector('input')?.value, null);
+    expect(await eventually('code rempli', async () => (await value()) || undefined)).toBe(
+      '482913',
+    );
+  });
+
+  it('l’expéditeur non vérifié d’un code est signalé', async () => {
+    await phone.sendCode(NAME, '135790', false);
+    expect((await session.notified()).message).toContain('Expéditeur non vérifié');
+  });
+
+  it('l’arrière-plan arrêté repart et reprend les messages', async () => {
+    await session.showOwn('options.html');
+    const before = await browser.backgroundStart();
+    await browser.stopBackground();
+    await phone.send(NAME, 'pendant la veille');
+    await session.ready();
+    await session.received((i) => i.body === 'pendant la veille');
+    expect(await browser.backgroundStart()).toBeGreaterThan(before);
+    await browser.notifications();
+  });
+
+  it.runIf(chromium)('un fichier reçu s’ouvre à son adresse, texte accentué lisible', async () => {
+    for (const file of [phone.samples.image, phone.samples.text]) {
+      await session.showOwn('options.html');
+      await phone.sendFile(NAME, file);
+      const name = path.basename(file);
+      const item = await session.received((i) => i.file?.name === name && !!i.file.cached);
+      await browser.clickNotification((await session.notified()).id);
+      const address = `f/${item.file?.blobId}/${encodeURIComponent(name)}`;
+      expect(await session.tab(`f/${item.file?.blobId}`)).toBe(address);
+      const shown = await browser.inTab(
+        browser.base + address,
+        () => ({
+          type: document.contentType,
+          width: document.images[0]?.naturalWidth ?? 0,
+          text: document.body.innerText,
+        }),
+        null,
+      );
+      if (file === phone.samples.image) expect(shown).toMatchObject({ width: 128 });
+      else expect(shown.text).toContain(TEXT);
+      await session.closeTab(browser.base + address);
+    }
+  });
+
+  it.runIf(chromium)('popup ouverte sur une conversation : rien ne la remplace', async () => {
+    const computer = await phone.pairComputer();
+    await eventually('second appareil', async () =>
+      (await session.state()).group?.members.some((m) => m.name === 'ordinateur'),
+    );
+    await browser.notifications();
+    await session.show(site.at('travail'));
+    await phone.send(NAME, 'du téléphone');
+    await session.conversationInPopup('du téléphone');
+    await computer.send(NAME, 'de l’ordinateur');
+    await computer.send(NAME, site.at('ordinateur'));
+    await session.received((i) => i.body === site.at('ordinateur'));
+    expect(await session.conversationInPopup('du téléphone')).toBe(true);
+    expect(await session.tabs()).not.toContain(site.at('ordinateur'));
+    expect(await browser.notifications()).toEqual([]);
+    await session.closePopup();
+  });
+
+  it.runIf(chromium)('le raccourci envoie le presse-papiers, et dit s’il est vide', async () => {
+    await session.showOwn('options.html');
+    const copy = (text: string) =>
+      browser.inTab(
+        `${browser.base}options.html`,
+        (text) => navigator.clipboard.writeText(text),
+        text,
+      );
+    await session.ask({ type: 'set-recipient', to: telephone });
+    await copy('collé été');
+    await browser.command('send-clipboard');
+    await session.received((i) => i.body === 'collé été' && !!i.outgoing);
+    await copy(' ');
+    await browser.command('send-clipboard');
+    expect(await session.notified()).toMatchObject({ title: 'Rien à envoyer' });
+  });
+
+  it.runIf(chromium)('« Enregistrer sous » d’un fichier reçu repart d’une copie', async () => {
+    const name = path.basename(phone.samples.text);
+    const { file } = await session.received((i) => i.file?.name === name);
+    const before = (await session.downloads()).length;
+    await browser.inPage(
+      (url) => void chrome.downloads.download({ url }).catch(() => undefined),
+      `${browser.base}f/${file?.blobId}/${encodeURIComponent(name)}`,
+    );
+    const urls = await eventually('copie enregistrée', async () => {
+      const all = await session.downloads();
+      return all.length > before && all.every((url) => url.startsWith('blob:')) && all;
+    });
+    expect(urls).toHaveLength(before + 1);
+  });
+
+  it.runIf(chromium)('les réglages ouvrent la page des raccourcis', async () => {
+    await session.showOwn('options.html');
+    await browser.inTab(
+      `${browser.base}options.html`,
+      () => {
+        const buttons = [...document.querySelectorAll('button')];
+        buttons.find((b) => /raccourci/i.test(b.innerText))?.click();
+      },
+      null,
+    );
+    const opened = await browser.inTab('chrome://extensions/shortcuts', () => location.href, null);
+    expect(opened).toBe('chrome://extensions/shortcuts');
+  });
+});

@@ -1,0 +1,68 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { launchChromium } from './chromium';
+import { launchFirefox } from './firefox';
+
+export type Family = 'chromium' | 'firefox';
+
+export interface Shown {
+  id: string;
+  title: string;
+  message: string;
+  buttons: string[];
+}
+
+export interface Browser {
+  readonly base: string;
+  inPage<A, T>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  inTab<A, T>(address: string, fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  notifications(): Promise<Shown[]>;
+  clickNotification(id: string): Promise<void>;
+  command(name: string): Promise<void>;
+  stopBackground(): Promise<void>;
+  backgroundStart(): Promise<number>;
+  close(): Promise<void>;
+}
+
+export interface Workspace {
+  extension: string;
+  downloads: string;
+  profile: string;
+}
+
+export const CONTROL_PAGE = 'send.html';
+
+export const family: Family = process.env['E2E_BROWSER'] === 'firefox' ? 'firefox' : 'chromium';
+
+const app = path.resolve(__dirname, '..');
+
+function workspace(): Workspace & { dir: string } {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ot-e2e-'));
+  const at = (name: string) => path.join(dir, name);
+  const built = family === 'firefox' ? 'dist/firefox' : 'dist/extension';
+  cpSync(path.join(app, built), at('extension'), { recursive: true });
+  const file = path.join(at('extension'), 'manifest.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  writeFileSync(file, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
+  return { dir, extension: at('extension'), downloads: at('downloads'), profile: at('profile') };
+}
+
+export async function launch(): Promise<Browser> {
+  const { dir, ...space } = workspace();
+  const clean = () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    const browser = await (family === 'firefox' ? launchFirefox : launchChromium)(space);
+    return {
+      ...browser,
+      close: async () => {
+        await browser.close();
+        clean();
+      },
+    };
+  } catch (e) {
+    clean();
+    throw e;
+  }
+}
