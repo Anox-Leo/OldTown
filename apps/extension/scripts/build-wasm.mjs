@@ -8,14 +8,13 @@ const root = path.resolve(app, '../..');
 const cargoHome = process.env.CARGO_HOME ?? path.join(homedir(), '.cargo');
 const rustflags = [
   `--remap-path-prefix=${root}=oldtown`,
-  `--remap-path-prefix=${cargoHome}=cargo`,
+  `--remap-path-prefix=${cargoHome}=cargo-home`,
 ].join('\x1f');
-const run = (cmd, args) =>
-  execFileSync(cmd, args, {
-    cwd: app,
-    stdio: 'inherit',
-    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags },
-  });
+const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags };
+if (process.platform !== 'win32') {
+  env.RUSTC_WRAPPER = path.join(app, 'scripts/rustc-reproducible.sh');
+}
+const run = (cmd, args) => execFileSync(cmd, args, { cwd: app, stdio: 'inherit', env });
 
 run('cargo', [
   'build',
