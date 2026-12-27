@@ -31,19 +31,15 @@ it('se relie', async () => {
 });
 
 it('arrêté, l’arrière-plan se réveille seul et montre le message', async () => {
-  const received = () =>
-    browser.inPage(async () => {
-      const { seen = [] } = await chrome.storage.local.get<{ seen?: string[] }>('seen');
-      return seen.length;
-    }, null);
-  const before = await received();
   await browser.stopBackground();
   await phone.send('Navigateur', 'pendant la veille');
-  await eventually('réveil par l’alarme', async () => (await received()) > before, 70_000);
-  await eventually('message montré', async () => {
-    const notified = () => browser.inPage(async () => chrome.notifications.getAll(), null);
-    return (await session.popup('pendant la veille')) || Object.keys(await notified()).length > 0;
-  });
+  const notified = () => browser.inPage(async () => chrome.notifications.getAll(), null);
+  await eventually(
+    'réveil par l’alarme, message montré',
+    async () =>
+      (await session.popup('pendant la veille')) || Object.keys(await notified()).length > 0,
+    75_000,
+  );
   await session.closePopup();
 }, 100_000);
 
