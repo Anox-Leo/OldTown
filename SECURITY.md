@@ -59,7 +59,7 @@ vulnerability*), not a public issue.
   admin frames only from admin devices; per-person quotas (devices, storage,
   send rate, pending messages, roster log); invitation tokens stored as
   SHA-256, single use, 48 h.
-- One-time codes from another person are never copied or filled
+- One-time codes from another person are never filled
   automatically, only from my own devices or a service.
 - Profile photos are end-to-end encrypted like messages, sent only to my
   own devices and to the people I am linked to, and bounded in size. "Read"
@@ -135,9 +135,8 @@ vulnerability*), not a public issue.
   WebCrypto.
 - The host running otp-relay holds a mailbox app password, which grants
   full access to the mailbox, not just to codes.
-- A received one-time code is copied to the clipboard, so it may land in an
-  OS clipboard history. A bridge sending to my devices (`--to`) holds my
-  group key; as a service (`--to-user`) it holds none.
+- An `ot otp-bridge` sending to my devices (`--to`) holds my group key; as a
+  service (`--to-user`) it holds none.
 - The admin is trusted for names and links: a person's name is the one the
   admin signed, and the relay host sees who is linked to whom.
 - An invitation sent by SMS or chat can be read by the operator until it is

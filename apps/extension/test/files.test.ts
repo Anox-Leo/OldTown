@@ -167,6 +167,24 @@ describe('fichiers entre l’extension et la CLI', () => {
     expect(keepThumbs(['a', 'b'], 4)).toEqual(['a', 'b']);
   });
 
+  it('sert un texte en annonçant son encodage', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-txt-'));
+    const src = path.join(dir, 'été.txt');
+    writeFileSync(src, 'Voilà, reçu : é è ç œ');
+    await phone.run('send', '--to', 'chrome', '--file', src);
+    const item = await eventually('texte copié', async () =>
+      (await engine.history()).find((i) => i.body === 'été.txt' && i.file?.cached),
+    );
+    expect(item.file?.mime).toBe('text/plain');
+    const res = await engine.fileResponse(item.file?.blobId ?? '', {
+      download: false,
+      range: null,
+    });
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(res.headers.get('content-security-policy')).toBe('sandbox');
+    expect(await res.text()).toBe('Voilà, reçu : é è ç œ');
+  });
+
   it('reçoit un fichier : copie chiffrée d’office, servi en clair par son adresse', async () => {
     const data = sample(300_000);
     const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-up-'));

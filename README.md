@@ -365,8 +365,8 @@ The admin sees who writes to you and when, never what.
 - **One-time codes** (optional): [otp-relay](tools/otp-relay/README.md)
   watches a mailbox over IMAP IDLE and publishes the codes it finds on a
   local Unix socket; `ot otp-bridge` reads them and sends each one,
-  encrypted, to my devices or to a person (only the main device notifies). The extension copies a
-  received code; it fills the page's code field by itself only when the
+  encrypted, to my devices or to a person (only the main device notifies).
+  The extension fills the page's code field by itself only when the
   sender is authenticated (DMARC), the active tab is on the sender's site
   (same registrable domain) and access to HTTPS pages was granted, in the
   settings or from the code's notification. Otherwise `Alt+Shift+O` fills

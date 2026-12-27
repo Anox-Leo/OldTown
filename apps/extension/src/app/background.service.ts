@@ -42,6 +42,7 @@ export class BackgroundService {
 
   private readonly briefs = inject(BriefMessages);
   private port?: chrome.runtime.Port;
+  private reconnected = false;
   private clock?: ReturnType<typeof setInterval>;
 
   connect(): void {
@@ -51,8 +52,9 @@ export class BackgroundService {
     this.clock ??= setInterval(() => this.now.set(Date.now()), CLOCK_MS);
     port.onMessage.addListener((push: Push) => {
       if (push.type === 'state') this.state.set(push.state);
-      else if (push.type === 'open') this.openChat.set(push.channel);
-      else if (push.type === 'person-joined') this.joined.set(push);
+      else if (push.type === 'open') {
+        if (!this.reconnected) this.openChat.set(push.channel);
+      } else if (push.type === 'person-joined') this.joined.set(push);
       else if (push.type === 'photos') this.photos.set(push.photos);
       else if (push.type === 'item')
         this.items.update((items) =>
@@ -61,6 +63,7 @@ export class BackgroundService {
     });
     port.onDisconnect.addListener(() => {
       this.port = undefined;
+      this.reconnected = true;
       setTimeout(() => this.connect(), 200);
     });
     void this.refreshHistory();

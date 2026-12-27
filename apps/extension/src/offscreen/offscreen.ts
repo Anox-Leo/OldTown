@@ -12,19 +12,11 @@ chrome.runtime.onMessage.addListener((msg: OffscreenMessage, sender, reply) => {
     return false;
   }
   const area = document.getElementById('clipboard') as HTMLTextAreaElement;
-  if (msg.type === 'copy') {
-    area.value = msg.text;
-    area.select();
-    const ok = document.execCommand('copy');
-    area.value = '';
-    reply(ok);
-  } else if (msg.type === 'read') {
-    area.value = '';
-    area.focus();
-    const text = document.execCommand('paste') ? area.value : null;
-    area.value = '';
-    reply(text);
-  }
+  area.value = '';
+  area.focus();
+  const text = document.execCommand('paste') ? area.value : null;
+  area.value = '';
+  reply(text);
   return false;
 });
 
