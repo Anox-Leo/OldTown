@@ -100,6 +100,12 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
       const page = await pageAt(`${base}options.html`);
       await run(page, (text) => navigator.clipboard.writeText(text), text);
     },
+    inFrame: async (address, fn, arg) => {
+      const frame = (await pageAt(address)).frames()[1];
+      if (!frame) throw new Error(`cadre absent : ${address}`);
+      return frame.evaluate(fn as (arg: unknown) => ReturnType<typeof fn>, arg);
+    },
+    press: async (address, ...keys) => (await pageAt(address)).keyboard.press(keys.join('+')),
     menu: () => Promise.reject(new Error('menu hors de portée de Playwright')),
     answer: () => Promise.reject(new Error('demande hors de portée de Playwright')),
     stopBackground: async () => {

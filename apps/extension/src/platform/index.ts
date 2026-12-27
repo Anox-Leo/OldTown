@@ -1,3 +1,4 @@
+import type { FileView } from '../shared/api';
 import { chromium } from './chromium';
 import { gecko } from './gecko';
 
@@ -7,6 +8,9 @@ export type PageData = 'address' | 'content';
 
 export interface Platform {
   fileTab(blobId: string, name: string): string;
+  fileSource(file: FileView): string | (() => Promise<string>);
+  downloadLink(blobId: string, name: string): string;
+  linkDownloads: boolean;
   openShortcuts(): Promise<void>;
   browserName(): string;
   mayRead(data: PageData): Promise<boolean>;

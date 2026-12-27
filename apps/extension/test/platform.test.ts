@@ -5,7 +5,8 @@ import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/
 import { chromium } from '../src/platform/chromium';
 import { chromiumBackground } from '../src/platform/chromium-background';
 import { gecko } from '../src/platform/gecko';
-import { downloadName, geckoBackground } from '../src/platform/gecko-background';
+import { geckoBackground } from '../src/platform/gecko-background';
+import { downloadName } from '../src/platform/gecko-download';
 import type { Item, OtpView } from '../src/shared/api';
 import { userError } from '../src/shared/user-error';
 
@@ -93,6 +94,7 @@ function shown(notify: ReturnType<typeof browser>['notify']): Record<string, unk
   return (notify.mock.calls as unknown[][])[0]?.[1] as Record<string, unknown>;
 }
 
+const received = { blobId: BLOB, name: 'a.pdf', mime: 'application/pdf', size: 2_000 };
 const base: Alert = { title: 'Alice', message: 'Bonjour' };
 
 beforeEach(() => void browser());
@@ -132,6 +134,18 @@ describe('Chromium', () => {
     );
   });
 
+  it('un fichier à enregistrer passe par son adresse, dans un onglet en arrière-plan', async () => {
+    const { tab } = browser();
+    expect(chromium.linkDownloads).toBe(true);
+    expect(chromium.downloadLink(BLOB, 'a.zip')).toBe(`f/${BLOB}/a.zip?dl=1`);
+    expect(chromium.fileSource(received)).toBe(`f/${BLOB}/a.pdf`);
+    await chromiumBackground.download(BLOB, 'a.zip');
+    expect(tab).toHaveBeenCalledWith({
+      url: `chrome-extension://x/f/${BLOB}/a.zip?dl=1`,
+      active: false,
+    });
+  });
+
   it.each([
     [
       'Chrome',
@@ -163,14 +177,14 @@ describe('Chromium', () => {
 
   it('un fichier disparu n’est pas enregistré', async () => {
     const { download } = browser();
-    await chromiumBackground.saveFile(BLOB, 'a.zip');
+    await chromiumBackground.saveFiles([{ blobId: BLOB, name: 'a.zip' }]);
     expect(download).not.toHaveBeenCalled();
   });
 
   it('un fichier enregistré garde un nom sûr, puis son adresse est libérée', async () => {
     const b = browser(vi.fn(async () => 'blob:copie'));
     chromiumBackground.start(host());
-    await chromiumBackground.saveFile(BLOB, 'a/b.zip');
+    await chromiumBackground.saveFiles([{ blobId: BLOB, name: 'a/b.zip' }]);
     expect(b.download).toHaveBeenCalledWith({ url: 'blob:copie', filename: 'a_b.zip' });
     b.onChanged.fire({ id: 7, state: { current: 'in_progress' } });
     expect(b.sendMessage).toHaveBeenCalledTimes(1);
@@ -221,7 +235,7 @@ describe('Chromium', () => {
   it('deux demandes simultanées ne créent qu’un document offscreen', async () => {
     const b = browser(vi.fn(async () => 'blob:copie'));
     await Promise.all([
-      chromiumBackground.saveFile(BLOB, 'a.zip'),
+      chromiumBackground.saveFiles([{ blobId: BLOB, name: 'a.zip' }]),
       chromiumBackground.readClipboard(),
     ]);
     expect(b.createDocument).toHaveBeenCalledOnce();
@@ -302,18 +316,54 @@ describe('Firefox', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
     geckoBackground.start(host());
-    await geckoBackground.saveFile(BLOB, 'a/b.zip');
+    await geckoBackground.saveFiles([{ blobId: BLOB, name: 'a/b.zip' }]);
     expect(b.download).toHaveBeenCalledWith({ url: 'blob:copie', filename: 'a_b.zip' });
     expect(revoke).not.toHaveBeenCalled();
     b.onChanged.fire({ id: 7, state: { current: 'complete' } });
     expect(revoke).toHaveBeenCalledWith('blob:copie');
   });
 
+  it('un fichier reçu s’ouvre dans la visionneuse, et s’enregistre sans onglet', async () => {
+    const b = browser();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    geckoBackground.start(host());
+    expect(gecko.linkDownloads).toBe(false);
+    expect(gecko.fileTab(BLOB, 'a.pdf')).toBe(`chrome-extension://x/view.html#${BLOB}`);
+    expect(gecko.downloadLink(BLOB, 'a.pdf')).toBe(`view.html#${BLOB}`);
+    await geckoBackground.download(BLOB, 'a.zip');
+    expect(b.download).toHaveBeenCalledWith({ url: 'blob:copie', filename: 'a.zip' });
+    expect(b.tab).not.toHaveBeenCalled();
+  });
+
+  it('une image de la conversation prend le type annoncé, jamais celui du contenu', async () => {
+    const content = new Blob(['<svg/>'], { type: 'image/svg+xml' });
+    const send = vi.fn(async (): Promise<unknown> => ({ ok: true, value: content }));
+    browser(send);
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:image');
+    const source = gecko.fileSource({ ...received, mime: 'image/PNG' });
+    expect(send).not.toHaveBeenCalled();
+    expect(typeof source === 'function' && (await source())).toBe('blob:image');
+    expect(send).toHaveBeenCalledWith({ type: 'file', blobId: BLOB });
+    expect((create.mock.calls[0]?.[0] as Blob).type).toBe('image/png');
+    send.mockResolvedValue({ ok: false, error: 'disparu', kind: 'file_expired' });
+    await expect((source as () => Promise<string>)()).rejects.toThrow('disparu');
+  });
+
   it('un fichier disparu n’est pas enregistré', async () => {
     const { download } = browser();
     geckoBackground.start(host({ file: async () => new Response('', { status: 404 }) }));
-    await geckoBackground.saveFile(BLOB, 'a.zip');
+    const save = geckoBackground.saveFiles([{ blobId: BLOB, name: 'a.zip' }]);
+    await expect(save).rejects.toMatchObject({ kind: 'file_expired' });
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it('un fichier illisible, demandé par une notification, en donne une autre', async () => {
+    const { download, notify } = browser();
+    const file = () => Promise.reject(new Error('illisible'));
+    geckoBackground.start(host({ file }));
+    await geckoBackground.download(BLOB, 'a.zip');
+    expect(download).not.toHaveBeenCalled();
+    expect(shown(notify)['title']).toBe('OldTown : enregistrement impossible');
   });
 
   it('un fichier illisible n’arrête pas les suivants', async () => {
@@ -323,11 +373,10 @@ describe('Firefox', () => {
       .fn<BackgroundHost['file']>()
       .mockRejectedValueOnce(new Error('illisible'))
       .mockResolvedValue(new Response('contenu'));
-    const started = host({ file });
-    geckoBackground.start(started);
-    for (const name of ['a.zip', 'b.zip']) await geckoBackground.saveFile(BLOB, name);
+    geckoBackground.start(host({ file }));
+    const both = ['a.zip', 'b.zip'].map((name) => ({ blobId: BLOB, name }));
+    await expect(geckoBackground.saveFiles(both)).rejects.toThrow('illisible');
     expect(download.mock.calls).toEqual([[{ url: 'blob:copie', filename: 'b.zip' }]]);
-    expect(started.log).toHaveBeenCalledOnce();
   });
 
   it('un téléchargement refusé libère l’adresse', async () => {
@@ -336,7 +385,19 @@ describe('Firefox', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
     geckoBackground.start(host());
-    await expect(geckoBackground.saveFile(BLOB, 'a.zip')).rejects.toThrow('refusé');
+    await expect(geckoBackground.saveFiles([{ blobId: BLOB, name: 'a.zip' }])).rejects.toThrow(
+      'refusé',
+    );
+    expect(revoke).toHaveBeenCalledWith('blob:copie');
+  });
+
+  it('annuler la fenêtre d’enregistrement n’est pas une panne, et libère l’adresse', async () => {
+    const b = browser();
+    b.download.mockRejectedValue(new Error('Download canceled by the user'));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copie');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+    geckoBackground.start(host());
+    await geckoBackground.saveFiles([{ blobId: BLOB, name: 'a.zip' }]);
     expect(revoke).toHaveBeenCalledWith('blob:copie');
   });
 
@@ -375,7 +436,7 @@ const file: Item = {
   ...text,
   kind: 'file',
   body: '',
-  file: { blobId: BLOB, name: 'a.pdf', mime: 'application/pdf', size: 2_000 },
+  file: received,
 };
 const otp: OtpView = {
   display: '482 913',

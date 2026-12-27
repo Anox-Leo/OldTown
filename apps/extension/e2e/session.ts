@@ -6,6 +6,7 @@ import type { Phone } from './phone';
 export interface Download {
   path: string;
   url: string;
+  mime: string | undefined;
 }
 
 export class Session {
@@ -110,6 +111,19 @@ export class Session {
     );
   }
 
+  async agree(page: string, accept: boolean): Promise<void> {
+    const address = this.browser.base + page;
+    await eventually('bouton prêt', () =>
+      this.browser.inTab(
+        address,
+        () => !document.querySelector<HTMLButtonElement>('#go')?.disabled,
+        null,
+      ),
+    );
+    await this.browser.click(address, '#go');
+    await this.browser.answer(accept);
+  }
+
   popup(text: string): Promise<boolean> {
     return this.browser.inPage((text) => {
       const popup = chrome.extension.getViews({ type: 'popup' })[0];
@@ -129,6 +143,40 @@ export class Session {
     );
   }
 
+  async openChat(): Promise<void> {
+    await eventually('conversation', () =>
+      this.browser.inTab(
+        `${this.browser.base}index.html`,
+        () => {
+          if (document.querySelector('app-chat')) return true;
+          document.querySelector<HTMLElement>('.band-item')?.click();
+          return false;
+        },
+        null,
+      ),
+    );
+  }
+
+  async dropInChat(name: string, source: string): Promise<void> {
+    await this.openChat();
+    const chat = `${this.browser.base}index.html`;
+    await this.browser.inTab(
+      chat,
+      async ({ name, source }) => {
+        const content = await (await fetch(source)).blob();
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([content], name, { type: content.type }));
+        const drop = new DragEvent('drop', { dataTransfer, bubbles: true });
+        document.querySelector('app-chat')?.dispatchEvent(drop);
+      },
+      { name, source },
+    );
+    await eventually('fichier prêt', () =>
+      this.browser.inTab(chat, () => !!document.querySelector('app-chat .pend'), null),
+    );
+    await this.browser.click(chat, 'app-chat button[aria-label="Envoyer"]');
+  }
+
   downloads(): Promise<string[]> {
     return this.browser.inPage(
       async () => (await chrome.downloads.search({})).map((d) => d.url),
@@ -141,7 +189,7 @@ export class Session {
       this.browser.inPage(async (name) => {
         const done = await chrome.downloads.search({ state: 'complete' });
         const file = done.find((d) => d.filename.split(/[\\/]/).at(-1)?.normalize() === name);
-        return file && { path: file.filename, url: file.url };
+        return file && { path: file.filename, url: file.url, mime: file.mime };
       }, name),
     );
   }

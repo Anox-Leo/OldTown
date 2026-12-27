@@ -17,7 +17,7 @@ import { opensWelcome } from '../shared/onboarding';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
-import { AUTO_CACHE_MAX, fileUrl, isViewable } from '../shared/files';
+import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
 import { failedAlert, fileAction, foreignOtpAlert, isWebLink, itemAlert, otpAlert } from './alerts';
 import { type OwnPage, onArrival, watchedPage } from './arrival';
@@ -27,7 +27,7 @@ import { type KeyValue, IndexedDbKeySource } from './secrets';
 import { type ManifestIdentity, Updater } from './updater';
 import { BADGE } from '../shared/tokens';
 import { LONG_OUTAGE_MS, badge, totalUnread } from '../app/devices';
-import { detailOf } from '../shared/failure';
+import { OtFailure, detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 
 const KEEPALIVE_ALARM = 'keepalive';
@@ -324,6 +324,10 @@ async function handle(req: Request): Promise<unknown> {
       });
     case 'download-all':
       return downloadAll(e, req.msgId);
+    case 'file':
+      return receivedFile(e, req.blobId);
+    case 'save-file':
+      return saveReceived(e, req.msgId, req.blobId);
     case 'send-post':
       await e.setRecipient(req.to);
       return e.sendPost(req.text, req.files, req.to);
@@ -766,13 +770,8 @@ async function openFileItem(e: Engine, item: Item): Promise<void> {
     await showExtension();
     return;
   }
-  const download = action === 'download';
-  await chrome.tabs.create({
-    url: download
-      ? fileUrl(file.blobId, file.name, true)
-      : platform.fileTab(file.blobId, file.name),
-    active: !download,
-  });
+  if (action === 'download') await background.download(file.blobId, file.name);
+  else await chrome.tabs.create({ url: platform.fileTab(file.blobId, file.name) });
 }
 
 async function openNotified(id: string): Promise<void> {
@@ -826,7 +825,20 @@ async function grantOtp(): Promise<void> {
   });
 }
 
+async function receivedFile(e: Engine, blobId: string): Promise<Blob> {
+  const response = await e.fileResponse(blobId, { download: false, range: null });
+  if (!response.ok) throw new OtFailure('file_expired', await response.text());
+  return response.blob();
+}
+
+async function saveReceived(e: Engine, msgId: string, blobId: string): Promise<void> {
+  await e.cacheFile(msgId, blobId);
+  const item = await e.item(msgId);
+  const file = item && filesOf(item).find((f) => f.blobId === blobId);
+  if (file && !file.error) await background.saveFiles([file]);
+}
+
 async function downloadAll(e: Engine, msgId: string): Promise<void> {
   const item = await e.item(msgId);
-  for (const f of item ? filesOf(item) : []) await background.saveFile(f.blobId, f.name);
+  await background.saveFiles(item ? filesOf(item) : []);
 }

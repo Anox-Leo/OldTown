@@ -40,7 +40,7 @@ import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
 import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
-import { AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
+import { FILE_GONE, AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
 import {
   type ClientEvent,
   type ClientStorage,
@@ -158,6 +158,7 @@ export class Engine {
   private transfers?: Transfers;
   private readonly progress = new Map<string, TransferView>();
   private readonly running = new Set<string>();
+  private readonly caching = new Map<string, Promise<void>>();
   private readonly keeping = new Set<string>();
   private relayAccess = true;
   private writes: Promise<void> = Promise.resolve();
@@ -1387,7 +1388,16 @@ export class Engine {
     const item = await this.item(msgId);
     const file = item && filesOf(item).find((f) => blobId === undefined || f.blobId === blobId);
     const key = item?.files ? (file?.blobId ?? msgId) : msgId;
-    if (!file || file.cached || this.running.has(key)) return;
+    if (!file || file.cached) return;
+    let caching = this.caching.get(key);
+    if (!caching) {
+      caching = this.receiveFile(msgId, file, key).finally(() => this.caching.delete(key));
+      this.caching.set(key, caching);
+    }
+    await caching;
+  }
+
+  private async receiveFile(msgId: string, file: FileView, key: string): Promise<void> {
     if (!(await this.refreshRelayAccess())) {
       await this.updateFile(msgId, noRelayAccess(), file.blobId);
       return;
@@ -1431,7 +1441,7 @@ export class Engine {
     opts: { download: boolean; range: string | null },
   ): Promise<Response> {
     const notFound = () =>
-      new Response('Fichier inconnu ou expiré : il n’est plus sur cet appareil.', {
+      new Response(FILE_GONE, {
         status: 404,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });

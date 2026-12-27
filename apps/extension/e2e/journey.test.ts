@@ -45,15 +45,6 @@ async function filled(code: string): Promise<void> {
   });
 }
 
-async function agree(page: string, accept: boolean): Promise<void> {
-  const address = browser.base + page;
-  await eventually('bouton prêt', () =>
-    browser.inTab(address, () => !document.querySelector<HTMLButtonElement>('#go')?.disabled, null),
-  );
-  await browser.click(address, '#go');
-  await browser.answer(accept);
-}
-
 describe(`parcours, ${family}`, () => {
   it('l’installation ouvre l’accueil', async () => {
     expect(await session.tab('welcome.html')).toBe('welcome.html');
@@ -118,28 +109,7 @@ describe(`parcours, ${family}`, () => {
   it('un fichier déposé dans la conversation part', async () => {
     await session.showOwn('index.html');
     const drop = () =>
-      browser.inTab(
-        `${browser.base}index.html`,
-        async () => {
-          const find = async <T extends Element>(selector: string): Promise<T> => {
-            for (;;) {
-              const found = document.querySelector<T>(selector);
-              if (found) return found;
-              await new Promise((resolve) => setTimeout(resolve, 50));
-            }
-          };
-          if (!document.querySelector('app-chat')) (await find<HTMLElement>('.band-item')).click();
-          const dataTransfer = new DataTransfer();
-          dataTransfer.items.add(
-            new File(['contenu été'], 'envoi été.txt', { type: 'text/plain' }),
-          );
-          const chat = await find('app-chat');
-          chat.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
-          await find('app-chat .pend');
-          (await find<HTMLElement>('app-chat button[aria-label="Envoyer"]')).click();
-        },
-        null,
-      );
+      session.dropInChat('envoi été.txt', 'data:text/plain,contenu%20%C3%A9t%C3%A9');
     const content = await phone.receivedFile('envoi été.txt', drop);
     expect(content.toString('utf8')).toBe('contenu été');
     const sent = await session.received((i) => !!i.outgoing && !!i.files && i.pending === false);
@@ -169,7 +139,7 @@ describe(`parcours, ${family}`, () => {
     }
     await browser.clickNotification(id);
     const page = 'send.html?grant=otp';
-    await agree(page, true);
+    await session.agree(page, true);
     await session.closed(page);
   });
 
@@ -192,7 +162,7 @@ describe(`parcours, ${family}`, () => {
     await browser.command('send-page');
     if (!chromium) {
       const page = 'send.html?page=';
-      await agree(page, false);
+      await session.agree(page, false);
       const status = () =>
         browser.inTab(
           browser.base + page,
@@ -201,7 +171,7 @@ describe(`parcours, ${family}`, () => {
         );
       await eventually('refus dit', async () => (await status()) === 'Rien n’est parti.');
       expect((await session.ask<Item[]>({ type: 'history' })).some(sent)).toBe(false);
-      await agree(page, true);
+      await session.agree(page, true);
       await session.closed(page);
     }
     await session.received(sent);

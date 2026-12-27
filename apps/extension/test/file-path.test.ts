@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { filePath, parseFilePath, saveName } from '../src/shared/files';
+import { familyOf, filePath, parseFilePath, saveName } from '../src/shared/files';
 
 const BLOB = 'blob_01J9Z3R7XK2M4N6P8Q0R2S4T6V';
 const at = (path: string) => new URL(`chrome-extension://abc${path}`);
@@ -26,5 +26,23 @@ describe('adresse d’un fichier reçu (B2 : « Enregistrer sous »)', () => {
     expect(saveName('...')).toBe('fichier');
     expect(parseFilePath(at(`/f/${BLOB}/`))?.name).toBe(BLOB);
     expect(parseFilePath(at(`/f/${BLOB}/%E0%A4%A`))?.name).toBe(BLOB);
+  });
+});
+
+describe('affichage d’un fichier reçu', () => {
+  it.each([
+    ['image/png', 'image'],
+    ['IMAGE/JPEG', 'image'],
+    ['application/pdf', 'pdf'],
+    ['text/plain', 'text'],
+    ['audio/mpeg', 'audio'],
+    ['video/mp4', 'video'],
+    ['image/svg+xml', undefined],
+    ['text/html', undefined],
+    ['text/plain; charset=utf-8', undefined],
+    ['application/zip', undefined],
+    ['', undefined],
+  ])('%j : %s', (mime, family) => {
+    expect(familyOf(mime)).toBe(family);
   });
 });

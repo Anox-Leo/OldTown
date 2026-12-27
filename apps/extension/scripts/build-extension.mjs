@@ -16,7 +16,9 @@ const { metafile } = await build({
   entryPoints: {
     background: path.join(app, 'src/background/main.ts'),
     send: path.join(app, 'src/pages/send.ts'),
-    ...(gecko ? {} : { offscreen: path.join(app, 'src/offscreen/offscreen.ts') }),
+    ...(gecko
+      ? { view: path.join(app, 'src/pages/view.ts') }
+      : { offscreen: path.join(app, 'src/offscreen/offscreen.ts') }),
   },
   outdir: dist,
   bundle: true,
@@ -32,7 +34,7 @@ const { metafile } = await build({
 
 mkdirSync(path.join(dist, 'wasm'), { recursive: true });
 copyFileSync(path.join(app, 'src/wasm/ot_wasm_bg.wasm'), path.join(dist, 'wasm/ot_wasm_bg.wasm'));
-for (const page of ['send.html', 'page.css']) {
+for (const page of ['send.html', 'page.css', ...(gecko ? ['view.html', 'view.css'] : [])]) {
   copyFileSync(path.join(app, 'src/pages', page), path.join(dist, page));
 }
 copyFileSync(path.join(app, 'src/tokens.css'), path.join(dist, 'tokens.css'));

@@ -11,6 +11,11 @@ const FILE_HINT = {
   popup: 'Cliquer pour voir dans OldTown',
 };
 
+export const SAVE_FAILED: Alert = {
+  title: 'OldTown : enregistrement impossible',
+  message: 'Ce fichier n’est plus disponible.',
+};
+
 export function isWebLink(item: Item): boolean {
   return item.kind === 'link' && /^https?:\/\//i.test(item.body);
 }

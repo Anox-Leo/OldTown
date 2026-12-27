@@ -1,5 +1,8 @@
-import type { AlertAction, BackgroundHost, BackgroundPlatform } from './background';
-import { saveName } from '../shared/files';
+import type { AlertAction, BackgroundHost, BackgroundPlatform, SavedFile } from './background';
+import { geckoDownload } from './gecko-download';
+import { SAVE_FAILED } from '../background/alerts';
+import { OtFailure } from '../shared/failure';
+import { FILE_GONE } from '../shared/files';
 
 const CLICK: Record<AlertAction, string> = {
   'grant-otp': 'Cliquer pour remplir les codes d’office',
@@ -7,7 +10,6 @@ const CLICK: Record<AlertAction, string> = {
   retry: 'Cliquer pour réessayer',
 };
 const ACTION_KEY = 'action:';
-const REFUSED_EXTENSION = /\.(desktop|lnk|local|scf|url)$/i;
 
 const saving = new Map<number, string>();
 let host: BackgroundHost | undefined;
@@ -44,14 +46,18 @@ export const geckoBackground: BackgroundPlatform = {
     });
   },
 
-  async saveFile(blobId, name) {
-    const url = await copyOf(blobId);
-    if (!url) return;
+  async saveFiles(files) {
+    const failures: unknown[] = [];
+    for (const file of files) await save(file).catch((e: unknown) => failures.push(e));
+    if (failures.length > 0) throw failures[0];
+  },
+
+  async download(blobId, name) {
     try {
-      saving.set(await chrome.downloads.download({ url, filename: downloadName(name) }), url);
+      await save({ blobId, name });
     } catch (e) {
-      URL.revokeObjectURL(url);
-      throw e;
+      host?.log('enregistrement d’un fichier reçu', e);
+      await geckoBackground.notify(crypto.randomUUID(), SAVE_FAILED);
     }
   },
 };
@@ -64,21 +70,15 @@ async function clicked(host: BackgroundHost, id: string): Promise<void> {
   await host.acted(id, action);
 }
 
-async function copyOf(blobId: string): Promise<string | undefined> {
+async function save({ blobId, name }: SavedFile): Promise<void> {
+  const file = await host?.file(blobId, { download: true, range: null });
+  if (!file?.ok) throw new OtFailure('file_expired', FILE_GONE);
+  const url = URL.createObjectURL(await file.blob());
+  let id: number | undefined;
   try {
-    const file = await host?.file(blobId, { download: true, range: null });
-    return file?.ok ? URL.createObjectURL(await file.blob()) : undefined;
-  } catch (e) {
-    host?.log('lecture d’un fichier reçu', e);
-    return undefined;
+    id = await geckoDownload(url, name);
+  } finally {
+    if (id === undefined) URL.revokeObjectURL(url);
+    else saving.set(id, url);
   }
-}
-
-export function downloadName(name: string): string {
-  const clean = saveName(name)
-    .replace(/[\p{Cf}\p{Cs}\p{Co}\p{Cn}]/gu, '')
-    .replace(/[\s\p{Z}]/gu, ' ')
-    .replace(/^[. ]+|[. ]+$/g, '')
-    .replace(/\.[^.]*$/, (extension) => extension.replaceAll(' ', ''));
-  return clean.replace(REFUSED_EXTENSION, '$&_') || 'fichier';
 }

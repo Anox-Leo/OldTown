@@ -26,10 +26,10 @@ l'interface.
   Firefox est dans `src/platform/`, choisi à la construction par la
   constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
   code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
-  l'arrière-plan (`fileTab`, `openShortcuts`, `browserName`, `mayRead`,
+  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `openShortcuts`, `browserName`, `mayRead`,
   `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
   écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
-  `saveFile`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
+  `saveFiles`, `download`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
   (`no-restricted-syntax`) y refuse `GECKO`, `chrome.offscreen`,
   `notifications.create`, `navigator.userAgent` et les adresses `chrome://`. `notify` prend une `Alert` : sur
   Firefox jamais de `buttons` ni de `contextMessage`, qui feraient refuser
@@ -43,11 +43,12 @@ l'interface.
   menu ou dans une page ; un raccourci clavier ne peut pas afficher la
   demande, il ouvre `send.html?page=…`. `permissions.request()` ne suit
   jamais un `await`. Firefox refuse aussi d'enregistrer un nom qu'il corrigerait (`downloadName`).
+  Il abandonne aussi, sans erreur, le téléchargement d'un gros `blob:` lancé par un
+  lien : passer par `geckoDownload`.
   `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
   `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
   `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est
-  pas publié : la page `view.html`, qui affichera un fichier reçu, manque
-  encore.
+  pas publié.
 - **Build** : `npm run build` = WebAssembly (`cargo build --profile wasm`
   puis `wasm-bindgen --target web`), `ng build` (popup `index.html`,
   réglages `options.html`, administration `admin.html`, accueil
@@ -254,7 +255,15 @@ l'interface.
   service worker et échoue ; `downloads.onCreated` annule et efface ce
   téléchargement, le document offscreen relit le fichier par le service
   worker et en fait un `blob:`, relancé avec `saveAs` puis révoqué à la
-  fin (note 0087). Les requêtes HTTP
+  fin (note 0087). **Firefox** n'a pas d'événement `fetch` : un fichier reçu
+  s'ouvre dans `view.html#<blob_id>` (`src/pages/view.ts`), qui demande un
+  `Blob` par message (`file`, même `fileResponse`, même contrôle) et le
+  montre dans une balise choisie d'après le type annoncé (`familyOf`),
+  jamais d'après le contenu : texte par `textContent` (2 Mo au plus), rien
+  pour le HTML ni le SVG. Télécharger ne passe pas par un lien
+  (`platform.linkDownloads`) mais par `save-file`. Dans la conversation,
+  `appFileSrc` (`file-src.ts`) demande l'original quand la photo devient
+  visible et libère son `blob:` à la fermeture. Les requêtes HTTP
   vers le relais demandent la permission de son origine
   (`optional_host_permissions`) ; une image qu'un site ne laisse pas lire,
   celle de son seul domaine. Une demande de permission se fait toujours
@@ -311,7 +320,8 @@ l'interface.
   `FIREFOX_BIN` et `GECKODRIVER_BIN`). `journey.test.ts` est commun aux
   deux familles ; `hold.test.ts` vérifie que la connexion tient sans
   activité, alarme retirée (45 s, `E2E_IDLE_SECONDS` pour un essai long,
-  `E2E_WITH_ALARM=1` pour garder l'alarme) ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
+  `E2E_WITH_ALARM=1` pour garder l'alarme) ; `viewer.test.ts` la
+  visionneuse de Firefox ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
   autrement : notifications affichées et cliquées, raccourcis, arrêt de
   l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
   notifications : une notification refusée par Firefox n'y arrive pas. La

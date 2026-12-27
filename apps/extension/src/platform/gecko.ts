@@ -1,3 +1,4 @@
+import type { Reply } from '../shared/api';
 import type { PageData, Platform } from './index';
 
 declare const browser: { commands: { openShortcutSettings(): Promise<void> } };
@@ -9,6 +10,15 @@ const CONSENT: Record<PageData, string> = {
 
 export const gecko: Platform = {
   fileTab: (blobId) => chrome.runtime.getURL(`view.html#${blobId}`),
+  fileSource:
+    ({ blobId, mime }) =>
+    async () => {
+      const reply = (await chrome.runtime.sendMessage({ type: 'file', blobId })) as Reply<Blob>;
+      if (!reply.ok) throw new Error(reply.error);
+      return URL.createObjectURL(new Blob([reply.value], { type: mime.toLowerCase() }));
+    },
+  downloadLink: (blobId) => `view.html#${blobId}`,
+  linkDownloads: false,
   openShortcuts: () => browser.commands.openShortcutSettings(),
   browserName: () => 'Firefox',
   mayRead: (data) => chrome.permissions.contains(consent(data)),
