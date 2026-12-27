@@ -42,6 +42,25 @@ module.exports = defineConfig([
     rules: { 'local/no-comments': 'error' },
   },
   {
+    files: ['src/**/*.ts'],
+    ignores: ['src/platform/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          'Identifier[name="GECKO"]',
+          'MemberExpression[object.name="chrome"][property.name="offscreen"]',
+          'CallExpression[callee.object.property.name="notifications"][callee.property.name="create"]',
+          'Literal[value=/^chrome:/]',
+          'TemplateElement[value.raw=/^chrome:/]',
+        ].map((selector) => ({
+          selector,
+          message: 'Ce qui dépend du navigateur va dans src/platform/.',
+        })),
+      ],
+    },
+  },
+  {
     files: ['**/*.html'],
     extends: [angular.configs.templateRecommended, angular.configs.templateAccessibility],
     rules: {},

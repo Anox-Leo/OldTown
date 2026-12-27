@@ -17,14 +17,35 @@ l'interface.
   `src/app/` (popup, réglages et administration, Angular ; page d'accueil
   dans `src/app/welcome/`), `src/shared/` (`api.ts` messages
   interface ↔ service worker, `files.ts` adresses des fichiers reçus,
-  `opfs.ts` fichiers, `origins.ts` permissions d'hôte), `src/wasm/` (liaisons générées par
+  `opfs.ts` fichiers, `origins.ts` permissions d'hôte), `src/platform/` (ce
+  qui dépend du navigateur, voir plus bas), `src/wasm/` (liaisons générées par
   `npm run wasm`, **jamais versionnées**), `test/` (tests du service worker sous Node),
-  `manifest.json`, `scripts/` (build).
+  `manifest.json`, `manifest.firefox.json`, `scripts/` (build).
+- **Deux familles de navigateurs** : tout ce qui diffère entre Chromium et
+  Firefox est dans `src/platform/`, choisi à la construction par la
+  constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
+  code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
+  l'arrière-plan (`fileTab`, `openShortcuts`, `browserName`) ;
+  `background.ts` l'arrière-plan seul (`start` pose les écouteurs propres au
+  navigateur, `readClipboard`, `notify`, `saveFile`), pour que la popup
+  n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
+  (`no-restricted-syntax`) y refuse `GECKO`, `chrome.offscreen`,
+  `notifications.create` et les adresses `chrome:`. `notify` prend une `Alert` : sur
+  Firefox jamais de `buttons` ni de `contextMessage`, qui feraient refuser
+  ou perdre le texte ; l'avertissement passe en tête du message.
+  `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
+  `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
+  `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est
+  pas publié : la page `view.html`, qui affichera un fichier reçu, manque
+  encore.
 - **Build** : `npm run build` = WebAssembly (`cargo build --profile wasm`
   puis `wasm-bindgen --target web`), `ng build` (popup `index.html`,
   réglages `options.html`, administration `admin.html`, accueil
   `welcome.html`, copies d'`index.html`), puis esbuild pour `background.js`,
   `offscreen.js` et `send.js`. Résultat non empaqueté : `dist/extension`.
+  `npm run build:firefox` : `dist/firefox`, sans `offscreen`. Les deux
+  échouent si un paquet contient du code de l'autre famille
+  (`build-extension.mjs`).
   `npm run deploy -- <dossier>` (`scripts/deploy.sh`) construit et copie
   dans le dossier chargé par le navigateur (jamais de chemin personnel dans
   le dépôt : dossier en argument ou `OT_EXT_DIR`). Prérequis :
@@ -266,6 +287,7 @@ l'interface.
   (`vitest.worker.config.mts` : golden, vecteurs, stockage, et
   `test/otp.test.ts` sous jsdom, `test/relay.test.ts` et
   `test/design.test.ts` (couleurs, signe, icônes),
+  `test/platform.test.ts` (les deux familles, faux `chrome`),
   `test/files.test.ts` et `test/people.test.ts` (étape 10 : admin,
   invitée) contre un vrai `ot-server`
   avec la CLI `ot` comme parrain : binaires de `target/debug`, ou
