@@ -102,6 +102,7 @@ export interface EngineDeps {
   timing?: Partial<Timing>;
   transferTiming?: Partial<TransferTiming>;
   relayAllowed?(serverUrl: string): Promise<boolean>;
+  stayAwake?(): void;
   anyNetwork?: boolean;
   log?(message: string, error?: unknown): void;
 }
@@ -457,6 +458,7 @@ export class Engine {
       onEventLost: () => void this.setLostItems(this.lostItems + 1),
       afterDeliver: () => this.people.afterDeliver(),
       authRetryDelay: () => this.authRetryDelay(),
+      stayAwake: this.deps.stayAwake,
       webSocket: this.deps.webSocket,
       timing: this.deps.timing,
       log: this.deps.log,

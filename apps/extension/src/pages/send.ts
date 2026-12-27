@@ -1,3 +1,4 @@
+import { platform } from '../platform';
 import {
   type Item,
   type Reply,
@@ -25,6 +26,7 @@ followTheme();
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 const image = params.get('image');
+const page = params.get('page');
 const grantRelay = params.get('grant') === 'relay';
 const grantOtp = params.get('grant') === 'otp';
 
@@ -75,8 +77,7 @@ function failure(kind: ErrorKind, detail: string): OtFailure {
   return new OtFailure(kind, detail);
 }
 
-async function grant(origins: string[]): Promise<boolean> {
-  if (await chrome.permissions.contains({ origins })) return true;
+function grant(origins: string[]): Promise<boolean> {
   return chrome.permissions.request({ origins });
 }
 
@@ -156,6 +157,32 @@ async function main(): Promise<void> {
         window.close();
       } catch (e) {
         fail(e, 'grant');
+      }
+    };
+    return;
+  }
+
+  if (page) {
+    $('title').textContent = 'Envoyer la page';
+    $('ask').textContent = 'Autoriser OldTown à lire l’adresse des pages que vous envoyez ?';
+    $('ask').hidden = false;
+    files.hidden = true;
+    go.textContent = 'Autoriser et envoyer';
+    go.disabled = false;
+    go.onclick = async () => {
+      go.disabled = true;
+      clearError();
+      $('status').textContent = '';
+      try {
+        if (!(await platform.askToRead('address'))) {
+          $('status').textContent = 'Rien n’est parti.';
+          go.disabled = false;
+          return;
+        }
+        await request({ type: 'send', text: page, to: select.value });
+        window.close();
+      } catch (e) {
+        fail(e, 'send');
       }
     };
     return;

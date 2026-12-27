@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Alert, BackgroundHost } from '../src/platform/background';
+import { itemAlert, otpAlert } from '../src/background/alerts';
+import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/background';
 import { chromium } from '../src/platform/chromium';
 import { chromiumBackground } from '../src/platform/chromium-background';
 import { gecko } from '../src/platform/gecko';
 import { downloadName, geckoBackground } from '../src/platform/gecko-background';
+import type { Item, OtpView } from '../src/shared/api';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -19,6 +21,9 @@ const event = () => {
 function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
   const onCreated = event();
   const onChanged = event();
+  const onClicked = event();
+  const onButtonClicked = event();
+  const session = new Map<string, unknown>();
   const persist = vi.fn(async () => true);
   const calls = {
     persist,
@@ -30,6 +35,9 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
     createDocument: vi.fn(async () => undefined),
     shortcuts: vi.fn(async () => undefined),
     fetch: vi.fn(),
+    request: vi.fn(async () => true),
+    contains: vi.fn(async () => false),
+    platformInfo: vi.fn(async () => ({})),
     sendMessage,
   };
   vi.stubGlobal('chrome', {
@@ -37,13 +45,23 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
       getURL: (p: string) => `chrome-extension://x/${p}`,
       getContexts: async () => [],
       sendMessage,
+      getPlatformInfo: calls.platformInfo,
       ContextType: { OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
     },
     offscreen: {
       createDocument: calls.createDocument,
       Reason: { CLIPBOARD: 'CLIPBOARD', BLOBS: 'BLOBS' },
     },
-    notifications: { create: calls.notify },
+    notifications: { create: calls.notify, onClicked, onButtonClicked },
+    permissions: { request: calls.request, contains: calls.contains },
+    storage: {
+      session: {
+        get: async (key: string) => ({ [key]: session.get(key) }),
+        set: async (items: object) =>
+          Object.entries(items).forEach(([key, value]) => session.set(key, value)),
+        remove: async (key: string) => void session.delete(key),
+      },
+    },
     tabs: { create: calls.tab },
     downloads: {
       download: calls.download,
@@ -56,11 +74,18 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
   vi.stubGlobal('browser', { commands: { openShortcutSettings: calls.shortcuts } });
   vi.stubGlobal('self', { addEventListener: calls.fetch });
   vi.stubGlobal('navigator', { storage: { persist } });
-  return { ...calls, onCreated, onChanged };
+  return { ...calls, onCreated, onChanged, onClicked, onButtonClicked, session };
 }
 
 function host(over: Partial<BackgroundHost> = {}): BackgroundHost {
-  return { file: async () => new Response('contenu'), during: (t) => t, log: vi.fn(), ...over };
+  return {
+    file: async () => new Response('contenu'),
+    during: (t) => t,
+    log: vi.fn(),
+    opened: vi.fn(async () => undefined),
+    acted: vi.fn(async () => undefined),
+    ...over,
+  };
 }
 
 function shown(notify: ReturnType<typeof browser>['notify']): Record<string, unknown> {
@@ -106,10 +131,27 @@ describe('Chromium', () => {
     );
   });
 
-  it('Brave se reconnaît, les autres sont « Chrome »', () => {
-    expect(chromium.browserName()).toBe('Chrome');
-    vi.stubGlobal('navigator', { brave: {} });
-    expect(chromium.browserName()).toBe('Brave');
+  it.each([
+    [
+      'Chrome',
+      { userAgentData: { brands: [{ brand: 'Not)A;Brand' }, { brand: 'Google Chrome' }] } },
+    ],
+    ['Chrome', {}],
+    ['Brave', { brave: {}, userAgentData: { brands: [{ brand: 'Brave' }] } }],
+    ['Opera', { userAgentData: { brands: [{ brand: 'Chromium' }, { brand: 'Opera' }] } }],
+    ['Edge', { userAgentData: { brands: [{ brand: 'Chromium' }, { brand: 'Microsoft Edge' }] } }],
+    ['Vivaldi', { userAgentData: { brands: [{ brand: 'Vivaldi' }, { brand: 'Chromium' }] } }],
+  ])('se nomme %s', (name, navigator) => {
+    vi.stubGlobal('navigator', navigator);
+    expect(chromium.browserName()).toBe(name);
+  });
+
+  it('ni appel de maintien, ni accord de Mozilla à demander', async () => {
+    const { platformInfo, request } = browser();
+    chromiumBackground.stayAwake();
+    expect(await chromium.mayRead('address')).toBe(true);
+    expect(await chromium.askToRead('content')).toBe(true);
+    expect([platformInfo.mock.calls, request.mock.calls]).toEqual([[], []]);
   });
 
   it('page des raccourcis', async () => {
@@ -220,6 +262,27 @@ describe('Firefox', () => {
     expect(Object.keys(shown(notify)).sort()).toEqual(['iconUrl', 'message', 'title', 'type']);
   });
 
+  it('chaque appel de maintien passe par une API, ce que Firefox compte', () => {
+    const { platformInfo } = browser();
+    geckoBackground.stayAwake();
+    geckoBackground.stayAwake();
+    expect(platformInfo).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['address', 'browsingActivity'],
+    ['content', 'websiteContent'],
+  ] as const)('l’accord de Mozilla est le premier appel : %s', async (data, asked) => {
+    const { request, contains } = browser();
+    request.mockResolvedValueOnce(false);
+    const refused = gecko.askToRead(data);
+    expect(request.mock.calls).toEqual([[{ data_collection: [asked] }]]);
+    expect(await refused).toBe(false);
+    expect(await gecko.askToRead(data)).toBe(true);
+    expect(await gecko.mayRead(data)).toBe(false);
+    expect(contains.mock.calls).toEqual([[{ data_collection: [asked] }]]);
+  });
+
   it('l’avertissement passe en tête, l’indication à la fin', async () => {
     const { notify } = browser();
     await geckoBackground.notify('a', { ...base, warning: 'Attention', hint: 'Cliquer' });
@@ -295,5 +358,123 @@ describe('Firefox', () => {
     const { persist } = browser();
     geckoBackground.start(host());
     expect(persist).toHaveBeenCalledOnce();
+  });
+});
+
+const text: Item = {
+  msgId: 'm1',
+  from: 'dev_a',
+  fromName: 'téléphone',
+  createdAt: '2026-12-01T17:14:52Z',
+  kind: 'text',
+  body: 'Bonjour',
+};
+const link: Item = { ...text, kind: 'link', body: 'https://exemple.net/' };
+const file: Item = {
+  ...text,
+  kind: 'file',
+  body: '',
+  file: { blobId: BLOB, name: 'a.pdf', mime: 'application/pdf', size: 2_000 },
+};
+const otp: OtpView = {
+  display: '482 913',
+  senderName: 'Exemple',
+  senderDomain: 'exemple.net',
+  verified: true,
+  expiresAt: 0,
+};
+const failed: Alert = {
+  title: 'Message non envoyé',
+  message: 'Relais injoignable',
+  action: 'retry',
+};
+const foreign: Alert = { title: 'Alice', message: 'Code de Alice : 482 913' };
+
+describe('§ 5.4 : une notification, un clic', () => {
+  const clickOn = async (platform: BackgroundPlatform, alert: Alert, button = false) => {
+    const b = browser();
+    const started = host();
+    platform.start(started);
+    await platform.notify('m1', alert);
+    (button ? b.onButtonClicked : b.onClicked).fire('m1');
+    await vi.waitFor(() =>
+      expect(
+        vi.mocked(started.opened).mock.calls.length + vi.mocked(started.acted).mock.calls.length,
+      ).toBe(1),
+    );
+    const { message, buttons, contextMessage } = shown(b.notify);
+    return {
+      last: String(message).split('\n').at(-1),
+      buttons,
+      contextMessage,
+      opened: vi.mocked(started.opened).mock.calls,
+      acted: vi.mocked(started.acted).mock.calls,
+    };
+  };
+
+  it.each([
+    ['texte', itemAlert('x', text), 'Bonjour', undefined],
+    ['lien', itemAlert('x', link), 'Cliquer pour ouvrir', undefined],
+    ['fichier', itemAlert('x', file), 'Cliquer pour ouvrir', undefined],
+    [
+      'code rempli',
+      otpAlert(otp, { filled: true }),
+      'Exemple (exemple.net) : rempli dans la page.',
+      undefined,
+    ],
+    [
+      'code non rempli, accès aux sites non donné',
+      otpAlert(otp, { grant: true }),
+      'Cliquer pour remplir les codes d’office',
+      'grant-otp',
+    ],
+    ['code non rempli, accès donné', otpAlert(otp), 'Cliquer pour le remplir', 'fill-otp'],
+    ['code d’une autre personne', foreign, 'Code de Alice : 482 913', undefined],
+    ['envoi raté', failed, 'Cliquer pour réessayer', 'retry'],
+  ])('Firefox, %s', async (_, alert, last, action) => {
+    const clicked = await clickOn(geckoBackground, alert);
+    expect(clicked).toMatchObject({
+      last,
+      buttons: undefined,
+      opened: action ? [] : [['m1']],
+      acted: action ? [['m1', action]] : [],
+    });
+  });
+
+  it('Firefox, code non vérifié : avertissement en tête, le clic ouvre OldTown', async () => {
+    const alert = otpAlert({ ...otp, verified: false }, { grant: true });
+    const { opened, acted } = await clickOn(geckoBackground, alert);
+    expect([opened, acted]).toEqual([[['m1']], []]);
+    const { notify } = browser();
+    await geckoBackground.notify('m1', alert);
+    expect(shown(notify)['message']).toMatch(/^Expéditeur non vérifié/);
+  });
+
+  it('Firefox : l’action survit à l’arrêt de l’arrière-plan et ne sert qu’une fois', async () => {
+    const { onClicked, session } = browser();
+    await geckoBackground.notify('m1', failed);
+    expect(session.size).toBe(1);
+    const restarted = host();
+    geckoBackground.start(restarted);
+    onClicked.fire('m1');
+    await vi.waitFor(() => expect(restarted.acted).toHaveBeenCalledWith('m1', 'retry'));
+    expect(session.size).toBe(0);
+    onClicked.fire('m1');
+    await vi.waitFor(() => expect(restarted.opened).toHaveBeenCalledWith('m1'));
+  });
+
+  it.each([
+    ['texte', itemAlert('x', text), undefined, undefined],
+    ['lien', itemAlert('x', link), 'Cliquer pour ouvrir', undefined],
+    ['code rempli', otpAlert(otp, { filled: true }), undefined, undefined],
+    ['accès non donné', otpAlert(otp, { grant: true }), undefined, 'Remplir les codes d’office'],
+    ['accès donné', otpAlert(otp), undefined, undefined],
+    ['envoi raté', failed, undefined, 'Réessayer'],
+  ])('Chromium, %s : le clic ouvre, le bouton agit', async (_, alert, contextMessage, title) => {
+    const click = await clickOn(chromiumBackground, alert);
+    expect(click).toMatchObject({ opened: [['m1']], acted: [], contextMessage });
+    expect(click.buttons).toEqual(title && [{ title }]);
+    if (!title) return;
+    expect((await clickOn(chromiumBackground, alert, true)).acted).toEqual([['m1']]);
   });
 });

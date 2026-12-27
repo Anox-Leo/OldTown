@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { StateView } from '../src/shared/api';
+import type { Item } from '../src/shared/api';
 import { eventually } from '../test/processes';
 import { type Browser, family, launch } from './browser';
 import { type Phone, TEXT, startPhone } from './phone';
@@ -31,21 +31,33 @@ afterAll(async () => {
   await Promise.allSettled([browser?.close(), phone?.dispose()]);
 });
 
+async function filled(code: string): Promise<void> {
+  await eventually(`code ${code} rempli`, async () => {
+    const value = await browser.inTab(
+      site.at('code'),
+      () => document.querySelector('input')?.value,
+      null,
+    );
+    return value === code || undefined;
+  });
+}
+
+async function agree(page: string, accept: boolean): Promise<void> {
+  const address = browser.base + page;
+  await eventually('bouton prêt', () =>
+    browser.inTab(address, () => !document.querySelector<HTMLButtonElement>('#go')?.disabled, null),
+  );
+  await browser.click(address, '#go');
+  await browser.answer(accept);
+}
+
 describe(`parcours, ${family}`, () => {
   it('l’installation ouvre l’accueil', async () => {
     expect(await session.tab('welcome.html')).toBe('welcome.html');
   });
 
   it('se relie à un téléphone', async () => {
-    const offer = await session.ask<StateView>({
-      type: 'setup-offer',
-      serverUrl: phone.relayUrl,
-      name: NAME,
-      kind: 'laptop',
-    });
-    if (offer.pending?.kind !== 'offer') throw new Error('pas d’offre');
-    await phone.approve(offer.pending.text);
-    const state = await session.ready();
+    const state = await session.pair(phone, NAME);
     expect(state.group?.members.map((m) => m.name).sort()).toEqual([NAME, 'telephone']);
     expect(state.relayAccess).toBe(true);
     telephone = state.group?.members.find((m) => m.name === 'telephone')?.device_id ?? '';
@@ -132,7 +144,7 @@ describe(`parcours, ${family}`, () => {
     await session.closeTab(`${browser.base}index.html`);
   });
 
-  it.runIf(chromium)('un code reçu est annoncé, puis rempli par le raccourci', async () => {
+  it('un code reçu est annoncé, puis rempli par le raccourci', async () => {
     await session.show(site.at('code'));
     await phone.sendCode(NAME, '482913', true);
     const { title, message, buttons } = await session.notified();
@@ -140,11 +152,70 @@ describe(`parcours, ${family}`, () => {
     expect(message).toContain('Exemple (exemple.net)');
     expect(buttons).toEqual(chromium ? ['Remplir les codes d’office'] : []);
     await browser.command('fill-otp');
-    const value = () =>
-      browser.inTab(site.at('code'), () => document.querySelector('input')?.value, null);
-    expect(await eventually('code rempli', async () => (await value()) || undefined)).toBe(
-      '482913',
+    await filled('482913');
+  });
+
+  it('un code non rempli propose de les remplir d’office', async () => {
+    await phone.sendCode(NAME, '246801', true);
+    const { id, message, buttons } = await session.notified();
+    const offer = 'emplir les codes d’office';
+    expect([message, ...buttons].join('\n')).toContain(offer);
+    if (chromium) {
+      expect(buttons).toEqual([`R${offer}`]);
+      return;
+    }
+    await browser.clickNotification(id);
+    const page = 'send.html?grant=otp';
+    await agree(page, true);
+    await session.closed(page);
+  });
+
+  it.skipIf(chromium)('accès donné, le clic sur la notification remplit le code', async () => {
+    await session.show(site.at('code'));
+    await phone.sendCode(NAME, '975310', true);
+    const { id, message } = await session.notified();
+    expect(message).toMatch(/Cliquer pour le remplir$/);
+    await browser.clickNotification(id);
+    await filled('975310');
+  });
+
+  it('le raccourci envoie la page, après l’accord de Mozilla sur Firefox', async () => {
+    await session.ask({ type: 'set-recipient', to: telephone });
+    await session.show(site.at('page'));
+    const sent = (i: { body: string; outgoing?: boolean }) =>
+      i.body === site.at('page') && !!i.outgoing;
+    await browser.command('send-page');
+    if (!chromium) {
+      const page = 'send.html?page=';
+      await agree(page, false);
+      const status = () =>
+        browser.inTab(
+          browser.base + page,
+          () => document.querySelector('#status')?.textContent,
+          null,
+        );
+      await eventually('refus dit', async () => (await status()) === 'Rien n’est parti.');
+      expect((await session.ask<Item[]>({ type: 'history' })).some(sent)).toBe(false);
+      await agree(page, true);
+      await session.closed(page);
+    }
+    await session.received(sent);
+  });
+
+  it.skipIf(chromium)('le clic droit envoie un lien, après l’accord de Mozilla', async () => {
+    await session.show(site.at('menu'));
+    const sent = (i: Item) => i.body === site.at('cible') && !!i.outgoing;
+    const send = async (accept: boolean) => {
+      await browser.menu(site.at('menu'), 'a', 'telephone');
+      await browser.answer(accept);
+    };
+    await send(false);
+    expect((await session.notified()).message).toBe(
+      'Rien n’est parti : l’envoi n’a pas été autorisé.',
     );
+    expect((await session.ask<Item[]>({ type: 'history' })).some(sent)).toBe(false);
+    await send(true);
+    await session.received(sent);
   });
 
   it('l’expéditeur non vérifié d’un code est signalé', async () => {
@@ -206,19 +277,13 @@ describe(`parcours, ${family}`, () => {
     await session.closePopup();
   });
 
-  it.runIf(chromium)('le raccourci envoie le presse-papiers, et dit s’il est vide', async () => {
+  it('le raccourci envoie le presse-papiers, et dit s’il est vide', async () => {
     await session.showOwn('options.html');
-    const copy = (text: string) =>
-      browser.inTab(
-        `${browser.base}options.html`,
-        (text) => navigator.clipboard.writeText(text),
-        text,
-      );
     await session.ask({ type: 'set-recipient', to: telephone });
-    await copy('collé été');
+    await browser.copy('collé été');
     await browser.command('send-clipboard');
     await session.received((i) => i.body === 'collé été' && !!i.outgoing);
-    await copy(' ');
+    await browser.copy(' ');
     await browser.command('send-clipboard');
     expect(await session.notified()).toMatchObject({ title: 'Rien à envoyer' });
   });

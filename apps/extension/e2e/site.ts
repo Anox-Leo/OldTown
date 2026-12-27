@@ -9,7 +9,9 @@ export interface Site {
 export async function startSite(): Promise<Site> {
   const server = createServer((_, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end('<!doctype html><title>page</title><input autocomplete="one-time-code">');
+    res.end(
+      '<!doctype html><title>page</title><input autocomplete="one-time-code"><a href="/cible">lien</a>',
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;

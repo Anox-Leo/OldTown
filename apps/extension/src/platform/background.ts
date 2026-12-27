@@ -3,22 +3,27 @@ import { geckoBackground } from './gecko-background';
 
 declare const GECKO: boolean;
 
+export type AlertAction = 'grant-otp' | 'fill-otp' | 'retry';
+
 export interface Alert {
   title: string;
   message: string;
   hint?: string;
   warning?: string;
-  action?: 'grant-otp' | 'retry';
+  action?: AlertAction;
 }
 
 export interface BackgroundHost {
   file(blobId: string, options: { download: boolean; range: string | null }): Promise<Response>;
   during<T>(task: Promise<T>): Promise<T>;
   log(message: string, error?: unknown): void;
+  opened(id: string): Promise<void>;
+  acted(id: string, action?: AlertAction): Promise<void>;
 }
 
 export interface BackgroundPlatform {
   start(host: BackgroundHost): void;
+  stayAwake(): void;
   readClipboard(): Promise<string>;
   notify(id: string, alert: Alert): Promise<void>;
   saveFile(blobId: string, name: string): Promise<void>;

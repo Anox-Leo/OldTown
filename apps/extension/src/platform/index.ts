@@ -3,10 +3,14 @@ import { gecko } from './gecko';
 
 declare const GECKO: boolean;
 
+export type PageData = 'address' | 'content';
+
 export interface Platform {
   fileTab(blobId: string, name: string): string;
   openShortcuts(): Promise<void>;
   browserName(): string;
+  mayRead(data: PageData): Promise<boolean>;
+  askToRead(data: PageData): Promise<boolean>;
 }
 
 export const platform: Platform = GECKO ? gecko : chromium;

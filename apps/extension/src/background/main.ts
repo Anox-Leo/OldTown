@@ -1,6 +1,6 @@
 import init from '../wasm/ot_wasm.js';
-import { background } from '../platform/background';
-import { platform } from '../platform';
+import { type AlertAction, background } from '../platform/background';
+import { type PageData, platform } from '../platform';
 import type { Item, Push, Reply, Request, StateView } from '../shared/api';
 import {
   POPUP_PORT,
@@ -13,14 +13,13 @@ import {
   shortcutChannel,
   userChannel,
 } from '../shared/api';
-import { humanSize } from '../shared/format';
 import { opensWelcome } from '../shared/onboarding';
-import { postSummary } from '../shared/post';
 import * as opfs from '../shared/opfs';
 import { OTP_ORIGINS, relayOrigin } from '../shared/origins';
 import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../shared/otp';
 import { AUTO_CACHE_MAX, fileUrl, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
+import { fileAction, isWebLink, itemAlert, otpAlert } from './alerts';
 import { type OwnPage, onArrival, watchedPage } from './arrival';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
@@ -76,6 +75,7 @@ function engine(): Promise<Engine> {
       keys: new IndexedDbKeySource(),
       files,
       relayAllowed: (url) => chrome.permissions.contains({ origins: [relayOrigin(url)] }),
+      stayAwake: () => background.stayAwake(),
       log,
     });
     e.onChange((push) => onPush(e, push));
@@ -142,6 +142,8 @@ background.start({
   file: async (blobId, options) => (await engine()).fileResponse(blobId, options),
   during,
   log,
+  opened: openNotified,
+  acted: actOnNotification,
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -426,13 +428,21 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const id = String(info.menuItemId);
   if (!id.startsWith('to:')) return;
   const to = id.slice(3);
-  if (info.mediaType === 'image' && info.srcUrl) {
-    void during(sendImage(info.srcUrl, to));
+  const { srcUrl, linkUrl, selectionText } = info;
+  if (info.mediaType === 'image' && srcUrl) {
+    void during(ifAllowed('content', () => sendImage(srcUrl, to)));
     return;
   }
-  const text = info.selectionText ?? info.linkUrl ?? info.pageUrl ?? tab?.url;
-  if (text) void during(sendFromBrowser(text, to));
+  const text = selectionText ?? linkUrl ?? info.pageUrl ?? tab?.url;
+  const data = (selectionText ?? linkUrl) === undefined ? 'address' : 'content';
+  if (text) void during(ifAllowed(data, () => sendFromBrowser(text, to)));
 });
+
+async function ifAllowed(data: PageData, send: () => Promise<void>): Promise<void> {
+  const allowed = await platform.askToRead(data).catch((e: unknown) => log('accord', e));
+  if (allowed) await send();
+  else await problem('Rien n’est parti : l’envoi n’a pas été autorisé.');
+}
 
 async function sendImage(src: string, to: string): Promise<void> {
   try {
@@ -480,13 +490,26 @@ function imageName(src: string, mime: string): string {
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === COMMAND_SEND_PAGE) {
     const url = tab?.url;
-    if (url) void during(sendShortcut(url));
+    if (url) void during(sendPage(url));
   } else if (command === COMMAND_SEND_CLIPBOARD) {
     void during(sendClipboard());
   } else if (command === COMMAND_FILL_OTP && tab?.id !== undefined) {
     void fillLastOtp(tab.id);
   }
 });
+
+async function sendPage(url: string): Promise<void> {
+  if (await platform.mayRead('address')) {
+    await sendShortcut(url);
+    return;
+  }
+  await chrome.windows.create({
+    url: `send.html?${new URLSearchParams({ page: url }).toString()}`,
+    type: 'popup',
+    width: 420,
+    height: 300,
+  });
+}
 
 async function sendClipboard(): Promise<void> {
   let text: string;
@@ -561,10 +584,6 @@ async function sendFromBrowser(text: string, to: string, shortcut = false): Prom
     log('envoi', err);
     await sendFailed(e, err, text, to);
   }
-}
-
-function isWebLink(item: Item): boolean {
-  return item.kind === 'link' && /^https?:\/\//i.test(item.body);
 }
 
 async function focusedWindow(): Promise<chrome.windows.Window | undefined> {
@@ -680,17 +699,7 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
     grant = !filled && !(await chrome.permissions.contains({ origins: OTP_ORIGINS }));
   }
   if (!alerted || (await ownPageInFront()) === 'messages') return;
-  const from = otp.senderName ? `${otp.senderName} (${otp.senderDomain})` : otp.senderDomain;
-  await background.notify(item.msgId, {
-    title: `Code ${otp.display}`,
-    message: filled
-      ? `${from} : rempli dans la page.`
-      : `${from}. Le raccourci (Alt+Shift+O) le remplit dans la page.`,
-    warning: otp.verified
-      ? undefined
-      : 'Expéditeur non vérifié : regardez bien la page avant de saisir le code.',
-    ...(grant ? { action: 'grant-otp' } : {}),
-  });
+  await background.notify(item.msgId, otpAlert(otp, { filled, grant }));
 }
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {
@@ -739,12 +748,6 @@ async function fillLastOtp(tabId: number): Promise<void> {
   } else await problem('Cette page ne peut pas être remplie.', 'OldTown : code non rempli');
 }
 
-function fileAction(item: Item): 'open' | 'download' | 'popup' {
-  const file = item.file;
-  if (!file || file.size > AUTO_CACHE_MAX) return 'popup';
-  return isViewable(file.mime) ? 'open' : 'download';
-}
-
 function otherSender(e: Engine, item: Item): string {
   return (item.fromUser ? e.person(item.fromUser)?.name : undefined) ?? item.fromName;
 }
@@ -755,21 +758,7 @@ function senderTitle(e: Engine, item: Item): string {
 }
 
 async function notify(e: Engine, item: Item): Promise<void> {
-  const file = item.file;
-  const hint = {
-    open: 'Cliquer pour ouvrir',
-    download: 'Cliquer pour télécharger',
-    popup: 'Cliquer pour voir dans OldTown',
-  };
-  await background.notify(item.msgId, {
-    title: senderTitle(e, item),
-    message: file
-      ? `📎 ${file.name} (${humanSize(file.size)})`
-      : item.files
-        ? item.body.slice(0, 500) || postSummary(item.files)
-        : item.body.slice(0, 500),
-    hint: file ? hint[fileAction(item)] : isWebLink(item) ? 'Cliquer pour ouvrir' : undefined,
-  });
+  await background.notify(item.msgId, itemAlert(senderTitle(e, item), item));
 }
 
 async function openFileItem(e: Engine, item: Item): Promise<void> {
@@ -790,23 +779,21 @@ async function openFileItem(e: Engine, item: Item): Promise<void> {
   });
 }
 
-chrome.notifications.onClicked.addListener((id) => {
-  void (async () => {
-    await chrome.notifications.clear(id);
-    const e = await engine();
-    const item = await e.item(id);
-    if (item && isWebLink(item)) {
-      await chrome.tabs.create({ url: item.body });
-      return;
-    }
-    if (item?.file) {
-      await openFileItem(e, item);
-      return;
-    }
-    if (item) rememberChat(e, item);
-    await showExtension();
-  })().catch((e: unknown) => log('notification', e));
-});
+async function openNotified(id: string): Promise<void> {
+  await chrome.notifications.clear(id);
+  const e = await engine();
+  const item = await e.item(id);
+  if (item && isWebLink(item)) {
+    await chrome.tabs.create({ url: item.body });
+    return;
+  }
+  if (item?.file) {
+    await openFileItem(e, item);
+    return;
+  }
+  if (item) rememberChat(e, item);
+  await showExtension();
+}
 
 async function showExtension(): Promise<void> {
   const win = await focusedWindow();
@@ -814,20 +801,27 @@ async function showExtension(): Promise<void> {
   await chrome.windows.create({ url: 'index.html', type: 'popup', width: 400, height: 640 });
 }
 
-chrome.notifications.onButtonClicked.addListener((id) => {
-  if (id.startsWith(RETRY_PREFIX)) {
-    const retry = retries.get(id);
-    retries.delete(id);
-    void chrome.notifications.clear(id);
-    if (retry) void during(sendFromBrowser(retry.text, retry.to));
-    else void showExtension().catch((e: unknown) => log('notification', e));
-    return;
-  }
-  void grantOtp(id).catch((e: unknown) => log('accès aux sites', e));
-});
-
-async function grantOtp(id: string): Promise<void> {
+async function actOnNotification(
+  id: string,
+  action: AlertAction = id.startsWith(RETRY_PREFIX) ? 'retry' : 'grant-otp',
+): Promise<void> {
   await chrome.notifications.clear(id);
+  if (action === 'retry') await retrySend(id);
+  else if (action === 'grant-otp') await grantOtp();
+  else {
+    const tab = await activeTab();
+    if (tab?.id !== undefined) await fillLastOtp(tab.id);
+  }
+}
+
+async function retrySend(id: string): Promise<void> {
+  const retry = retries.get(id);
+  retries.delete(id);
+  if (retry) await during(sendFromBrowser(retry.text, retry.to));
+  else await showExtension();
+}
+
+async function grantOtp(): Promise<void> {
   await chrome.windows.create({
     url: 'send.html?grant=otp',
     type: 'popup',

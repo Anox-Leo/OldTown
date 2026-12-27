@@ -51,6 +51,14 @@ describe('fillOtp', () => {
   };
   const value = (sel: string) => document.querySelector<HTMLInputElement>(sel)?.value;
 
+  it('reconnaît one-time-code là où le navigateur ne le connaît pas', () => {
+    page('<input id="u"><input id="o" autocomplete=" One-Time-Code ">');
+    const input = document.querySelector('#o') as HTMLInputElement;
+    Object.defineProperty(input, 'autocomplete', { value: '' });
+    expect(fillOtp('482913', false)).toBe('filled');
+    expect(value('#o')).toBe('482913');
+  });
+
   it('remplit le champ marqué one-time-code et prévient la page', () => {
     page('<input id="u" name="code-promo"><input id="o" autocomplete="one-time-code">');
     let seen = '';
