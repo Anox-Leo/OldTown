@@ -7,7 +7,7 @@ node "Android phone" as phone {
   database "Keys, group, history\n(encrypted, Android Keystore)" as appstore
 }
 
-node "Computer: Chrome or Brave" as browser {
+node "Computer: web browser" as browser {
   artifact "OldTown extension\n(TypeScript, Rust core in WebAssembly)" as ext
   database "Keys, group, history\n(encrypted, WebCrypto key)" as extstore
 }

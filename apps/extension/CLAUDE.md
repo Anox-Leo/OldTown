@@ -62,7 +62,7 @@ l'interface.
   le dépôt : dossier en argument ou `OT_EXT_DIR`). Prérequis :
   cible `wasm32-unknown-unknown`, `wasm-bindgen-cli` de la version du
   `Cargo.lock`, Node 24.
-- **Mises à jour** (note 0091, `updater.ts`, sans API du navigateur) : version
+- **Mises à jour** (note 0091, `updater.ts`, sans API Chrome) : version
   prête du Web Store (`runtime.onUpdateAvailable`), ou, non empaquetée
   (`management.getSelf`), `manifest.json` du dossier différent de celui
   chargé (`version` et `version_name`, relu toutes les 30 s par l'alarme,
