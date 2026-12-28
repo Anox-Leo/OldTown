@@ -67,7 +67,6 @@ let opening: Promise<Engine> | undefined;
 const pages = new Set<chrome.runtime.Port>();
 let working = 0;
 let pendingChat: { channel: string; until: number } | undefined;
-let pendingAttach: { push: Extract<Push, { type: 'attach' }>; until: number } | undefined;
 
 function engine(): Promise<Engine> {
   opening ??= (async () => {
@@ -241,12 +240,10 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => pages.delete(port));
   const page = pathOf(port.sender);
   const chat = page === '/index.html' ? takePendingChat() : undefined;
-  const attach = page === '/panel.html' ? takePendingAttach() : undefined;
   void engine()
     .then((e) => {
       port.postMessage({ type: 'state', state: e.state() } satisfies Push);
       if (chat !== undefined) port.postMessage({ type: 'open', channel: chat } satisfies Push);
-      if (attach !== undefined) port.postMessage(attach);
     })
     .catch((err: unknown) => log('ouverture de la popup', err));
 });
@@ -259,19 +256,6 @@ function takePendingChat(): string | undefined {
   const chat = pendingChat;
   pendingChat = undefined;
   return chat && Date.now() < chat.until ? chat.channel : undefined;
-}
-
-function takePendingAttach(): Push | undefined {
-  const attach = pendingAttach;
-  pendingAttach = undefined;
-  return attach && Date.now() < attach.until ? attach.push : undefined;
-}
-
-function attachInPanel(channel: string, windowId: number): void {
-  const push = { type: 'attach', channel, windowId } as const;
-  const panels = [...pages].filter((port) => pathOf(port.sender) === '/panel.html');
-  for (const port of panels) port.postMessage(push satisfies Push);
-  pendingAttach = { push, until: Date.now() + PENDING_CHAT_MAX_AGE };
 }
 
 function rememberChat(e: Engine, item: Item): void {
@@ -353,8 +337,6 @@ async function handle(req: Request): Promise<unknown> {
     case 'mark-read':
       await e.markRead(req.channel);
       return clearRead(e, req.channel);
-    case 'attach':
-      return attachInPanel(req.channel, req.windowId);
     case 'reconnect':
       return e.ensureConnected();
     case 'retry-upload':
@@ -700,17 +682,10 @@ async function deliverItem(e: Engine, item: Item): Promise<void> {
 async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void> {
   const otp = item.otp;
   if (!otp || !isLive(otp.expiresAt)) return;
-  if (!autoFillAllowed(item)) {
-    if (!alerted || isRead(await watchedFor(e, item))) return;
-    await background.notify(
-      item.msgId,
-      foreignOtpAlert(senderTitle(e, item), otherSender(e, item), otp),
-    );
-    return;
-  }
+  const mine = autoFillAllowed(item);
   let filled = false;
   let grant = false;
-  if (otp.verified) {
+  if (mine && otp.verified) {
     const tab = await activeTab();
     const url = tab?.url ? new URL(tab.url) : undefined;
     if (
@@ -723,7 +698,10 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
     grant = !filled && !(await chrome.permissions.contains({ origins: OTP_ORIGINS }));
   }
   if (!alerted || isRead(await watchedFor(e, item))) return;
-  await background.notify(item.msgId, otpAlert(otp, { filled, grant }));
+  const alert = mine
+    ? otpAlert(otp, { filled, grant })
+    : foreignOtpAlert(senderTitle(e, item), otherSender(e, item), otp);
+  await background.notify(item.msgId, alert);
 }
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {

@@ -14,6 +14,7 @@ import { detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
 import { BackgroundService, type Place } from './background.service';
+import { Drafts } from './draft';
 import { PanelService } from './panel';
 
 class FakeBackground {
@@ -707,6 +708,7 @@ describe('volet de Firefox', () => {
   });
 
   afterEach(() => {
+    TestBed.resetTestingModule();
     history.replaceState(null, '', '/');
     document.body.className = '';
     vi.unstubAllGlobals();
@@ -759,6 +761,102 @@ describe('volet de Firefox', () => {
     fixture.detectChanges();
     openChat(fixture, 'Bob');
     expect(zone()).toBeNull();
+  });
+});
+
+describe('brouillons', () => {
+  const field = (el: HTMLElement) => el.querySelector<HTMLTextAreaElement>('.composer textarea');
+  const back = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+  const phone = {
+    device_id: 'dev_tel',
+    name: 'Téléphone',
+    sign_fingerprint: '',
+    exchange_fingerprint: '',
+    added_epoch: 1,
+  };
+  const group = { epoch: 1, key_fingerprint: '', roster_version: 1, members: [phone] };
+
+  async function write(fixture: Parameters<typeof settle>[0], el: HTMLElement, text: string) {
+    await settle(fixture);
+    const area = field(el);
+    if (!area) throw new Error('champ absent');
+    area.value = text;
+    area.dispatchEvent(new Event('input'));
+    await settle(fixture);
+  }
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    vi.unstubAllGlobals();
+  });
+
+  it('volet : chaque conversation garde le sien, même quand on en change dehors', async () => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+    const { bg, fixture, el } = mount({ group });
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    TestBed.inject(Drafts)
+      .of('user:usr_bob')
+      .add([new File(['x'], 'plan.pdf')]);
+    bg.openChat.set('dev_tel');
+    fixture.detectChanges();
+    await settle(fixture);
+    expect(el.querySelector('header .name')?.textContent?.trim()).toBe('Téléphone');
+    expect(field(el)?.value).toBe('');
+    expect(el.querySelector('.pend')).toBeNull();
+    back(el);
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(field(el)?.value).toBe('pour Bob');
+    expect(el.querySelectorAll('.pend').length).toBe(1);
+  });
+
+  it('popup : revenir à la liste efface le brouillon, comme avant', async () => {
+    const { fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    back(el);
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(field(el)?.value).toBe('');
+  });
+
+  it('volet : l’appareil oublié, il ne montre plus aucune conversation', async () => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+    const { bg, fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    expect(location.hash).toBe(`#${encodeURIComponent('user:usr_bob')}`);
+    bg.state.update((s) => s && { ...s, phase: 'unconfigured' });
+    fixture.detectChanges();
+    expect(location.hash).toBe('');
+    expect(TestBed.inject(Drafts).of('user:usr_bob').text()).toBe('');
+  });
+
+  it('le trombone ouvre le sélecteur de fichiers', () => {
+    const { fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    const picked = vi.fn();
+    el.querySelector('input[type="file"]')?.addEventListener('click', picked);
+    el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]')?.click();
+    expect(picked).toHaveBeenCalledOnce();
   });
 });
 

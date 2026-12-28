@@ -29,7 +29,6 @@ import { isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
 import { writeBlob } from '../shared/opfs';
 import {
-  MAX_POST_FILES,
   type Mosaic,
   duration,
   isPhoto,
@@ -40,6 +39,7 @@ import {
 } from '../shared/post';
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
+import { type Attached, type Draft, Drafts } from './draft';
 import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
 import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
@@ -51,13 +51,6 @@ import { ErrorBannerComponent, ErrorStateComponent } from './errors';
 import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
 import { preview } from './thumb';
-
-interface Pending {
-  id: string;
-  file: File;
-  video: boolean;
-  url?: string;
-}
 
 @Component({
   selector: 'app-chat',
@@ -322,14 +315,14 @@ interface Pending {
       <p class="small muted service">Un service écrit, on ne lui répond pas.</p>
     } @else {
       <footer class="composer">
-        @if (composerError(); as e) {
+        @if (draft().error(); as e) {
           <app-error-state
             class="notice"
             [error]="e"
             (act)="onComposerAction($event)"
-            (closed)="composerError.set(undefined)"
+            (closed)="draft().error.set(undefined)"
           />
-        } @else if (notice(); as n) {
+        } @else if (draft().notice(); as n) {
           <p class="small muted notice">{{ n }}</p>
         }
         @if (panel.attaching()) {
@@ -347,9 +340,9 @@ interface Pending {
             <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
           </div>
         }
-        @if (pending().length) {
+        @if (draft().files().length) {
           <div class="pending" aria-label="Pièces jointes">
-            @for (p of pending(); track p.id) {
+            @for (p of draft().files(); track p.id) {
               <div class="pend">
                 @if (p.url) {
                   <div class="tile" [style.background-image]="'url(' + p.url + ')'"></div>
@@ -371,7 +364,7 @@ interface Pending {
           <button
             class="icon"
             (click)="openSendFile(picker)"
-            [disabled]="busy()"
+            [disabled]="draft().busy()"
             title="Joindre des fichiers"
             aria-label="Joindre des fichiers"
           >
@@ -380,8 +373,8 @@ interface Pending {
           <textarea
             class="grow"
             rows="1"
-            [(ngModel)]="text"
-            (ngModelChange)="composerError.set(undefined)"
+            [(ngModel)]="draft().text"
+            (ngModelChange)="draft().error.set(undefined)"
             [placeholder]="placeholder()"
             aria-label="Message"
             (keydown)="onKey($event)"
@@ -389,7 +382,7 @@ interface Pending {
           <button
             class="primary icon"
             (click)="send()"
-            [disabled]="busy() || (!text.trim() && !pending().length)"
+            [disabled]="draft().busy() || (!draft().text().trim() && !draft().files().length)"
             title="Envoyer (Entrée)"
             aria-label="Envoyer"
           >
@@ -818,6 +811,10 @@ export class ChatComponent {
   readonly presence = input<ReadonlyMap<string, boolean>>();
   readonly back = output();
 
+  private readonly drafts = inject(Drafts);
+  private readonly toPanel = platform.filePanel();
+  protected readonly draft = computed(() => this.drafts.of(this.channel()));
+
   protected readonly others = computed(
     () => this.state().group?.members.filter((m) => m.device_id !== this.state().device?.id) ?? [],
   );
@@ -877,14 +874,9 @@ export class ChatComponent {
     [this.channel(), this.visible().at(-1)?.msgId, ...this.uploads().map((t) => t.id)].join(' '),
   );
   protected readonly placeholder = computed(() => `Message à ${this.channelName()}`);
-  protected readonly busy = signal(false);
-  protected readonly notice = signal<string | undefined>(undefined);
-  protected readonly composerError = signal<UserError | undefined>(undefined);
   protected readonly allFailed = signal<{ msgId: string; error: UserError } | undefined>(undefined);
   protected readonly copied = signal<string | undefined>(undefined);
   protected readonly expanded = signal<string | undefined>(undefined);
-  protected text = '';
-  protected readonly pending = signal<Pending[]>([]);
   protected readonly dropping = signal(false);
   protected readonly loaded = signal<ReadonlyMap<string, 'ok' | 'broken'>>(new Map());
   private readonly fetching = signal<ReadonlySet<string>>(new Set());
@@ -1122,25 +1114,19 @@ export class ChatComponent {
 
   private addPending(files: File[]): void {
     if (files.length > 0) this.panel.attaching.set(false);
-    const room = MAX_POST_FILES - this.pending().length;
-    const added = files.slice(0, Math.max(room, 0)).map((file): Pending => ({
-      id: crypto.randomUUID(),
-      file,
-      video: isVideo(file.type),
-      url: isPhoto(file.type) ? URL.createObjectURL(file) : undefined,
-    }));
-    this.pending.update((list) => [...list, ...added]);
+    this.draft().add(files);
   }
 
-  protected unpick(p: Pending): void {
-    if (p.url) URL.revokeObjectURL(p.url);
-    this.pending.update((list) => list.filter((x) => x.id !== p.id));
+  protected unpick(p: Attached): void {
+    this.draft().drop([p]);
+    this.draft().release([p]);
   }
 
-  private async sendPost(): Promise<boolean> {
-    const picked = this.pending();
+  private async sendPost(draft: Draft): Promise<void> {
+    const picked = draft.files();
     const to = this.channel();
-    this.composerError.set(undefined);
+    const name = this.channelName();
+    draft.error.set(undefined);
     let preparing = '';
     try {
       const files: PostFileRequest[] = [];
@@ -1148,7 +1134,7 @@ export class ChatComponent {
         preparing = p.file.name;
         const path = `outgoing/${crypto.randomUUID()}`;
         await writeBlob(path, p.file, (done, total) => {
-          this.notice.set(`Préparation : ${Math.floor((done * 100) / total)} %`);
+          draft.notice.set(`Préparation : ${Math.floor((done * 100) / total)} %`);
         });
         const shown = i < 4 && isVisual(p.file.type) ? await preview(p.file) : {};
         files.push({
@@ -1160,51 +1146,44 @@ export class ChatComponent {
           ...(shown.durationMs !== undefined ? { durationMs: shown.durationMs } : {}),
         });
       }
-      this.notice.set(undefined);
-      const text = this.text;
-      this.pending.set([]);
-      this.text = '';
+      draft.notice.set(undefined);
+      const text = draft.text();
+      draft.drop(picked);
+      draft.text.set('');
       const paths = new Set(files.map((f) => f.path));
       void this.bg.request<string>({ type: 'send-post', text, files, to }).then(
-        () => this.release(picked),
+        () => draft.release(picked),
         (e: unknown) => {
           const uploading = this.state().transfers.some((t) => paths.has(t.id));
           if (uploading) {
-            this.release(picked);
+            draft.release(picked);
             return;
           }
-          if (!this.text && !this.pending().length) {
-            this.text = text;
-            this.pending.set(picked);
+          if (!draft.text() && !draft.files().length) {
+            draft.text.set(text);
+            draft.files.set(picked);
           }
-          this.failComposer(e, 'send');
+          this.failComposer(draft, e, 'send', name);
         },
       );
-      return true;
     } catch (e) {
-      this.notice.set(undefined);
-      this.failComposer(e, 'attach', preparing);
-      return false;
+      draft.notice.set(undefined);
+      this.failComposer(draft, e, 'attach', preparing);
     }
   }
 
-  private release(picked: readonly Pending[]): void {
-    const kept = new Set(this.pending().map((p) => p.id));
-    for (const p of picked) if (p.url && !kept.has(p.id)) URL.revokeObjectURL(p.url);
-  }
-
-  private failComposer(e: unknown, place: ErrorPlace, name?: string): void {
-    const error = this.bg.explain(e, { place, name: name ?? this.channelName() });
+  private failComposer(draft: Draft, e: unknown, place: ErrorPlace, name: string): void {
+    const error = this.bg.explain(e, { place, name });
     if (error.display === 'none' || (!error.text && !error.actions.length)) return;
     if (error.display === 'brief') {
-      this.bg.tell(e, { place, name: name ?? this.channelName() });
+      this.bg.tell(e, { place, name });
       return;
     }
-    this.composerError.set(error);
+    draft.error.set(error);
   }
 
   protected onComposerAction(action: ErrorAction): void {
-    this.composerError.set(undefined);
+    this.draft().error.set(undefined);
     if (action === 'retry') void this.send();
     else if (action === 'grant_relay') void this.grantRelay();
   }
@@ -1294,9 +1273,14 @@ export class ChatComponent {
       await this.grantRelay();
       return;
     }
-    const attach = platform.filePanel();
-    if (attach) {
-      await attach(this.channel()).catch((e: unknown) => this.failComposer(e, 'attach'));
+    if (this.toPanel) {
+      const draft = this.draft();
+      const name = this.channelName();
+      const text = draft.text();
+      const files = draft.files().map((p) => p.file);
+      await this.toPanel({ channel: this.channel(), text, files }).catch((e: unknown) =>
+        this.failComposer(draft, e, 'attach', name),
+      );
       return;
     }
     picker.value = '';
@@ -1324,22 +1308,24 @@ export class ChatComponent {
   }
 
   protected async send(): Promise<void> {
-    if (this.pending().length) {
-      this.busy.set(true);
-      await this.sendPost();
-      this.busy.set(false);
+    const draft = this.draft();
+    if (draft.files().length) {
+      draft.busy.set(true);
+      await this.sendPost(draft);
+      draft.busy.set(false);
       return;
     }
-    if (!this.text.trim()) return;
-    this.busy.set(true);
-    this.composerError.set(undefined);
+    if (!draft.text().trim()) return;
+    const name = this.channelName();
+    draft.busy.set(true);
+    draft.error.set(undefined);
     try {
-      await this.bg.request<string>({ type: 'send', text: this.text, to: this.channel() });
-      this.text = '';
+      await this.bg.request<string>({ type: 'send', text: draft.text(), to: this.channel() });
+      draft.text.set('');
     } catch (e) {
-      this.failComposer(e, 'send');
+      this.failComposer(draft, e, 'send', name);
     } finally {
-      this.busy.set(false);
+      draft.busy.set(false);
     }
   }
 

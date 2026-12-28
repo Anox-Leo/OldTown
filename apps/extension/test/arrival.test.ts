@@ -86,6 +86,12 @@ describe('arrivée d’un message (note 0098, specs § 5.3)', () => {
       'notify',
       'notify',
     ],
+    [
+      'réglages regardés, volet sur cette conversation',
+      { page: 'settings', panel: 'same' },
+      'stay',
+      'stay',
+    ],
     ['aucune page regardée', {}, 'open', 'open'],
   ])('%s', (_, watched, onLink, onText) => {
     expect(onArrival(watched, link)).toBe(onLink);

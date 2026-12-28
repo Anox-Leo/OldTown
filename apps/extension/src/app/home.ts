@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -20,6 +21,7 @@ import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { LogoComponent } from './brand';
 import { ChatComponent } from './chat';
+import { Drafts } from './draft';
 import {
   type Attachment,
   type BandEntry,
@@ -342,6 +344,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
 export class HomeComponent {
   protected readonly bg = inject(BackgroundService);
   private readonly panel = inject(PanelService);
+  private readonly drafts = inject(Drafts);
   protected readonly state = computed(() => this.bg.state() as StateView);
   protected readonly lost = computed(() => {
     const s = this.state();
@@ -382,6 +385,10 @@ export class HomeComponent {
       const timer = setInterval(() => void this.loadPresence(), PRESENCE_EVERY_MS);
       onCleanup(() => clearInterval(timer));
     });
+    inject(DestroyRef).onDestroy(() => {
+      this.panel.show(undefined);
+      this.drafts.clear();
+    });
   }
 
   protected dismissLost(): void {
@@ -409,6 +416,7 @@ export class HomeComponent {
   protected leave(): void {
     this.open.set(undefined);
     this.panel.show(undefined);
+    if (!this.panel.here) this.drafts.clear();
   }
 
   protected select(channel: string): void {

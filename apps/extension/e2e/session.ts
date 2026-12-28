@@ -163,6 +163,32 @@ export class Session {
     await this.browser.tap(view, at.x, at.y);
   }
 
+  composer(view: View): Promise<{ text?: string; files: number }> {
+    return this.browser.inPage((view) => {
+      const [open] = chrome.extension.getViews({ type: view as 'popup' });
+      const field = open?.document.querySelector<HTMLTextAreaElement>('app-chat textarea');
+      return { text: field?.value, files: open?.document.querySelectorAll('.pend').length ?? 0 };
+    }, view);
+  }
+
+  async write(view: View, text: string, image: string): Promise<void> {
+    await this.browser.inPage(
+      async ({ view, text, image }) => {
+        const content = await (await fetch(image)).blob();
+        const [open] = chrome.extension.getViews({ type: view as 'popup' });
+        const field = open?.document.querySelector<HTMLTextAreaElement>('app-chat textarea');
+        if (!field) throw new Error(`champ absent dans ${view}`);
+        field.value = text;
+        field.dispatchEvent(new Event('input'));
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([content], 'toit.png', { type: content.type }));
+        field.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }));
+      },
+      { view, text, image: `${this.browser.base}${image}` },
+    );
+    await eventually('brouillon écrit', async () => (await this.composer(view)).files === 1);
+  }
+
   async gone(view: View): Promise<void> {
     await eventually(`${view} fermé`, async () => (await this.shown(view)) === undefined);
   }

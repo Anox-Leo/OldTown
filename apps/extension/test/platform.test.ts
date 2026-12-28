@@ -12,7 +12,7 @@ import { userError } from '../src/shared/user-error';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
-const views: unknown[] = [];
+const views: { type: string; view: unknown; windowId?: number }[] = [];
 
 const event = () => {
   const listeners: ((arg: unknown) => void)[] = [];
@@ -71,7 +71,12 @@ function browser(
     },
     tabs: { create: calls.tab },
     windows: { getCurrent: async () => ({ id: 4 }) },
-    extension: { getViews: () => views },
+    extension: {
+      getViews: ({ type, windowId }: { type: string; windowId?: number }) =>
+        views
+          .filter((v) => v.type === type && (windowId === undefined || v.windowId === windowId))
+          .map((v) => v.view),
+    },
     downloads: {
       download: calls.download,
       cancel: calls.cancel,
@@ -319,25 +324,59 @@ describe('Firefox', () => {
     expect(shown(notify)['message']).toBe('Attention\nBonjour\nCliquer');
   });
 
-  it('depuis la popup, le volet s’ouvre d’abord, sur la même conversation', async () => {
+  const draft = { channel: 'user:alice', text: 'le toit', files: [] };
+
+  it('depuis la popup, le volet s’ouvre d’abord, puis reçoit le brouillon', async () => {
     const calls: string[] = [];
+    const answers = [null, undefined, true];
     const { sidebar, sendMessage } = browser(
-      vi.fn(async (message?: unknown) => void calls.push(JSON.stringify(message))),
+      vi.fn(async (message?: unknown) => {
+        calls.push(JSON.stringify(message));
+        return answers.shift();
+      }),
     );
     const popup = { close: () => calls.push('fermée') };
     vi.stubGlobal('window', popup);
     expect(gecko.filePanel()).toBeUndefined();
-    views.push(popup);
+    views.push({ type: 'popup', view: popup });
     sidebar.mockImplementation(async () => void calls.push('volet'));
-    const opened = gecko.filePanel()?.('user:alice');
+    const opened = gecko.filePanel()?.(draft);
     expect(calls).toEqual(['volet']);
     await opened;
-    expect(sendMessage).toHaveBeenCalledOnce();
-    expect(calls).toEqual([
-      'volet',
-      JSON.stringify({ type: 'attach', channel: 'user:alice', windowId: 4 }),
-      'fermée',
-    ]);
+    const handed = JSON.stringify({ target: 'panel', windowId: 4, ...draft });
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    expect(calls).toEqual(['volet', handed, handed, handed, 'fermée']);
+  });
+
+  it('un volet déjà ouvert dans cette fenêtre n’est pas rechargé', async () => {
+    const { sidebar } = browser(vi.fn(async () => true));
+    const popup = { close: vi.fn() };
+    vi.stubGlobal('window', popup);
+    views.push({ type: 'popup', view: popup }, { type: 'sidebar', view: {}, windowId: 9 });
+    const hand = gecko.filePanel();
+    await Promise.resolve();
+    await hand?.(draft);
+    expect(sidebar).toHaveBeenCalledOnce();
+    views.push({ type: 'sidebar', view: {}, windowId: 4 });
+    await hand?.(draft);
+    expect(sidebar).toHaveBeenCalledOnce();
+    expect(popup.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('un volet muet : la popup garde le brouillon et le dit', async () => {
+    vi.useFakeTimers();
+    try {
+      browser();
+      const popup = { close: vi.fn() };
+      vi.stubGlobal('window', popup);
+      views.push({ type: 'popup', view: popup });
+      const failed = expect(gecko.filePanel()?.(draft)).rejects.toThrow('ne répond pas');
+      await vi.advanceTimersByTimeAsync(6_000);
+      await failed;
+      expect(popup.close).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('volet refusé : la popup reste ouverte, rien n’est demandé', async () => {
@@ -345,9 +384,9 @@ describe('Firefox', () => {
     const close = vi.fn();
     const popup = { close };
     vi.stubGlobal('window', popup);
-    views.push(popup);
+    views.push({ type: 'popup', view: popup });
     sidebar.mockRejectedValue(new Error('sans geste'));
-    await expect(gecko.filePanel()?.('dev_a')).rejects.toThrow('sans geste');
+    await expect(gecko.filePanel()?.(draft)).rejects.toThrow('sans geste');
     expect(sendMessage).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
   });

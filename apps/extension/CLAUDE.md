@@ -217,12 +217,18 @@ l'interface.
 - **Volet de Firefox** (`panel.html`, copie d'`index.html`, note 0096) : la
   popup de Firefox se ferme quand le sélecteur de fichiers s'ouvre, et perd
   le fichier. Son trombone ouvre donc le volet (`sidebarAction.open()`,
-  premier appel du clic), qui montre la même conversation et une zone de
-  dépôt (`attach`, `PanelService.attaching`) ; dans le volet, le trombone
-  ouvre le sélecteur. Le volet garde son canal dans son adresse
-  (`panel.html#<canal>`) : l'arrière-plan l'y lit par `getContexts`, même
-  après un redémarrage. `mark-read` seulement si sa fenêtre est au premier
-  plan (`PanelService.seen`).
+  premier appel du clic), lui remet le brouillon, texte et pièces compris
+  (`HandedDraft`, message `target: 'panel'`), et ne se ferme qu'à sa
+  réponse. `open()` recharge un volet dont l'adresse a changé : si un volet
+  est déjà ouvert dans la fenêtre (`getViews`), la remise suffit. Dans le
+  volet, le trombone ouvre le sélecteur. Le volet garde son canal dans son
+  adresse (`panel.html#<canal>`) : l'arrière-plan l'y lit par `getContexts`,
+  même après un redémarrage. `mark-read` seulement si sa fenêtre est au
+  premier plan (`PanelService.seen`).
+- **Brouillons** (`draft.ts`) : texte, pièces, envoi en cours et erreur
+  appartiennent à une conversation, pas à l'écran, car le volet peut en
+  changer sans geste. Le volet les garde jusqu'à sa fermeture ; dans la
+  popup, revenir à la liste les efface.
 - **Coller** (Ctrl+V, `paste.ts`, tous les navigateurs) : un fichier ou une
   image collés rejoignent les pièces ; dès que le presse-papiers porte un
   vrai texte, c'est lui qui est collé.

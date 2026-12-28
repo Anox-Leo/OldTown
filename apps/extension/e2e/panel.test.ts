@@ -12,9 +12,27 @@ const TROMBONE = 'app-chat .composer [aria-label="Joindre des fichiers"]';
 
 let browser: Browser;
 let phone: Phone;
-let computer: Pick<Phone, 'send'>;
+let computer: Pick<Phone, 'send' | 'sendFile'>;
 let site: Site;
 let session: Session;
+
+const chosen = () =>
+  browser.inPage(() => {
+    const [panel] = chrome.extension.getViews({ type: 'sidebar' as 'popup' });
+    const picker = panel?.document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error('champ de fichier absent');
+    const before = Number(picker.dataset['clicks'] ?? 0);
+    if (!picker.dataset['clicks']) {
+      picker.dataset['clicks'] = '0';
+      picker.addEventListener('click', (event) => {
+        event.preventDefault();
+        picker.dataset['clicks'] = String(Number(picker.dataset['clicks']) + 1);
+      });
+    }
+    return before;
+  }, null);
+
+const head = async () => (await session.shown('sidebar'))?.split('\n')[1];
 
 async function dropInPanel(name: string, content: string): Promise<void> {
   await browser.inPage(
@@ -53,9 +71,20 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
   it('le trombone de la popup l’ouvre sur la même conversation, prêt à recevoir', async () => {
     await phone.send(NAME, 'une photo ?');
     await session.conversationInPopup('une photo ?');
+    await session.write('popup', 'voici le toit', 'icons/icon-128.png');
     await session.tap('popup', TROMBONE);
     await session.shows('sidebar', 'telephone', 'une photo ?', ZONE, 'Choisir un fichier');
     await session.gone('popup');
+  });
+
+  it('ce qui était écrit et joint dans la popup suit, et part du volet', async () => {
+    await eventually('brouillon repris', async () => (await session.composer('sidebar')).files);
+    expect(await session.composer('sidebar')).toEqual({ text: 'voici le toit', files: 1 });
+    const send = () => session.tap('sidebar', 'app-chat [aria-label="Envoyer"]');
+    const image = await phone.receivedFile('toit.png', send);
+    expect(image.subarray(1, 4).toString()).toBe('PNG');
+    expect(image.readUInt32BE(16)).toBe(128);
+    await session.received((i) => !!i.outgoing && JSON.stringify(i).includes('voici le toit'));
   });
 
   it('un fichier déposé dans le volet part, et la zone disparaît', async () => {
@@ -76,6 +105,19 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
     await session.show(site.at('travail'));
     await phone.send(NAME, 'lu dans le volet');
     await session.shows('sidebar', 'telephone', 'lu dans le volet');
+  });
+
+  it('sur cette conversation : un code n’est pas annoncé', async () => {
+    await phone.sendCode(NAME, '112233', true);
+    await session.shows('sidebar', 'telephone', '112233');
+    expect(await browser.notifications()).toEqual([]);
+  });
+
+  it('sur une autre : une image est annoncée, sans onglet', async () => {
+    const before = await session.tabs();
+    await computer.sendFile(NAME, phone.samples.image);
+    expect((await session.notified()).title).toBe('ordinateur');
+    expect(await session.tabs()).toEqual(before);
   });
 
   it('sur une autre : un texte est annoncé, lui seul, et le volet reste où il est', async () => {
@@ -106,9 +148,37 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
     await session.show(site.at('travail'));
   });
 
-  it('dans le volet, « Choisir un fichier » reste sur place', async () => {
+  it('dans le volet, le trombone ouvre le sélecteur de fichiers', async () => {
+    expect(await chosen()).toBe(0);
     await session.tap('sidebar', TROMBONE);
-    await session.shows('sidebar', 'telephone');
+    await eventually('sélecteur demandé', async () => (await chosen()) === 1);
+    expect(await head()).toContain('telephone');
+  });
+
+  it('le trombone d’une autre conversation garde ce qui s’écrit dans le volet', async () => {
+    await session.write('sidebar', 'pour le téléphone', 'icons/icon-48.png');
+    await browser.inPage(() => chrome.action.openPopup(), null);
+    await session.shows('popup', 'ordinateur');
+    const [index] = await browser.inPage(() => {
+      const [popup] = chrome.extension.getViews({ type: 'popup' });
+      const names = [...(popup?.document.querySelectorAll('.band-item') ?? [])];
+      return [names.findIndex((e) => e.textContent?.includes('ordinateur'))];
+    }, null);
+    await session.tap('popup', `.band li:nth-child(${Number(index) + 1}) .band-item`);
+    await session.shows('popup', 'autre');
+    await session.tap('popup', TROMBONE);
+    await session.shows('sidebar', site.at('autre'), ZONE);
+    expect(await session.composer('sidebar')).toEqual({ text: '', files: 0 });
+    await session.tap('sidebar', 'app-chat [aria-label="Retour"]');
+    await phone.send(NAME, 'alors ?');
+    await session.notified();
+    await browser.inPage(() => {
+      const [panel] = chrome.extension.getViews({ type: 'sidebar' as 'popup' });
+      const items = [...(panel?.document.querySelectorAll<HTMLElement>('.band-item') ?? [])];
+      items.find((e) => e.textContent?.includes('telephone'))?.click();
+    }, null);
+    await session.shows('sidebar', 'telephone', 'alors ?');
+    expect(await session.composer('sidebar')).toEqual({ text: 'pour le téléphone', files: 1 });
   });
 
   it('l’arrière-plan redémarré sait encore ce que le volet montre', async () => {

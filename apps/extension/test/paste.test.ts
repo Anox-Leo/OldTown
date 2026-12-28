@@ -28,6 +28,17 @@ describe('collage dans une conversation', () => {
     expect(pastedFiles(copied('C:\\x\\image.png', image))).toEqual([image]);
   });
 
+  it('un nom écrit autrement par le système reste ce fichier', () => {
+    const decomposed = 'notes été.txt'.normalize('NFD');
+    expect(pastedFiles(copied(decomposed, notes))).toEqual([notes]);
+    expect(pastedFiles(copied('image.png\rnotes été.txt', image, notes))).toEqual([image, notes]);
+    const uri = 'file:///home/x/notes%20%C3%A9t%C3%A9.txt';
+    expect(pastedFiles(copied(uri, notes))).toEqual([notes]);
+    const hash = new File(['x'], 'plan #2.pdf');
+    expect(pastedFiles(copied('file:///home/x/plan%20%232.pdf', hash))).toEqual([hash]);
+    expect(pastedFiles(copied('file:///home/x/100%.png', image))).toEqual([]);
+  });
+
   it('rien à coller', () => {
     expect(pastedFiles(copied(''))).toEqual([]);
     expect(pastedFiles(null)).toEqual([]);
