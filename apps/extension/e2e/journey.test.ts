@@ -301,7 +301,7 @@ describe(`parcours, ${family}`, () => {
     }
   });
 
-  it.runIf(chromium)('popup ouverte sur une conversation : rien ne la remplace', async () => {
+  it('popup ouverte sur une conversation : rien ne la remplace', async () => {
     const computer = await phone.pairComputer();
     await eventually('second appareil', async () =>
       (await session.state()).group?.members.some((m) => m.name === 'ordinateur'),
@@ -345,7 +345,7 @@ describe(`parcours, ${family}`, () => {
     expect(urls).toHaveLength(before + 1);
   });
 
-  it.runIf(chromium)('les réglages ouvrent la page des raccourcis', async () => {
+  it('les réglages ouvrent la page des raccourcis', async () => {
     await session.showOwn('options.html');
     await browser.inTab(
       `${browser.base}options.html`,
@@ -355,7 +355,7 @@ describe(`parcours, ${family}`, () => {
       },
       null,
     );
-    const opened = await browser.inTab('chrome://extensions/shortcuts', () => location.href, null);
-    expect(opened).toBe('chrome://extensions/shortcuts');
+    const page = chromium ? 'chrome://extensions/shortcuts' : 'about:addons';
+    expect(await browser.inTab(page, () => location.href, null)).toBe(page);
   });
 });
