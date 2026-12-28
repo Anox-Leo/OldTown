@@ -205,9 +205,9 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
           },
           png,
         ),
-      tap: (view, x, y) =>
+      tap: (view, x, y, times) =>
         inBrowser(
-          ({ view, x, y }) => {
+          ({ view, x, y, times }) => {
             const [window] = Services.wm.getEnumerator('navigator:browser');
             const holder =
               view === 'popup'
@@ -219,10 +219,11 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
             const box = shown?.getBoundingClientRect();
             const around = holder?.defaultView as unknown as Window | undefined;
             if (!box || !around) throw new Error(`${view} fermé`);
-            for (const type of ['mousedown', 'mouseup'])
-              around.synthesizeMouseEvent(type, box.x + x, box.y + y, { clickCount: 1 });
+            for (let clickCount = 1; clickCount <= times; clickCount++)
+              for (const type of ['mousedown', 'mouseup'])
+                around.synthesizeMouseEvent(type, box.x + x, box.y + y, { clickCount });
           },
-          { view, x, y },
+          { view, x, y, times },
         ),
       closeSidebar: () =>
         inBrowser(() => {

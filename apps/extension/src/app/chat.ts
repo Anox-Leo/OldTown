@@ -1159,10 +1159,7 @@ export class ChatComponent {
             draft.release(picked);
             return;
           }
-          if (!draft.text() && !draft.files().length) {
-            draft.text.set(text);
-            draft.files.set(picked);
-          }
+          draft.putBack(text, picked);
           this.failComposer(draft, e, 'send', name);
         },
       );
@@ -1273,13 +1270,16 @@ export class ChatComponent {
       await this.grantRelay();
       return;
     }
-    if (this.toPanel) {
+    const { toPanel } = this;
+    if (toPanel) {
       const draft = this.draft();
       const name = this.channelName();
       const text = draft.text();
       const files = draft.files().map((p) => p.file);
-      await this.toPanel({ channel: this.channel(), text, files }).catch((e: unknown) =>
-        this.failComposer(draft, e, 'attach', name),
+      await draft.during(() =>
+        toPanel({ channel: this.channel(), text, files }).catch((e: unknown) =>
+          this.failComposer(draft, e, 'attach', name),
+        ),
       );
       return;
     }
@@ -1309,23 +1309,18 @@ export class ChatComponent {
 
   protected async send(): Promise<void> {
     const draft = this.draft();
-    if (draft.files().length) {
-      draft.busy.set(true);
-      await this.sendPost(draft);
-      draft.busy.set(false);
-      return;
-    }
-    if (!draft.text().trim()) return;
+    if (draft.files().length) return draft.during(() => this.sendPost(draft));
+    if (draft.text().trim()) return draft.during(() => this.sendText(draft));
+  }
+
+  private async sendText(draft: Draft): Promise<void> {
     const name = this.channelName();
-    draft.busy.set(true);
     draft.error.set(undefined);
     try {
       await this.bg.request<string>({ type: 'send', text: draft.text(), to: this.channel() });
       draft.text.set('');
     } catch (e) {
       this.failComposer(draft, e, 'send', name);
-    } finally {
-      draft.busy.set(false);
     }
   }
 

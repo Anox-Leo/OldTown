@@ -10,6 +10,7 @@ import {
   RequestError,
   type StateView,
 } from '../shared/api';
+import { platform } from '../platform';
 import { detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
@@ -857,6 +858,152 @@ describe('brouillons', () => {
     el.querySelector('input[type="file"]')?.addEventListener('click', picked);
     el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]')?.click();
     expect(picked).toHaveBeenCalledOnce();
+  });
+});
+
+describe('envoi d’un brouillon', () => {
+  const BOB = 'user:usr_bob';
+  const phone = {
+    device_id: 'dev_tel',
+    name: 'Téléphone',
+    sign_fingerprint: '',
+    exchange_fingerprint: '',
+    added_epoch: 1,
+  };
+  const group = { epoch: 1, key_fingerprint: '', roster_version: 1, members: [phone] };
+  const refused = new RequestError('refusé', 'not_linked');
+  const names = (channel: string) =>
+    TestBed.inject(Drafts)
+      .of(channel)
+      .files()
+      .map((f) => f.file.name);
+  const textOf = (channel: string) => TestBed.inject(Drafts).of(channel).text();
+  const posts = (bg: FakeBackground) => bg.sent.filter((r) => r.type === 'send-post');
+
+  function slowDisk() {
+    let release = (): void => undefined;
+    const written = new Promise<void>((resolve) => (release = resolve));
+    const write = () => written;
+    const createWritable = async () => ({
+      write,
+      close: async () => undefined,
+      abort: async () => undefined,
+    });
+    const getFileHandle = async () => ({ createWritable });
+    const directory = { getFileHandle, getDirectoryHandle: async () => directory };
+    const storage = { getDirectory: async () => directory };
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: storage });
+    return release;
+  }
+
+  async function preparing(fail: FakeBackground['fail'] = {}) {
+    const release = slowDisk();
+    const app = mount({ group });
+    app.bg.fail = fail;
+    openChat(app.fixture, 'Bob');
+    const draft = TestBed.inject(Drafts).of(BOB);
+    draft.text.set('le toit');
+    draft.add([new File(['x'], 'a.pdf')]);
+    await settle(app.fixture);
+    enter(app.el);
+    await settle(app.fixture);
+    expect(draft.busy()).toBe(true);
+    const done = async () => {
+      release();
+      await vi.waitFor(() => expect(draft.busy()).toBe(false));
+      await settle(app.fixture);
+    };
+    const show = async (channel: string) => {
+      app.bg.openChat.set(channel);
+      await settle(app.fixture);
+    };
+    return { ...app, draft, done, show };
+  }
+
+  const enter = (el: HTMLElement) =>
+    el
+      .querySelector('.composer textarea')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+
+  beforeEach(() => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    Reflect.deleteProperty(navigator, 'storage');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('changer de conversation pendant la préparation ne change pas le destinataire', async () => {
+    const { bg, done, show } = await preparing();
+    await show('dev_tel');
+    TestBed.inject(Drafts).of('dev_tel').text.set('autre chose');
+    await done();
+    expect(posts(bg)).toMatchObject([{ to: BOB, text: 'le toit', files: [{ name: 'a.pdf' }] }]);
+    expect([textOf(BOB), names(BOB)]).toEqual(['', []]);
+    expect(textOf('dev_tel')).toBe('autre chose');
+  });
+
+  it('refusé après un changement de conversation, tout revient à la sienne', async () => {
+    const { el, done, show } = await preparing({ 'send-post': refused });
+    await show('dev_tel');
+    await done();
+    expect([textOf('dev_tel'), names('dev_tel')]).toEqual(['', []]);
+    expect(el.querySelector('.composer app-error-state')).toBeNull();
+    await show(BOB);
+    expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf']]);
+    expect(el.querySelector('.composer app-error-state')).not.toBeNull();
+  });
+
+  it('refusé, l’envoi revient devant ce qui s’est ajouté pendant la préparation', async () => {
+    const { draft, done } = await preparing({ 'send-post': refused });
+    draft.add([new File(['x'], 'b.pdf')]);
+    await done();
+    expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf', 'b.pdf']]);
+  });
+
+  it('un texte remis par la popup pendant la préparation attend le prochain envoi', async () => {
+    const { bg, draft, done } = await preparing();
+    draft.append('la cave');
+    draft.add([new File(['x'], 'b.pdf')]);
+    await done();
+    expect(posts(bg)).toMatchObject([{ text: 'le toit', files: [{ name: 'a.pdf' }] }]);
+    expect([textOf(BOB), names(BOB)]).toEqual(['la cave', ['b.pdf']]);
+  });
+
+  it('Entrée deux fois : un seul envoi', async () => {
+    const { bg, fixture, el, done } = await preparing();
+    enter(el);
+    await settle(fixture);
+    await done();
+    expect(posts(bg)).toHaveLength(1);
+  });
+
+  it('trombone cliqué deux fois dans la popup : une seule remise', async () => {
+    let given = (): void => undefined;
+    const give = vi.fn(() => new Promise<void>((resolve) => (given = resolve)));
+    vi.spyOn(platform, 'filePanel').mockReturnValue(give);
+    const { bg, fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    TestBed.inject(Drafts).of(BOB).text.set('le toit');
+    const clip = el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]');
+    clip?.click();
+    clip?.click();
+    enter(el);
+    expect(give.mock.calls).toEqual([[{ channel: BOB, text: 'le toit', files: [] }]]);
+    expect(bg.sent.filter((r) => r.type === 'send')).toEqual([]);
+    given();
+    await vi.waitFor(() => expect(TestBed.inject(Drafts).of(BOB).busy()).toBe(false));
   });
 });
 

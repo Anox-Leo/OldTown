@@ -29,7 +29,7 @@ export interface Browser {
   menu(address: string, selector: string, item: string): Promise<void>;
   copy(text: string): Promise<void>;
   pasteImage(address: string, png: string): Promise<void>;
-  tap(view: View, x: number, y: number): Promise<void>;
+  tap(view: View, x: number, y: number, times: number): Promise<void>;
   closeSidebar(): Promise<void>;
   answer(accept: boolean): Promise<void>;
   stopBackground(): Promise<void>;

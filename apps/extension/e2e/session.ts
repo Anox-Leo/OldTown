@@ -150,7 +150,7 @@ export class Session {
     });
   }
 
-  async tap(view: View, selector: string): Promise<void> {
+  async tap(view: View, selector: string, times = 1): Promise<void> {
     const at = await this.browser.inPage(
       ({ view, selector }) => {
         const [open] = chrome.extension.getViews({ type: view as 'popup' });
@@ -160,7 +160,7 @@ export class Session {
       { view, selector },
     );
     if (!at) throw new Error(`absent dans ${view} : ${selector}`);
-    await this.browser.tap(view, at.x, at.y);
+    await this.browser.tap(view, at.x, at.y, times);
   }
 
   composer(view: View): Promise<{ text?: string; files: number }> {

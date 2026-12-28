@@ -72,7 +72,7 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
     await phone.send(NAME, 'une photo ?');
     await session.conversationInPopup('une photo ?');
     await session.write('popup', 'voici le toit', 'icons/icon-128.png');
-    await session.tap('popup', TROMBONE);
+    await session.tap('popup', TROMBONE, 2);
     await session.shows('sidebar', 'telephone', 'une photo ?', ZONE, 'Choisir un fichier');
     await session.gone('popup');
   });

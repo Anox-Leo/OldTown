@@ -10,12 +10,31 @@ export interface Attached {
   url?: string;
 }
 
+const joined = (first: string, then: string) => {
+  if (!then.trim()) return first;
+  return first.trim() ? `${first}\n${then}` : then;
+};
+
 export class Draft {
   readonly text = signal('');
   readonly files = signal<readonly Attached[]>([]);
   readonly busy = signal(false);
   readonly notice = signal<string | undefined>(undefined);
   readonly error = signal<UserError | undefined>(undefined);
+  private late = '';
+
+  async during(work: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await work();
+    } finally {
+      this.busy.set(false);
+      const late = this.late;
+      this.late = '';
+      this.append(late);
+    }
+  }
 
   add(files: readonly File[]): void {
     const room = MAX_POST_FILES - this.files().length;
@@ -29,7 +48,13 @@ export class Draft {
   }
 
   append(text: string): void {
-    if (text.trim()) this.text.update((mine) => (mine.trim() ? `${mine}\n${text}` : text));
+    if (this.busy()) this.late = joined(this.late, text);
+    else this.text.update((mine) => joined(mine, text));
+  }
+
+  putBack(text: string, files: readonly Attached[]): void {
+    this.text.update((now) => joined(text, now));
+    this.files.update((list) => [...files, ...list]);
   }
 
   drop(gone: readonly Attached[]): void {
