@@ -1,8 +1,13 @@
-import type { Reply } from '../shared/api';
+import type { PanelMessage, Reply } from '../shared/api';
 import type { PageData, Platform } from './index';
 
-declare const browser: { commands: { openShortcutSettings(): Promise<void> } };
+declare const browser: {
+  commands: { openShortcutSettings(): Promise<void> };
+  sidebarAction: { open(): Promise<void> };
+};
 
+const PANEL_READY_MS = 5_000;
+const PANEL_RETRY_MS = 50;
 const CONSENT: Record<PageData, string> = {
   address: 'browsingActivity',
   content: 'websiteContent',
@@ -19,6 +24,16 @@ export const gecko: Platform = {
     },
   downloadLink: (blobId) => `view.html#${blobId}`,
   linkDownloads: false,
+  filePanel: () => {
+    if (!chrome.extension.getViews({ type: 'popup' }).includes(window)) return undefined;
+    let here: number | undefined;
+    void currentWindow().then((id) => (here = id));
+    return async (draft) => {
+      if (!hasPanel(here)) await browser.sidebarAction.open();
+      await handOver({ target: 'panel', windowId: await currentWindow(), ...draft });
+      window.close();
+    };
+  },
   openShortcuts: () => browser.commands.openShortcutSettings(),
   browserName: () => 'Firefox',
   mayRead: (data) => chrome.permissions.contains(consent(data)),
@@ -27,4 +42,21 @@ export const gecko: Platform = {
 
 function consent(data: PageData): chrome.permissions.Permissions {
   return { data_collection: [CONSENT[data]] } as chrome.permissions.Permissions;
+}
+
+async function currentWindow(): Promise<number> {
+  return (await chrome.windows.getCurrent()).id as number;
+}
+
+function hasPanel(windowId: number | undefined): boolean {
+  const type = 'sidebar' as 'popup';
+  return windowId !== undefined && chrome.extension.getViews({ type, windowId }).length > 0;
+}
+
+async function handOver(message: PanelMessage): Promise<void> {
+  const until = Date.now() + PANEL_READY_MS;
+  while ((await chrome.runtime.sendMessage(message)) !== true) {
+    if (Date.now() > until) throw new Error('le volet ne répond pas');
+    await new Promise((resolve) => setTimeout(resolve, PANEL_RETRY_MS));
+  }
 }

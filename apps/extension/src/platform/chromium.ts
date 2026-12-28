@@ -22,6 +22,7 @@ export const chromium: Platform = {
   fileSource: ({ blobId, name }) => filePath(blobId, name).slice(1),
   downloadLink: (blobId, name) => filePath(blobId, name, true).slice(1),
   linkDownloads: true,
+  filePanel: () => undefined,
   openShortcuts: async () => {
     await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
   },

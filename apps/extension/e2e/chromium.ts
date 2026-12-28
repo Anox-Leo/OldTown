@@ -44,6 +44,7 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
     viewport: { width: 900, height: 760 },
     args: [`--disable-extensions-except=${space.extension}`, `--load-extension=${space.extension}`],
     ignoreDefaultArgs: ['--disable-extensions'],
+    permissions: ['clipboard-read', 'clipboard-write'],
   });
   const worker = async (): Promise<Worker> => {
     const w = await eventually('service worker', () => context.serviceWorkers().at(-1));
@@ -100,6 +101,20 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
       const page = await pageAt(`${base}options.html`);
       await run(page, (text) => navigator.clipboard.writeText(text), text);
     },
+    pasteImage: async (address, png) => {
+      const page = await pageAt(address);
+      await run(
+        page,
+        async (png) => {
+          const image = await (await fetch(png)).blob();
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+        },
+        png,
+      );
+      await page.keyboard.press('Control+v');
+    },
+    tap: () => Promise.reject(new Error('clic réservé à Firefox')),
+    closeSidebar: () => Promise.reject(new Error('volet réservé à Firefox')),
     inFrame: async (address, fn, arg) => {
       const frame = (await pageAt(address)).frames()[1];
       if (!frame) throw new Error(`cadre absent : ${address}`);

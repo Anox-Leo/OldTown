@@ -355,6 +355,17 @@ export type Push =
   | { type: 'photos'; photos: PhotosView }
   | { type: 'person-joined'; user: string; name: string; deviceName: string };
 
+export interface HandedDraft {
+  channel: string;
+  text: string;
+  files: File[];
+}
+
+export interface PanelMessage extends HandedDraft {
+  target: 'panel';
+  windowId: number;
+}
+
 export const POPUP_PORT = 'popup';
 
 export type OffscreenMessage =

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { failedAlert, foreignOtpAlert, itemAlert, otpAlert } from '../src/background/alerts';
 import type { Alert, BackgroundHost, BackgroundPlatform } from '../src/platform/background';
@@ -12,6 +12,8 @@ import { userError } from '../src/shared/user-error';
 
 const BLOB = 'blob_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
+const views: { type: string; view: unknown; windowId?: number }[] = [];
+
 const event = () => {
   const listeners: ((arg: unknown) => void)[] = [];
   return {
@@ -20,7 +22,9 @@ const event = () => {
   };
 };
 
-function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
+function browser(
+  sendMessage: Mock<(message?: unknown) => Promise<unknown>> = vi.fn(async () => null),
+) {
   const onCreated = event();
   const onChanged = event();
   const onClicked = event();
@@ -40,6 +44,7 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
     request: vi.fn(async () => true),
     contains: vi.fn(async () => false),
     platformInfo: vi.fn(async () => ({})),
+    sidebar: vi.fn(async () => undefined),
     sendMessage,
   };
   vi.stubGlobal('chrome', {
@@ -65,6 +70,13 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
       },
     },
     tabs: { create: calls.tab },
+    windows: { getCurrent: async () => ({ id: 4 }) },
+    extension: {
+      getViews: ({ type, windowId }: { type: string; windowId?: number }) =>
+        views
+          .filter((v) => v.type === type && (windowId === undefined || v.windowId === windowId))
+          .map((v) => v.view),
+    },
     downloads: {
       download: calls.download,
       cancel: calls.cancel,
@@ -73,7 +85,10 @@ function browser(sendMessage = vi.fn(async (): Promise<unknown> => null)) {
       onChanged,
     },
   });
-  vi.stubGlobal('browser', { commands: { openShortcutSettings: calls.shortcuts } });
+  vi.stubGlobal('browser', {
+    commands: { openShortcutSettings: calls.shortcuts },
+    sidebarAction: { open: calls.sidebar },
+  });
   vi.stubGlobal('self', { addEventListener: calls.fetch });
   vi.stubGlobal('navigator', { storage: { persist } });
   return { ...calls, onCreated, onChanged, onClicked, onButtonClicked, session };
@@ -99,6 +114,7 @@ const base: Alert = { title: 'Alice', message: 'Bonjour' };
 
 beforeEach(() => void browser());
 afterEach(() => {
+  views.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -167,6 +183,10 @@ describe('Chromium', () => {
     expect(await chromium.mayRead('address')).toBe(true);
     expect(await chromium.askToRead('content')).toBe(true);
     expect([platformInfo.mock.calls, request.mock.calls]).toEqual([[], []]);
+  });
+
+  it('les fichiers se choisissent dans la popup, sans volet', () => {
+    expect(chromium.filePanel()).toBeUndefined();
   });
 
   it('page des raccourcis', async () => {
@@ -302,6 +322,73 @@ describe('Firefox', () => {
     const { notify } = browser();
     await geckoBackground.notify('a', { ...base, warning: 'Attention', hint: 'Cliquer' });
     expect(shown(notify)['message']).toBe('Attention\nBonjour\nCliquer');
+  });
+
+  const draft = { channel: 'user:alice', text: 'le toit', files: [] };
+
+  it('depuis la popup, le volet s’ouvre d’abord, puis reçoit le brouillon', async () => {
+    const calls: string[] = [];
+    const answers = [null, undefined, true];
+    const { sidebar, sendMessage } = browser(
+      vi.fn(async (message?: unknown) => {
+        calls.push(JSON.stringify(message));
+        return answers.shift();
+      }),
+    );
+    const popup = { close: () => calls.push('fermée') };
+    vi.stubGlobal('window', popup);
+    expect(gecko.filePanel()).toBeUndefined();
+    views.push({ type: 'popup', view: popup });
+    sidebar.mockImplementation(async () => void calls.push('volet'));
+    const opened = gecko.filePanel()?.(draft);
+    expect(calls).toEqual(['volet']);
+    await opened;
+    const handed = JSON.stringify({ target: 'panel', windowId: 4, ...draft });
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    expect(calls).toEqual(['volet', handed, handed, handed, 'fermée']);
+  });
+
+  it('un volet déjà ouvert dans cette fenêtre n’est pas rechargé', async () => {
+    const { sidebar } = browser(vi.fn(async () => true));
+    const popup = { close: vi.fn() };
+    vi.stubGlobal('window', popup);
+    views.push({ type: 'popup', view: popup }, { type: 'sidebar', view: {}, windowId: 9 });
+    const hand = gecko.filePanel();
+    await Promise.resolve();
+    await hand?.(draft);
+    expect(sidebar).toHaveBeenCalledOnce();
+    views.push({ type: 'sidebar', view: {}, windowId: 4 });
+    await hand?.(draft);
+    expect(sidebar).toHaveBeenCalledOnce();
+    expect(popup.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('un volet muet : la popup garde le brouillon et le dit', async () => {
+    vi.useFakeTimers();
+    try {
+      browser();
+      const popup = { close: vi.fn() };
+      vi.stubGlobal('window', popup);
+      views.push({ type: 'popup', view: popup });
+      const failed = expect(gecko.filePanel()?.(draft)).rejects.toThrow('ne répond pas');
+      await vi.advanceTimersByTimeAsync(6_000);
+      await failed;
+      expect(popup.close).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('volet refusé : la popup reste ouverte, rien n’est demandé', async () => {
+    const { sidebar, sendMessage } = browser();
+    const close = vi.fn();
+    const popup = { close };
+    vi.stubGlobal('window', popup);
+    views.push({ type: 'popup', view: popup });
+    sidebar.mockRejectedValue(new Error('sans geste'));
+    await expect(gecko.filePanel()?.(draft)).rejects.toThrow('sans geste');
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('page des raccourcis et nom', async () => {

@@ -117,6 +117,37 @@ describe(`parcours, ${family}`, () => {
     await session.closeTab(`${browser.base}index.html`);
   });
 
+  it('une image collée part ; un texte collé reste un texte', async () => {
+    await session.showOwn('index.html');
+    await session.openChat();
+    const chat = `${browser.base}index.html`;
+    const field = 'app-chat textarea';
+    const composer = () =>
+      browser.inTab(
+        chat,
+        (field) => ({
+          text: document.querySelector<HTMLTextAreaElement>(field)?.value,
+          files: document.querySelectorAll('app-chat .pend').length,
+        }),
+        field,
+      );
+    await browser.copy('collé depuis un mail');
+    await browser.click(chat, field);
+    await browser.press(chat, 'Control', 'v');
+    await eventually('texte collé', async () => (await composer()).text === 'collé depuis un mail');
+    expect((await composer()).files).toBe(0);
+    await browser.press(chat, 'Control', 'a');
+    await browser.press(chat, 'Delete');
+    await browser.pasteImage(chat, `${browser.base}icons/icon-128.png`);
+    await eventually('image collée', async () => (await composer()).files === 1);
+    expect((await composer()).text).toBe('');
+    const send = () => browser.click(chat, 'app-chat button[aria-label="Envoyer"]');
+    const image = await phone.receivedFile('image.png', send);
+    expect(image.subarray(1, 4).toString()).toBe('PNG');
+    expect(image.readUInt32BE(16)).toBe(128);
+    await session.closeTab(chat);
+  });
+
   it('un code reçu est annoncé, puis rempli par le raccourci', async () => {
     await session.show(site.at('code'));
     await phone.sendCode(NAME, '482913', true);

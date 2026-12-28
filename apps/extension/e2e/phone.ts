@@ -25,7 +25,7 @@ export interface Phone {
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
   receivedText(text: string, act: () => Promise<void>): Promise<void>;
   receivedFile(name: string, act: () => Promise<void>): Promise<Buffer>;
-  pairComputer(): Promise<Pick<Phone, 'send'>>;
+  pairComputer(): Promise<Pick<Phone, 'send' | 'sendFile'>>;
   dispose(): Promise<void>;
 }
 
@@ -77,6 +77,8 @@ export async function startPhone(): Promise<Phone> {
   const relay = await Relay.start();
   const cli = new Cli(relay, 'telephone');
   await cli.setupGroup();
+  const sendFile = (from: Cli) => async (to: string, file: string) =>
+    void (await from.run('send', '--to', to, '--file', file));
   const send = (from: Cli) => async (to: string, text: string) =>
     void (await from.run('send', '--to', to, text));
   return {
@@ -89,7 +91,7 @@ export async function startPhone(): Promise<Phone> {
     },
     approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
     send: send(cli),
-    sendFile: async (to, file) => void (await cli.run('send', '--to', to, '--file', file)),
+    sendFile: sendFile(cli),
     expire: (blobId) => {
       const db = new DatabaseSync(path.join(relay.dir, 'relay.db'));
       db.prepare('UPDATE blobs SET expires_at = 0 WHERE id = ?').run(blobId);
@@ -122,7 +124,7 @@ export async function startPhone(): Promise<Phone> {
       const computer = new Cli(relay, 'ordinateur');
       await computer.run('pair', 'join', code, '--server', relay.url, '--name', 'ordinateur');
       await done;
-      return { send: send(computer) };
+      return { send: send(computer), sendFile: sendFile(computer) };
     },
     dispose: () => relay.dispose(),
   };

@@ -7,6 +7,7 @@ import {
   alertsOnArrival,
   channelOf,
   filesOf,
+  inChannel,
   notificationsToClear,
   parseChannel,
   primaryOf,
@@ -20,7 +21,7 @@ import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
 import { failedAlert, fileAction, foreignOtpAlert, isWebLink, itemAlert, otpAlert } from './alerts';
-import { type OwnPage, onArrival, watchedPage } from './arrival';
+import { type Watched, isRead, onArrival, watchedPage, watchedPanel } from './arrival';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
@@ -180,7 +181,7 @@ function onPush(e: Engine, push: Push): void {
 }
 
 async function personJoined(p: Extract<Push, { type: 'person-joined' }>): Promise<void> {
-  const page = await ownPageInFront();
+  const { page } = await watched();
   if (page !== undefined && page !== 'settings') return;
   const admin = (await engine()).state().admin;
   await background.notify(`joined:${p.user}`, {
@@ -237,7 +238,8 @@ chrome.runtime.onConnect.addListener((port) => {
   }
   pages.add(port);
   port.onDisconnect.addListener(() => pages.delete(port));
-  const chat = isPopupPage(port.sender) ? takePendingChat() : undefined;
+  const page = pathOf(port.sender);
+  const chat = page === '/index.html' ? takePendingChat() : undefined;
   void engine()
     .then((e) => {
       port.postMessage({ type: 'state', state: e.state() } satisfies Push);
@@ -246,9 +248,8 @@ chrome.runtime.onConnect.addListener((port) => {
     .catch((err: unknown) => log('ouverture de la popup', err));
 });
 
-function isPopupPage(sender?: chrome.runtime.MessageSender): boolean {
-  if (!sender?.url) return false;
-  return new URL(sender.url).pathname === '/index.html';
+function pathOf(sender?: chrome.runtime.MessageSender): string | undefined {
+  return sender?.url ? new URL(sender.url).pathname : undefined;
 }
 
 function takePendingChat(): string | undefined {
@@ -604,18 +605,21 @@ async function openPopup(windowId?: number): Promise<boolean> {
   }
 }
 
-async function ownPageInFront(): Promise<OwnPage | undefined> {
-  const views = await chrome.runtime.getContexts({
-    contextTypes: [chrome.runtime.ContextType.POPUP, chrome.runtime.ContextType.TAB],
-  });
-  return watchedPage(views, await tabInFront());
+async function watched(reads: (channel: string) => boolean = () => false): Promise<Watched> {
+  const { POPUP, SIDE_PANEL, TAB } = chrome.runtime.ContextType;
+  const views = await chrome.runtime.getContexts({ contextTypes: [POPUP, SIDE_PANEL, TAB] });
+  const win = await focusedWindow();
+  const [tab] = win ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
+  const panel = watchedPanel(views, win?.id);
+  return {
+    page: watchedPage(views, tab?.id),
+    panel: panel === undefined ? undefined : reads(panel) ? 'same' : 'other',
+  };
 }
 
-async function tabInFront(): Promise<number | undefined> {
-  const win = await focusedWindow();
-  if (!win) return undefined;
-  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
-  return tab?.id;
+function watchedFor(e: Engine, item: Item): Promise<Watched> {
+  const me = e.state().device?.id;
+  return watched((channel) => channel !== '' && inChannel(item, channel, me));
 }
 
 function isRecent(item: Item): boolean {
@@ -623,11 +627,12 @@ function isRecent(item: Item): boolean {
 }
 
 async function deliver(e: Engine, item: Item): Promise<void> {
-  const arrival = onArrival(await ownPageInFront(), isRecent(item));
+  const inTab = isWebLink(item);
+  const arrival = onArrival(await watchedFor(e, item), { recent: isRecent(item), inTab });
   if (arrival === 'stay') return;
   const win = arrival === 'open' ? await focusedWindow() : undefined;
   if (win) {
-    if (isWebLink(item)) {
+    if (inTab) {
       await chrome.tabs.create({ url: item.body, active: true, windowId: win.id });
       return;
     }
@@ -651,12 +656,14 @@ async function deliverItem(e: Engine, item: Item): Promise<void> {
     return;
   }
   if (file.cached || file.error) return;
-  const arrival = onArrival(await ownPageInFront(), isRecent(item));
+  const { admin, relayAccess } = e.state();
+  const small = file.size <= AUTO_CACHE_MAX;
+  const inTab = relayAccess && small && isViewable(file.mime) && admin;
+  const arrival = onArrival(await watchedFor(e, item), { recent: isRecent(item), inTab });
   if (arrival === 'stay') return;
   const win = arrival === 'open' ? await focusedWindow() : undefined;
-  if (win && e.state().relayAccess) {
-    const small = file.size <= AUTO_CACHE_MAX;
-    if (small && isViewable(file.mime) && e.state().admin) {
+  if (win && relayAccess) {
+    if (inTab) {
       await chrome.tabs.create({
         url: platform.fileTab(file.blobId, file.name),
         active: true,
@@ -675,17 +682,10 @@ async function deliverItem(e: Engine, item: Item): Promise<void> {
 async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void> {
   const otp = item.otp;
   if (!otp || !isLive(otp.expiresAt)) return;
-  if (!autoFillAllowed(item)) {
-    if (!alerted || (await ownPageInFront()) === 'messages') return;
-    await background.notify(
-      item.msgId,
-      foreignOtpAlert(senderTitle(e, item), otherSender(e, item), otp),
-    );
-    return;
-  }
+  const mine = autoFillAllowed(item);
   let filled = false;
   let grant = false;
-  if (otp.verified) {
+  if (mine && otp.verified) {
     const tab = await activeTab();
     const url = tab?.url ? new URL(tab.url) : undefined;
     if (
@@ -697,8 +697,11 @@ async function deliverOtp(e: Engine, item: Item, alerted: boolean): Promise<void
     }
     grant = !filled && !(await chrome.permissions.contains({ origins: OTP_ORIGINS }));
   }
-  if (!alerted || (await ownPageInFront()) === 'messages') return;
-  await background.notify(item.msgId, otpAlert(otp, { filled, grant }));
+  if (!alerted || isRead(await watchedFor(e, item))) return;
+  const alert = mine
+    ? otpAlert(otp, { filled, grant })
+    : foreignOtpAlert(senderTitle(e, item), otherSender(e, item), otp);
+  await background.notify(item.msgId, alert);
 }
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {

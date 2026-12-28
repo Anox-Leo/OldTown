@@ -45,11 +45,21 @@ describe('manifeste Firefox', () => {
     const kept = Object.keys(chromium).filter(
       (k) => !['key', 'minimum_chrome_version'].includes(k),
     );
-    expect(Object.keys(firefox).sort()).toEqual([...kept, 'browser_specific_settings'].sort());
+    expect(Object.keys(firefox).sort()).toEqual(
+      [...kept, 'browser_specific_settings', 'sidebar_action'].sort(),
+    );
     expect(firefox['action']).toEqual({
       ...(chromium['action'] as JsonObject),
       default_area: 'navbar',
     });
+  });
+
+  it('un volet qui ne s’ouvre pas à l’installation', () => {
+    expect(firefox['sidebar_action']).toMatchObject({
+      default_panel: 'panel.html',
+      open_at_install: false,
+    });
+    expect(Object.keys(chromium)).not.toContain('sidebar_action');
   });
 
   it('identifiant définitif', () => {

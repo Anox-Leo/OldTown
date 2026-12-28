@@ -14,6 +14,8 @@ export interface Shown {
   buttons: string[];
 }
 
+export type View = 'popup' | 'sidebar';
+
 export interface Browser {
   readonly base: string;
   inPage<A, T>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
@@ -26,6 +28,9 @@ export interface Browser {
   press(address: string, ...keys: string[]): Promise<void>;
   menu(address: string, selector: string, item: string): Promise<void>;
   copy(text: string): Promise<void>;
+  pasteImage(address: string, png: string): Promise<void>;
+  tap(view: View, x: number, y: number, times: number): Promise<void>;
+  closeSidebar(): Promise<void>;
   answer(accept: boolean): Promise<void>;
   stopBackground(): Promise<void>;
   backgroundStart(): Promise<number>;

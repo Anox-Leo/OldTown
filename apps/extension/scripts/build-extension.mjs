@@ -37,6 +37,7 @@ copyFileSync(path.join(app, 'src/wasm/ot_wasm_bg.wasm'), path.join(dist, 'wasm/o
 for (const page of ['send.html', 'page.css', ...(gecko ? ['view.html', 'view.css'] : [])]) {
   copyFileSync(path.join(app, 'src/pages', page), path.join(dist, page));
 }
+if (gecko) copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'panel.html'));
 copyFileSync(path.join(app, 'src/tokens.css'), path.join(dist, 'tokens.css'));
 if (gecko) {
   writeFileSync(

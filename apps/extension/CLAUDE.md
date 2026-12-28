@@ -26,7 +26,7 @@ l'interface.
   Firefox est dans `src/platform/`, choisi à la construction par la
   constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
   code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
-  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `openShortcuts`, `browserName`, `mayRead`,
+  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `filePanel`, `openShortcuts`, `browserName`, `mayRead`,
   `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
   écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
   `saveFiles`, `download`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
@@ -192,7 +192,10 @@ l'interface.
   `onArrival`) : popup, ou onglet actif de la fenêtre au premier plan. Sur
   les messages → rien ne bouge, liste seulement ; sur l'accueil, les
   réglages ou l'administration → notification ; un onglet en arrière-plan
-  ne compte pas. Une page qui se reconnecte ignore `open` : une conversation
+  ne compte pas. Le volet de Firefox n'est pas la popup (`watchedPanel`) :
+  sur la conversation de l'élément, il l'affiche et rien d'autre ne bouge ;
+  sur une autre, notification ; un élément qui s'ouvre dans un onglet
+  s'ouvre dans les deux cas. Une page qui se reconnecte ignore `open` : une conversation
   affichée n'est jamais remplacée sans un clic. Sinon, navigateur au premier plan et élément récent → lien ouvert dans un onglet,
   texte → popup (`action.openPopup`) ; sinon notification. Un fichier reçu
   que le navigateur affiche s'ouvre dans un onglet pour l'admin seulement ;
@@ -211,6 +214,24 @@ l'interface.
   puis notification. Jamais copié : le service worker n'écrit pas dans le
   presse-papiers (note 0097, pas de `clipboardWrite`). Sinon raccourci `fill-otp` (`Alt+Shift+O`,
   `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
+- **Volet de Firefox** (`panel.html`, copie d'`index.html`, note 0096) : la
+  popup de Firefox se ferme quand le sélecteur de fichiers s'ouvre, et perd
+  le fichier. Son trombone ouvre donc le volet (`sidebarAction.open()`,
+  premier appel du clic), lui remet le brouillon, texte et pièces compris
+  (`HandedDraft`, message `target: 'panel'`), et ne se ferme qu'à sa
+  réponse. `open()` recharge un volet dont l'adresse a changé : si un volet
+  est déjà ouvert dans la fenêtre (`getViews`), la remise suffit. Dans le
+  volet, le trombone ouvre le sélecteur. Le volet garde son canal dans son
+  adresse (`panel.html#<canal>`) : l'arrière-plan l'y lit par `getContexts`,
+  même après un redémarrage. `mark-read` seulement si sa fenêtre est au
+  premier plan (`PanelService.seen`).
+- **Brouillons** (`draft.ts`) : texte, pièces, envoi en cours et erreur
+  appartiennent à une conversation, pas à l'écran, car le volet peut en
+  changer sans geste. Le volet les garde jusqu'à sa fermeture ; dans la
+  popup, revenir à la liste les efface.
+- **Coller** (Ctrl+V, `paste.ts`, tous les navigateurs) : un fichier ou une
+  image collés rejoignent les pièces ; dès que le presse-papiers porte un
+  vrai texte, c'est lui qui est collé.
 - **Fichiers envoyés** (étape 5, notes 0026, 0027, 0029) : le trombone de
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
   l'OPFS (`outgoing/<id>`), puis le service worker l'envoie. Un envoi
@@ -324,7 +345,9 @@ l'interface.
   visionneuse de Firefox ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
   autrement : notifications affichées et cliquées, raccourcis, arrêt de
   l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
-  notifications : une notification refusée par Firefox n'y arrive pas. La
+  notifications : une notification refusée par Firefox n'y arrive pas ; un
+  vrai clic dans la popup ou le volet passe par `tap`. Sans écran, Firefox ne
+  met pas d'image dans le presse-papiers : son collage y est simulé. La
   copie essayée a `http://127.0.0.1/*` d'avance, pour le relais : le
   parcours ne prouve donc pas `activeTab`. La CI le
   passe sur Chromium, Firefox et Firefox ESR, et `npm run lint:firefox`
