@@ -33,3 +33,9 @@ updates:
       # Suit la version de Node de la CI (24, workflows extension et release).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+  # Version de Rust du WebAssembly, fixée pour que le paquet Firefox se
+  # reconstruise à l'identique : la CI compare x86_64 et ARM64.
+  - package-ecosystem: rust-toolchain
+    directory: /apps/extension
+    schedule:
+      interval: weekly
