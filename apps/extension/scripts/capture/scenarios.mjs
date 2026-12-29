@@ -811,10 +811,26 @@ const selecting = {
     { ...items.find((i) => i.msgId === 'm3'), msgId: 'sel3', createdAt: at(1), body: 'Parfait !' },
   ],
 };
-const select = async (page, ...ids) => {
-  await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
-  await page.waitForSelector('app-chat .mosaic');
+const openOn = async (page, channel) => {
+  await page.evaluate((channel) => globalThis.__otPush({ type: 'open', channel }), channel);
+  await page.waitForSelector('app-chat');
+};
+const pick = async (page, ...ids) => {
   for (const id of ids) await page.click(`[data-row="${id}"] [role="checkbox"]`);
+};
+const askToDelete = async (page) => {
+  await page.click('app-selection-bar [aria-label="Supprimer"]');
+  await page.waitForSelector('dialog[open]');
+};
+const forwardTo = async (page, note, ...names) => {
+  await page.click('app-selection-bar [aria-label="Transférer"]');
+  for (const name of names) await page.click(`.target:has-text("${name}")`);
+  await page.fill('app-forward textarea', note);
+};
+const select = async (page, ...ids) => {
+  await openOn(page, 'user:usr_alice');
+  await page.waitForSelector('app-chat .mosaic');
+  await pick(page, ...ids);
 };
 const sameLine = (a, b) =>
   a.split(' ')[1] === b.split(' ')[1] && a.split(' ')[3] === b.split(' ')[3];
@@ -860,24 +876,105 @@ scenarios.push(
       await select(page);
       const before = await boxes(page);
       await select(page, 'sel3');
-      await page.click('[aria-label="Supprimer"]');
-      await page.waitForSelector('dialog[open]');
+      await askToDelete(page);
       await staysAt(page, before);
     },
   },
 );
 
-scenarios.push({
-  name: 'transferer',
+const forwarding = {
   state: { ...ready, recipient: 'user:usr_alice' },
   items,
   replies: { devices: relay, photos },
-  act: async (page) => {
-    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
-    await page.click('[data-row="m1"] [role="checkbox"]');
-    await page.click('[aria-label="Transférer"]');
-    await page.click('.target:has-text("Bob")');
-    await page.click('.target:has-text("Pixel 8")');
-    await page.fill('app-forward textarea', 'Tu peux y être aussi ?');
+};
+
+scenarios.push(
+  {
+    name: 'selection-supprimer-appareil',
+    state: { ...ready, recipient: 'dev_pixel' },
+    items: [
+      ...items,
+      text('p1', 90, {
+        from: 'dev_mac',
+        fromName: 'MacBook',
+        outgoing: true,
+        to: ['dev_pixel'],
+        body: 'Penser à la farine et aux œufs.',
+      }),
+    ],
+    replies: { devices: relay },
+    act: async (page) => {
+      await openOn(page, 'dev_pixel');
+      await pick(page, 'p1');
+      await askToDelete(page);
+    },
   },
-});
+  {
+    name: 'transferer',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1');
+      await forwardTo(page, 'Tu peux y être aussi ?', 'Bob', 'Pixel 8');
+    },
+  },
+  {
+    name: 'transfere',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1');
+      await forwardTo(page, 'Tu peux y être aussi ?', 'Bob');
+      await page.click('app-forward [aria-label="Envoyer"]');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+  {
+    name: 'transfere-plusieurs',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1', 'm2');
+      await forwardTo(page, '', 'Bob', 'Pixel 8');
+      await page.click('app-forward [aria-label="Envoyer"]');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+  {
+    name: 'transfert-echec',
+    state: {
+      ...ready,
+      recipient: 'user:usr_bob',
+      transfers: [
+        { ...failedUpload, id: 'forward-1', name: 'Plan de la cuisine.pdf' },
+        {
+          ...failedUpload,
+          id: 'forward-2',
+          name: 'Photos du chantier.zip',
+          error: 'fichier expiré : il n’est plus sur le relais',
+          errorKind: 'file_expired',
+        },
+        {
+          ...failedUpload,
+          id: 'forward-3',
+          name: 'Devis.odt',
+          error: 'fichier envoyé sans copie ici',
+          errorKind: 'file_unreadable',
+        },
+      ],
+    },
+    items: [
+      ...items,
+      text('b3', 6, {
+        from: 'dev_mac',
+        fromName: 'MacBook',
+        outgoing: true,
+        toUser: 'usr_bob',
+        to: ['dev_bob'],
+        body: 'Voici les documents de la cuisine.',
+      }),
+    ],
+    replies: { devices: relay },
+    act: (page) => openOn(page, 'user:usr_bob'),
+  },
+);
