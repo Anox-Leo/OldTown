@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use ot_core::{
     BlobId, Client, ClientConfig, Dedup, DeviceId, Events, OutgoingFile, StoreKeyring, Target,
-    UserId,
+    Ulid, UserId,
 };
 use tokio::sync::mpsc;
 
@@ -283,6 +283,71 @@ impl OtClient {
         self.send_outgoing_file(file, source, listener).await
     }
 
+    pub async fn send_reply(
+        &self,
+        text: String,
+        to: Vec<String>,
+        to_user: Option<String>,
+        reply: crate::Quote,
+    ) -> Result<String, OtError> {
+        let quote = parse_quote(&reply)?;
+        let target = match to_user.as_deref() {
+            Some(user) => Target::Person { user: parse_user(user)? },
+            None => Target::MyDevices(parse_ids(&to)?),
+        };
+        let (client, outbox) = (self.client.clone(), self.outbox());
+        on_runtime(async move {
+            let envs = client.seal_reply(target, &text, &quote).await?;
+            let Some(first) = envs.first() else {
+                return Err(OtError::Internal { message: "réponse sans destinataire".into() });
+            };
+            let msg_id = first.msg_id.to_string();
+            let content = ot_core::classify(&text);
+            let to: Vec<DeviceId> = envs.iter().flat_map(|e| e.to.clone()).collect();
+            let item = outbox.item(
+                msg_id.clone(),
+                millis(first.created_at),
+                content.kind.into(),
+                content.body,
+                &to,
+            );
+            outbox.add(Received { pending: true, to_user, reply: Some(reply), ..item }).await;
+            match client.send_envelopes(envs).await {
+                Ok(_) => {
+                    outbox.accepted(&msg_id).await;
+                    Ok(msg_id)
+                }
+                Err(e) => {
+                    outbox.failed(&msg_id).await;
+                    Err(e.into())
+                }
+            }
+        })
+        .await
+    }
+
+    pub async fn delete_messages(
+        &self,
+        msg_ids: Vec<String>,
+        everyone: Option<String>,
+    ) -> Result<(), OtError> {
+        let ids = parse_messages(&msg_ids)?;
+        let everyone = everyone.as_deref().map(parse_user).transpose()?;
+        let (client, outbox) = (self.client.clone(), self.outbox());
+        on_runtime(async move {
+            if let Some(user) = &everyone {
+                client.send_delete(&ids, Some(user)).await?;
+                return outbox.delete(&client, &ids).await;
+            }
+            outbox.delete(&client, &ids).await?;
+            RUNTIME.spawn(async move { client.delete_on_my_devices(&ids).await });
+            Ok(())
+        })
+        .await
+    }
+
+    #[uniffi::method(default(reply = None))]
+    #[allow(clippy::too_many_arguments)]
     pub async fn send_post(
         &self,
         text: Option<String>,
@@ -291,7 +356,9 @@ impl OtClient {
         to: Vec<String>,
         to_user: Option<String>,
         listener: Arc<dyn TransferListener>,
+        reply: Option<crate::Quote>,
     ) -> Result<String, OtError> {
+        let quote = reply.as_ref().map(parse_quote).transpose()?;
         let to = parse_ids(&to)?;
         let to_user = to_user.as_deref().map(parse_user).transpose()?;
         let originals: Vec<String> = attachments.iter().map(|a| a.source_id.clone()).collect();
@@ -305,7 +372,7 @@ impl OtClient {
                 duration_ms: a.duration_ms,
             })
             .collect();
-        let post = ot_core::OutgoingPost { text, files, to: to.clone(), to_user };
+        let post = ot_core::OutgoingPost { text, files, to: to.clone(), to_user, reply: quote };
         let (client, outbox) = (self.client.clone(), self.outbox());
         on_runtime(async move {
             let sources = sources
@@ -335,7 +402,7 @@ impl OtClient {
                     ..FileItem::from_post(f)
                 })
                 .collect();
-            outbox.add(Received { files, ..item }.with_origin(&info.origin)).await;
+            outbox.add(Received { files, reply, ..item }.with_origin(&info.origin)).await;
             Ok(msg_id)
         })
         .await
@@ -580,6 +647,7 @@ impl Outbox {
             to_device: None,
             auto_fill: false,
             files: Vec::new(),
+            reply: None,
         }
     }
 
@@ -594,6 +662,12 @@ impl Outbox {
             Ok(()) => self.emit(Event::Sent { item }).await,
             Err(e) => self.emit(Event::StorageError { message: e.to_string() }).await,
         }
+    }
+
+    async fn delete(&self, client: &Client, ids: &[Ulid]) -> Result<(), OtError> {
+        let msg_ids = self.local.delete_history(ids, &ot_core::Origin::default())?;
+        self.emit(Event::Deleted { msg_ids }).await;
+        Ok(client.forget_messages(ids).await?)
     }
 
     async fn accepted(&self, msg_id: &str) {
@@ -630,6 +704,22 @@ fn person_invite(i: ot_core::PersonInvitation) -> PersonInvite {
 
 fn parse_device(device: &str) -> Result<DeviceId, OtError> {
     device.parse::<DeviceId>().map_err(|e| OtError::Internal { message: e.to_string() })
+}
+
+fn parse_messages(ids: &[String]) -> Result<Vec<Ulid>, OtError> {
+    ids.iter().map(|id| parse_message(id)).collect()
+}
+
+fn parse_message(id: &str) -> Result<Ulid, OtError> {
+    Ulid::from_string(id).map_err(|e| OtError::Internal { message: e.to_string() })
+}
+
+fn parse_quote(q: &crate::Quote) -> Result<ot_core::Quote, OtError> {
+    Ok(ot_core::Quote {
+        msg_id: parse_message(&q.msg_id)?,
+        from: parse_device(&q.from_id)?,
+        excerpt: q.excerpt.clone(),
+    })
 }
 
 fn parse_user(user: &str) -> Result<UserId, OtError> {
@@ -735,6 +825,13 @@ impl Forwarder {
                 }
                 Event::Read { user_id: user.to_string(), until_ms }
             }
+            E::Deleted { messages, origin } => {
+                match self.local.delete_history(&messages, &origin) {
+                    Ok(msg_ids) if msg_ids.is_empty() => return out,
+                    Ok(msg_ids) => Event::Deleted { msg_ids },
+                    Err(e) => Event::StorageError { message: e.to_string() },
+                }
+            }
             E::Profile { user, photo } => {
                 Event::Profile { user_id: user.map(|u| u.to_string()), photo }
             }
@@ -760,6 +857,7 @@ impl Forwarder {
                     to_device: None,
                     auto_fill: false,
                     files: Vec::new(),
+                    reply: m.reply.map(crate::Quote::from),
                 }
                 .with_origin(&m.origin);
                 self.remember(m.msg_id, &received, &mut out);
@@ -784,6 +882,7 @@ impl Forwarder {
                     to_device: None,
                     auto_fill,
                     files: Vec::new(),
+                    reply: None,
                 }
                 .with_origin(&o.origin);
                 self.remember(o.msg_id, &received, &mut out);
@@ -809,6 +908,7 @@ impl Forwarder {
                     to_device: None,
                     auto_fill: false,
                     files: Vec::new(),
+                    reply: None,
                 }
                 .with_origin(&f.origin);
                 self.remember(f.msg_id, &received, &mut out);
@@ -832,6 +932,7 @@ impl Forwarder {
                     to_device: None,
                     auto_fill: false,
                     files: p.files.iter().map(FileItem::from_post).collect(),
+                    reply: p.reply.clone().map(crate::Quote::from),
                 }
                 .with_origin(&p.origin);
                 self.remember(p.msg_id, &received, &mut out);

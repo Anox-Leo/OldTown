@@ -5,6 +5,8 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.oldtown.android.OldTownApp
+import dev.oldtown.android.files.FileTransfers
+import dev.oldtown.android.files.retryForward
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.secrets.KeystoreSecretStore
 import dev.oldtown.android.ui.ChannelTarget
@@ -68,6 +70,7 @@ sealed interface Notice {
     data class PairingCompleted(val name: String) : Notice
     data class PersonJoined(val userId: String, val name: String, val deviceName: String) : Notice
     data class Joined(val inviter: String?, val name: String?, val hadMessage: Boolean) : Notice
+    data class Forwarded(val names: List<String>) : Notice
 }
 
 sealed interface PairingFailure {
@@ -534,7 +537,9 @@ object RelayHub {
         val t = transfer(id) ?: return Notifications.transferEnd(context, id)
         Notifications.transferEnd(context, id)
         setTransfer(t.copy(error = null, done = 0, attempts = attempts))
-        if (t.upload) {
+        if (t.upload && t.uris.isEmpty()) {
+            retryForward(context, id)
+        } else if (t.upload) {
             sendPost(context, t.text.orEmpty(), t.uris.map { android.net.Uri.parse(it) }, t.channel, id)
         } else {
             download(context, t.msgId, t.blobIds, auto = t.auto && attempts > 0)
@@ -547,16 +552,7 @@ object RelayHub {
         Notifications.transferEnd(context, id)
         if (t == null || !t.upload) return
         val client = _client.value
-        OldTownApp.scope.launch {
-            for (uri in t.uris) {
-                try {
-                    client?.cancelUpload(uri)
-                } catch (e: OtException) {
-                    Log.w(TAG, "envoi non annulé : ${e.kind.wire}")
-                }
-                dev.oldtown.android.files.FileTransfers.release(context, android.net.Uri.parse(uri))
-            }
-        }
+        OldTownApp.scope.launch { FileTransfers.abandonUpload(context, client, t.uris) }
     }
 
     fun download(context: Context, msgId: String, blobIds: List<String> = emptyList(), auto: Boolean = false) {

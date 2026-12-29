@@ -183,6 +183,10 @@ pub const FEATURE_POST_V1: &str = "post-v1";
 
 pub const FEATURE_PROFILE_V1: &str = "profile-v1";
 
+pub const FEATURE_REPLY_V1: &str = "reply-v1";
+
+pub const FEATURE_DELETE_V1: &str = "delete-v1";
+
 pub const FEATURE_UPDATE_V1: &str = "update-v1";
 
 const ANDROID_BUILD_PREFIX: &str = "android-";
@@ -208,6 +212,14 @@ impl Feature {
 
     pub fn profile_v1() -> Self {
         Self(FEATURE_PROFILE_V1.to_owned())
+    }
+
+    pub fn reply_v1() -> Self {
+        Self(FEATURE_REPLY_V1.to_owned())
+    }
+
+    pub fn delete_v1() -> Self {
+        Self(FEATURE_DELETE_V1.to_owned())
     }
 
     pub fn update_v1() -> Self {
@@ -387,6 +399,8 @@ mod tests {
     fn features() {
         assert!("users-v1".parse::<Feature>().is_ok());
         assert_eq!(Feature::read_v1().as_str(), "read-v1");
+        assert_eq!(Feature::reply_v1().as_str(), "reply-v1");
+        assert_eq!(Feature::delete_v1().as_str(), "delete-v1");
         assert_eq!(Feature::profile_v1().as_str(), "profile-v1");
         assert!("".parse::<Feature>().is_err());
         assert!("Users".parse::<Feature>().is_err());

@@ -18,7 +18,12 @@ import dev.oldtown.android.relay.afterFailure
 import dev.oldtown.android.relay.failure
 import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.ChannelTarget
+import dev.oldtown.android.ui.FileState
 import dev.oldtown.android.ui.blobTransferId
+import dev.oldtown.android.ui.fileState
+import dev.oldtown.android.ui.filesOf
+import dev.oldtown.android.ui.isReadable
+import dev.oldtown.android.ui.kind
 import dev.oldtown.android.ui.PendingFile
 import dev.oldtown.android.ui.PostProgress
 import dev.oldtown.android.ui.postLabel
@@ -41,6 +46,8 @@ object FileTransfers {
 
     private val claims = TransferClaims()
 
+    private val sources = TransferClaims()
+
     fun isUnmetered(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -59,6 +66,7 @@ object FileTransfers {
     }
 
     fun keepAccess(context: Context, uris: List<Uri>) {
+        releaseUnusedAccess(context, coming = uris.size)
         for (uri in uris) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -66,13 +74,44 @@ object FileTransfers {
         }
     }
 
-    fun release(context: Context, uri: Uri) {
-        val held = context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-        if (held) {
-            runCatching {
-                context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun releaseUnusedAccess(context: Context, coming: Int = 0) {
+        val held = context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { HeldAccess(it.uri.toString(), it.persistedTime) }
+        val room = (MAX_KEPT_ACCESS - coming).coerceAtLeast(0)
+        val gone = accessToRelease(held, urisBeingSent(), urisInHistory(), System.currentTimeMillis(), room)
+        for (uri in gone) releaseHeld(context, uri.toUri())
+    }
+
+    fun releaseAccessOf(context: Context, removed: List<Received>) = release(context, originalsOf(removed))
+
+    private fun release(context: Context, uris: Collection<String>) {
+        val held = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }
+        val needed = urisBeingSent() + urisInHistory()
+        for (uri in uris) if (uri in held && uri !in needed) releaseHeld(context, uri.toUri())
+    }
+
+    private fun releaseHeld(context: Context, uri: Uri) {
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    private fun urisBeingSent(): Set<String> = RelayHub.state.value.transfers.flatMapTo(mutableSetOf()) { it.uris }
+
+    private fun urisInHistory(): Set<String> = originalsOf(RelayHub.state.value.history)
+
+    suspend fun abandonUpload(context: Context, client: OtClient?, uris: List<String>) {
+        for (uri in uris) {
+            try {
+                sources.holding(listOf(uri)) {
+                    if (uri !in urisBeingSent()) client?.cancelUpload(uri)
+                }
+            } catch (e: OtException) {
+                Log.w(TAG, "envoi non annulé : ${e.kind.wire}")
             }
         }
+        release(context, uris)
     }
 
     private class PostListener(
@@ -110,17 +149,17 @@ object FileTransfers {
         channel: String,
         id: String = "post:" + UUID.randomUUID(),
     ) {
-        val attempts = RelayHub.transfer(id)?.attempts ?: 0
+        val known = RelayHub.transfer(id)
         var start = Transfer(
             id,
-            "",
+            known?.name.orEmpty(),
             upload = true,
             done = 0,
             total = 0,
             channel = channel,
             text = text,
             uris = uris.map { it.toString() },
-            attempts = attempts,
+            attempts = known?.attempts ?: 0,
         )
         val opened = mutableListOf<UriSource>()
         try {
@@ -129,17 +168,18 @@ object FileTransfers {
             start = start.copy(name = postLabel(pending), total = files.sumOf { it.size.coerceAtLeast(0) })
             RelayHub.setTransfer(start)
             val c = client()
-            for (f in files) opened += UriSource.open(context, f)
-            val attachments = attachmentsOf(context, files)
-            val listener = PostListener(context, start, opened.map { it.size().toLong() })
-            val body = text?.takeIf { it.isNotBlank() }
-            when (val t = parseChannel(channel)) {
-                is ChannelTarget.Mine -> c.sendPost(body, opened, attachments, recipientsOf(t.device), null, listener)
-                is ChannelTarget.Person -> c.sendPost(body, opened, attachments, emptyList(), t.user, listener)
+            sources.holding(start.uris) {
+                for (f in files) opened += UriSource.open(context, f)
+                val attachments = attachmentsOf(context, files)
+                val listener = PostListener(context, start, opened.map { it.size().toLong() })
+                val body = text?.takeIf { it.isNotBlank() }
+                when (val t = parseChannel(channel)) {
+                    is ChannelTarget.Mine -> c.sendPost(body, opened, attachments, recipientsOf(t.device), null, listener)
+                    is ChannelTarget.Person -> c.sendPost(body, opened, attachments, emptyList(), t.user, listener)
+                }
             }
             RelayHub.removeTransfer(id)
             Notifications.transferEnd(context, id)
-            for (uri in uris) release(context, uri)
         } catch (e: OtException) {
             failed(context, start, e.failure())
         } catch (e: IOException) {
@@ -170,6 +210,7 @@ object FileTransfers {
         client: suspend () -> OtClient,
         start: Transfer,
         mime: String,
+        onFailure: (Failure) -> Unit = { failed(context, start, it) },
         fetch: suspend (OtClient, DownloadSink) -> FileItem,
     ): FileItem? {
         RelayHub.setTransfer(start)
@@ -180,13 +221,13 @@ object FileTransfers {
             Notifications.transferEnd(context, start.id)
             saved
         } catch (e: OtException) {
-            failed(context, start, e.failure())
+            onFailure(e.failure())
             null
         } catch (e: IOException) {
-            failed(context, start, Failure(ErrorKind.SAVE_FAILED, e.message))
+            onFailure(Failure(ErrorKind.SAVE_FAILED, e.message))
             null
         } catch (e: TimeoutCancellationException) {
-            failed(context, start, Failure(ErrorKind.UNAVAILABLE, e.message))
+            onFailure(Failure(ErrorKind.UNAVAILABLE, e.message))
             null
         }
     }
@@ -239,7 +280,7 @@ object FileTransfers {
                         c.downloadBlob(msgId, blobId, sink, Progress(context, start))
                     } ?: continue
                     val current = RelayHub.state.value.history.firstOrNull { it.msgId == msgId } ?: item
-                    val updated = current.copy(files = current.files.map { if (it.blobId == blobId) saved else it })
+                    val updated = withSaved(current, saved)
                     RelayHub.replace(updated)
                     last = updated
                 } finally {
@@ -255,7 +296,50 @@ object FileTransfers {
         return last
     }
 
-    private fun failed(context: Context, transfer: Transfer, failure: Failure) {
+    suspend fun localCopy(context: Context, client: suspend () -> OtClient, msgId: String, blobId: String): LocalCopy {
+        fun now(): Received? = RelayHub.state.value.history.firstOrNull { it.msgId == msgId }
+        fun fileOf(item: Received?): FileItem? = item?.let(::filesOf)?.firstOrNull { it.blobId == blobId }
+        val item = now()
+        val file = fileOf(item)
+        if (item == null || file == null) return LocalCopy.Missing(Failure(ErrorKind.FILE_UNREADABLE))
+        val id = if (item.files.isEmpty()) msgId else blobTransferId(msgId, blobId)
+        return fetchOnce(
+            claims,
+            id,
+            ready = { fileOf(now())?.savedUri?.takeIf { isReadable(context, it) } },
+            failure = { RelayHub.transfer(id)?.error },
+        ) {
+            if (item.outgoing) return@fetchOnce Failure(ErrorKind.FILE_UNREADABLE)
+            if (fileState(file, outgoing = false, item.createdAtMs, System.currentTimeMillis()) == FileState.EXPIRED) {
+                return@fetchOnce Failure(ErrorKind.FILE_EXPIRED)
+            }
+            val start = startOf(id, msgId, file, if (item.files.isEmpty()) emptyList() else listOf(blobId), auto = true)
+            var failure: Failure? = null
+            val saved = receive(
+                context,
+                client,
+                start,
+                file.mime,
+                onFailure = {
+                    failure = it
+                    if (it.kind == ErrorKind.FILE_EXPIRED) {
+                        failed(context, start, it)
+                    } else {
+                        RelayHub.removeTransfer(id)
+                        Notifications.transferEnd(context, id)
+                    }
+                },
+            ) { c, sink -> c.downloadBlob(msgId, blobId, sink, Progress(context, start)) }
+            if (saved != null) RelayHub.replace(withSaved(now() ?: item, saved))
+            failure
+        }
+    }
+
+    private fun withSaved(item: Received, saved: FileItem): Received =
+        if (item.files.isEmpty()) item.copy(file = saved)
+        else item.copy(files = item.files.map { if (it.blobId == saved.blobId) saved else it })
+
+    internal fun failed(context: Context, transfer: Transfer, failure: Failure) {
         Log.w(TAG, "transfert en échec : ${failure.kind.wire}")
         when (val step = afterFailure(failure.kind, transfer.upload, transfer.auto, transfer.attempts)) {
             is TransferStep.RetryLater -> {

@@ -249,14 +249,15 @@ fn read_is_only_sealed_under_the_group_key() {
 }
 
 #[test]
-fn post_and_profile_are_only_sealed_between_my_devices_or_people() {
+fn post_profile_and_delete_are_only_sealed_between_my_devices_or_people() {
     let sk = signer();
     let env = envelope();
-    let post = Body::Post { text: Some("x".into()), files: Vec::new() };
+    let post = Body::Post { text: Some("x".into()), files: Vec::new(), reply: None };
     let profile = Body::Profile { photo: None, updated_at: 1 };
+    let delete = Body::Delete { messages: vec![env.msg_id] };
     let s = PairingSecret::generate();
     let x = ExchangeKeyPair::generate().public_key();
-    for body in [&post, &profile] {
+    for body in [&post, &profile, &delete] {
         for key in [
             SealKey::Pairing { token_id: [1; 8], secret: &s },
             SealKey::Invite { token_id: [1; 8], secret: &s },

@@ -92,7 +92,8 @@ export type ErrorPlace =
   | 'copy'
   | 'open_file'
   | 'receive'
-  | 'photo';
+  | 'photo'
+  | 'delete';
 export type ThisDevice = 'phone' | 'tablet' | 'computer';
 
 export interface ErrorContext {
@@ -292,6 +293,13 @@ function failed(context: ErrorContext, cls: ErrorClass = 'retry'): Shown {
         text: 'Photo non enregistrée.',
         actions: ['retry'],
       };
+    case 'delete':
+      return {
+        class: cls,
+        display: 'brief',
+        text: 'Suppression impossible : réessayez.',
+        actions: [],
+      };
     case 'connection':
     case 'receive':
       return NOTHING;
@@ -355,6 +363,7 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
     case 'unavailable':
       if (isSend(place) || isTransfer(place) || place === 'connection') return waiting(context);
       if (place === 'auto_download' || place === 'receive') return NOTHING;
+      if (place === 'delete') return failed(context);
       return {
         class: 'retry',
         display: 'on_object',
@@ -377,6 +386,9 @@ function shown(kind: ErrorKind, context: ErrorContext): Shown {
     case 'recipient_outdated':
       if (place === 'device') {
         return gesture('Mettez OldTown à jour sur cet appareil.', [], 'on_object');
+      }
+      if (place === 'delete') {
+        return told(context, `${someone(context)} doit d'abord mettre OldTown à jour.`);
       }
       return told(
         context,

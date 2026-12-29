@@ -1,4 +1,4 @@
-use ot_crypto::Otp;
+use ot_crypto::{Otp, Quote};
 use ot_proto::{Content, DeviceId, ErrorCode, Ulid, UserId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -19,6 +19,10 @@ pub struct Origin {
 impl Origin {
     pub fn is_mine(&self) -> bool {
         self == &Self::default()
+    }
+
+    pub fn may_delete(&self, item: &Origin) -> bool {
+        self.from_user.is_none() || self.from_user == item.from_user
     }
 }
 
@@ -43,6 +47,7 @@ pub struct Received {
     pub to: Vec<DeviceId>,
     pub created_at: OffsetDateTime,
     pub content: Content,
+    pub reply: Option<Quote>,
     pub origin: Origin,
 }
 
@@ -84,6 +89,7 @@ pub enum Event {
     InviteFailed { reason: String },
     Read { user: UserId, until: u64 },
     Post(crate::files::ReceivedPost),
+    Deleted { messages: Vec<Ulid>, origin: Origin },
     Profile { user: Option<UserId>, photo: Option<Vec<u8>> },
     UpdateOffered { version: String, sha256: [u8; 32] },
 }

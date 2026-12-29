@@ -95,6 +95,21 @@ avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
   appareils `post-v1`, et pour les autres un `text` puis un `file` par
   fichier, mêmes blobs. Reçu : une offre par blob dans `files.json` avant
   l'acquittement, et un seul `Event::Post`.
+- Répondre (note 0099) : `Quote` (`msg_id`, `from`, `excerpt`) voyage dans
+  un `post`. `Client::seal_reply` puis `send_envelopes` pour un texte,
+  `OutgoingPost::reply` pour un envoi groupé : la citation ne part qu'aux
+  appareils `reply-v1`, les autres reçoivent le même message sans elle. La
+  première enveloppe est celle des appareils à jour, son `msg_id` va dans
+  l'historique. Reçu, un `post` sans fichier donne un `Event::Message`
+  avec `reply`.
+- Supprimer (note 0100, `Client::send_delete`) : `delete` ne part qu'aux
+  appareils `delete-v1`. Sans personne, mes appareils (`0x01`, hors CLI) ;
+  avec une personne, les siens et les miens (`0x05`), `Outdated` si aucun
+  des siens ne l'annonce. L'autorité vient de l'expéditeur vérifié, jamais
+  du corps (`Origin::may_delete`) : mes appareils suppriment tout, une
+  autre personne ce qu'elle a envoyé. Le cœur retire les offres de
+  `files.json` puis émet `Event::Deleted` ; l'appli applique la même règle
+  à son historique.
 - Photo de profil (note 0082, `secure/profile.rs`, `profiles.rs`) : rangée
   dans `profiles.json` (`mine`, sans identifiant de personne, et `people`),
   la plus récente seulement (`updated_at`). `Client::set_profile` scelle

@@ -6,8 +6,8 @@ use ot_core::directory::{DirectoryRead, ReadStep};
 use ot_core::files::new_file_meta;
 use ot_core::{
     BlobId, ClientError, Content, ContentKind, DeviceId, Effect, ErrorKind, Event, FileInfo,
-    GroupInfo, NextEntry, Origin, Otp, OwnEntry, PendingUpload, Person, Publish, SecretStore,
-    Secure, StoreKeyring, UserId,
+    GroupInfo, NextEntry, Origin, Otp, OwnEntry, PendingUpload, Person, Publish, Quote,
+    SecretStore, Secure, StoreKeyring, Ulid, UserId,
 };
 use ot_proto::{Envelope, Frame, SignedBlob, b64};
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,13 @@ pub enum EventOut {
         created_at: OffsetDateTime,
         kind: &'static str,
         body: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<Quote>,
+        #[serde(flatten)]
+        origin: OriginOut,
+    },
+    Deleted {
+        messages: Vec<String>,
         #[serde(flatten)]
         origin: OriginOut,
     },
@@ -79,6 +86,8 @@ pub enum EventOut {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
         files: Vec<PostFileOut>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<Quote>,
         #[serde(flatten)]
         origin: OriginOut,
     },
@@ -173,6 +182,18 @@ pub struct PostDraftIn {
     #[serde(default)]
     pub to_user: Option<UserId>,
     pub files: Vec<DraftFileIn>,
+    #[serde(default)]
+    pub reply: Option<Quote>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplyIn {
+    pub text: String,
+    pub to: Vec<DeviceId>,
+    #[serde(default)]
+    pub to_user: Option<UserId>,
+    pub reply: Quote,
 }
 
 #[derive(Debug, Deserialize)]
@@ -193,6 +214,8 @@ pub struct PostIn {
     #[serde(default)]
     pub text: Option<String>,
     pub files: Vec<PostFileIn>,
+    #[serde(default)]
+    pub reply: Option<Quote>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -293,6 +316,7 @@ impl EventOut {
                     ContentKind::Link => "link",
                 },
                 body: m.content.body,
+                reply: m.reply,
                 origin: (&m.origin).into(),
             },
             Event::Rejected { msg_id, from, reason } => {
@@ -311,6 +335,7 @@ impl EventOut {
                 created_at: p.created_at,
                 text: p.text,
                 files: p.files.into_iter().map(PostFileOut::from).collect(),
+                reply: p.reply,
                 origin: (&p.origin).into(),
             },
             Event::Otp(o) => Self::Otp {
@@ -341,6 +366,10 @@ impl EventOut {
                 Self::Joined { user: user.to_string(), inviter: inviter.map(|i| i.to_string()) }
             }
             Event::InviteFailed { reason } => Self::InviteFailed { reason },
+            Event::Deleted { messages, origin } => Self::Deleted {
+                messages: messages.iter().map(ToString::to_string).collect(),
+                origin: (&origin).into(),
+            },
             Event::Read { user, until } => Self::Read { user: user.to_string(), until },
             Event::Profile { user, photo } => {
                 Self::Profile { user: user.map(|u| u.to_string()), photo }
@@ -781,7 +810,13 @@ impl CoreState {
             .collect::<Result<Vec<_>, Failure>>()?;
         let text = draft.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
         self.secure
-            .post_thumbs_that_fit(text, &files, &draft.to, draft.to_user.is_some())
+            .post_thumbs_that_fit(
+                text,
+                &files,
+                draft.reply.as_ref(),
+                &draft.to,
+                draft.to_user.is_some(),
+            )
             .map_err(err)
     }
 
@@ -802,7 +837,20 @@ impl CoreState {
         }
         let (to, to_user) = target.ok_or("aucun fichier")?;
         let text = post.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-        self.secure.seal_post(text, &files, to, to_user.is_some()).map_err(err)
+        self.secure.seal_post(text, &files, post.reply.as_ref(), to, to_user.is_some()).map_err(err)
+    }
+
+    pub fn seal_reply(&self, r: ReplyIn) -> Result<Vec<Envelope>, Failure> {
+        self.secure.seal_reply(&r.text, &r.reply, r.to, r.to_user.is_some()).map_err(err)
+    }
+
+    pub fn seal_delete(&self, ids: &[Ulid], user: Option<&str>) -> Result<Vec<Envelope>, Failure> {
+        let user = user.map(str::parse::<UserId>).transpose().map_err(err)?;
+        self.secure.seal_delete(ids, user.as_ref()).map_err(err)
+    }
+
+    pub fn forget_messages(&self, ids: &[Ulid]) -> Result<(), Failure> {
+        self.secure.forget_messages(ids).map_err(err)
     }
 
     pub fn forget_upload(&self, source_id: &str) -> Result<(), Failure> {
@@ -1309,6 +1357,51 @@ mod tests {
     }
 
     #[test]
+    fn reply_and_delete_cross_the_bridge() {
+        let mut phone = sponsor();
+        let (vault, id) = extension();
+        let (mut core, _) = CoreState::open(vault, &id).unwrap();
+        let offer = core.offer("chrome").unwrap();
+        core.process(1, welcome(&mut phone, &offer.qr));
+        let quote = serde_json::json!({
+            "msg_id": "01J9Z3Q5RT8YB6ZK4C2D7E9F1G", "from": id, "excerpt": "8 h ?"
+        });
+        let reply = serde_json::json!({"text": "Oui !", "to": [phone.id], "reply": quote});
+        let envs = core.seal_reply(serde_json::from_value(reply).unwrap()).unwrap();
+        assert_eq!(envs.len(), 1, "le téléphone n'annonce pas reply-v1");
+        let fx = phone.secure.process(2, envs[0].clone(), OffsetDateTime::now_utc());
+        assert!(fx.iter().any(|f| matches!(f, Effect::Emit(Event::Message(_)))));
+        assert!(
+            core.seal_delete(&[envs[0].msg_id], None).unwrap().is_empty(),
+            "personne à prévenir"
+        );
+        assert!(core.seal_delete(&[], None).is_err());
+        core.forget_messages(&[envs[0].msg_id]).unwrap();
+
+        let out = EventOut::from_event(Event::Message(ot_core::Received {
+            seq: 1,
+            msg_id: ot_core::Ulid::generate(),
+            from: phone.id.clone(),
+            to: vec![],
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            content: Content::text("Oui !"),
+            reply: Some(serde_json::from_value(quote.clone()).unwrap()),
+            origin: ot_core::Origin::default(),
+        }))
+        .unwrap();
+        assert_eq!(serde_json::to_value(&out).unwrap()["reply"], quote);
+
+        let from_user: UserId = "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap();
+        let messages = vec!["01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap()];
+        let origin = Origin { from_user: Some(from_user), ..Origin::default() };
+        let out = EventOut::from_event(Event::Deleted { messages, origin }).unwrap();
+        assert_eq!(
+            serde_json::to_string(&out).unwrap(),
+            r#"{"type":"deleted","messages":["01J9Z3Q5RT8YB6ZK4C2D7E9F1G"],"from_user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0"}"#
+        );
+    }
+
+    #[test]
     fn a_post_is_sealed_from_pending_uploads() {
         let mut phone = sponsor();
         let (vault, id) = extension();
@@ -1368,6 +1461,7 @@ mod tests {
             created_at: OffsetDateTime::UNIX_EPOCH,
             text: Some("x".into()),
             files: vec![],
+            reply: None,
             origin: ot_core::Origin::default(),
         }))
         .unwrap();

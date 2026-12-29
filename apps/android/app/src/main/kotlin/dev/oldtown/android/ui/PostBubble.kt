@@ -116,26 +116,27 @@ fun PostContent(
     onFile: (FileView) -> Unit,
     onDownload: (FileView) -> Unit,
     timeOver: (@Composable () -> Unit)?,
+    onSelect: (() -> Unit)? = null,
 ) {
     val layout = remember(files) { postLayout(files.map { it.file }) }
     val views = files.associateBy { it.file.blobId }
     Column(verticalArrangement = Arrangement.spacedBy(OtTokens.Space.xs)) {
         if (layout.tiles.isNotEmpty()) {
             Box {
-                Mosaic(layout.tiles.mapNotNull { views[it.blobId] }, layout.more, onFile)
+                Mosaic(layout.tiles.mapNotNull { views[it.blobId] }, layout.more, onFile, onSelect)
                 if (timeOver != null) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) { timeOver() }
             }
         }
         for (doc in layout.documents) {
             val view = views[doc.blobId] ?: continue
-            if (doc.isPdf()) PdfPreview(view, onFile)
-            DocumentRow(view, onFile, onDownload)
+            if (doc.isPdf()) PdfPreview(view, onFile, onSelect)
+            DocumentRow(view, onFile, onDownload, onSelect)
         }
     }
 }
 
 @Composable
-private fun Mosaic(tiles: List<FileView>, more: Int, onFile: (FileView) -> Unit) {
+private fun Mosaic(tiles: List<FileView>, more: Int, onFile: (FileView) -> Unit, onSelect: (() -> Unit)?) {
     val last = tiles.lastIndex
     fun extra(i: Int) = if (i == last && more > 0) more else 0
     Column(Modifier.width(MOSAIC).testTag("mosaic"), verticalArrangement = Arrangement.spacedBy(GAP)) {
@@ -147,22 +148,22 @@ private fun Mosaic(tiles: List<FileView>, more: Int, onFile: (FileView) -> Unit)
                     tiles[0].file.isVideo() -> VIDEO_RATIO
                     else -> 1f
                 }
-                Tile(tiles[0], MOSAIC, MOSAIC / ratio, 0, onFile)
+                Tile(tiles[0], MOSAIC, MOSAIC / ratio, 0, onFile, onSelect)
             }
             2 -> Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                Tile(tiles[0], HALF, HALF, 0, onFile)
-                Tile(tiles[1], HALF, HALF, extra(1), onFile)
+                Tile(tiles[0], HALF, HALF, 0, onFile, onSelect)
+                Tile(tiles[1], HALF, HALF, extra(1), onFile, onSelect)
             }
             3 -> {
-                Tile(tiles[0], MOSAIC, HALF, 0, onFile)
+                Tile(tiles[0], MOSAIC, HALF, 0, onFile, onSelect)
                 Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                    Tile(tiles[1], HALF, HALF, 0, onFile)
-                    Tile(tiles[2], HALF, HALF, extra(2), onFile)
+                    Tile(tiles[1], HALF, HALF, 0, onFile, onSelect)
+                    Tile(tiles[2], HALF, HALF, extra(2), onFile, onSelect)
                 }
             }
             else -> for (row in tiles.chunked(2).withIndex()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                    row.value.forEachIndexed { j, view -> Tile(view, HALF, HALF, extra(row.index * 2 + j), onFile) }
+                    row.value.forEachIndexed { j, view -> Tile(view, HALF, HALF, extra(row.index * 2 + j), onFile, onSelect) }
                 }
             }
         }
@@ -170,7 +171,7 @@ private fun Mosaic(tiles: List<FileView>, more: Int, onFile: (FileView) -> Unit)
 }
 
 @Composable
-private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (FileView) -> Unit) {
+private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (FileView) -> Unit, onSelect: (() -> Unit)?) {
     val c = Ot.colors
     val file = view.file
     val preview = showsPreview(view.state)
@@ -182,6 +183,7 @@ private fun Tile(view: FileView, width: Dp, height: Dp, more: Int, onFile: (File
             .background(if (preview) c.tile else c.screen.copy(alpha = 0.6f))
             .clickable(enabled = preview && view.transfer == null, role = Role.Image) { onFile(view) }
             .semantics { contentDescription = file.name }
+            .selectAction(onSelect)
             .testTag("tile"),
         contentAlignment = Alignment.Center,
     ) {
@@ -250,7 +252,7 @@ private fun Progress(transfer: Transfer) {
 }
 
 @Composable
-private fun PdfPreview(view: FileView, onFile: (FileView) -> Unit) {
+private fun PdfPreview(view: FileView, onFile: (FileView) -> Unit, onSelect: (() -> Unit)?) {
     val image = rememberFileImage(view.file)?.takeIf { showsPreview(view.state) } ?: return
     Image(
         image,
@@ -263,6 +265,7 @@ private fun PdfPreview(view: FileView, onFile: (FileView) -> Unit) {
             .clip(RoundedCornerShape(OtTokens.Radius.control))
             .background(Ot.colors.onAvatar)
             .clickable { onFile(view) }
+            .selectAction(onSelect)
             .testTag("pdf-preview"),
     )
 }
@@ -275,7 +278,12 @@ private fun FileIcon.vector(): ImageVector = when (this) {
 }
 
 @Composable
-private fun DocumentRow(view: FileView, onFile: (FileView) -> Unit, onDownload: (FileView) -> Unit) {
+private fun DocumentRow(
+    view: FileView,
+    onFile: (FileView) -> Unit,
+    onDownload: (FileView) -> Unit,
+    onSelect: (() -> Unit)?,
+) {
     val c = Ot.colors
     val file = view.file
     val expired = view.state == FileState.EXPIRED
@@ -285,6 +293,7 @@ private fun DocumentRow(view: FileView, onFile: (FileView) -> Unit, onDownload: 
             .alpha(if (expired) 0.55f else 1f)
             .clip(RoundedCornerShape(OtTokens.Radius.control))
             .clickable(enabled = view.state == FileState.SAVED) { onFile(view) }
+            .selectAction(onSelect)
             .padding(horizontal = OtTokens.Space.sm, vertical = 6.dp)
             .testTag("document"),
         verticalAlignment = Alignment.CenterVertically,

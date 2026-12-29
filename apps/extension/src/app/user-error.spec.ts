@@ -43,6 +43,8 @@ const PLACES: ErrorPlace[] = [
   'copy',
   'open_file',
   'receive',
+  'photo',
+  'delete',
 ];
 
 const TECHNICAL = /relais|clé|roster|annuaire|tailscale|url|wss:|dev_|usr_|\(|\)/i;

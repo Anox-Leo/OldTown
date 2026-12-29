@@ -186,6 +186,26 @@ impl Local {
         self.write_json(HISTORY, &items)
     }
 
+    pub fn delete_history(
+        &self,
+        ids: &[Ulid],
+        by: &ot_core::Origin,
+    ) -> Result<Vec<String>, OtError> {
+        let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut items = self.read_history()?;
+        let mut ids: Vec<String> = ids.iter().map(Ulid::to_string).collect();
+        let by = by.from_user.as_ref().map(ToString::to_string);
+        items.retain(|i| !(ids.contains(&i.msg_id) && (by.is_none() || by == i.from_user)));
+        ids.retain(|id| items.iter().all(|i| &i.msg_id != id));
+        for quote in items.iter_mut().filter_map(|i| i.reply.as_mut()) {
+            if ids.contains(&quote.msg_id) {
+                quote.excerpt.clear();
+            }
+        }
+        self.write_json(HISTORY, &items)?;
+        Ok(ids)
+    }
+
     pub fn set_file_uri(&self, msg_id: &str, uri: &str) -> Result<(), OtError> {
         let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut items = self.read_history()?;

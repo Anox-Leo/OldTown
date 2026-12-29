@@ -6,8 +6,8 @@ use ot_crypto::directory::{
 };
 use ot_crypto::{
     Body, CryptoError, EpochKey, ExchangeKeyPair, GroupKey, Header, InviteCode, Member, OpenKey,
-    Opened, Otp, PairingCode, PairingOffer, PairingSecret, Roster, SealKey, fingerprint, open,
-    seal,
+    Opened, Otp, PairingCode, PairingOffer, PairingSecret, Quote, Roster, SealKey, fingerprint,
+    open, seal,
 };
 use ot_proto::{
     BlobId, Content, ContentKind, DeviceId, DeviceInfo, DeviceKind, DirectoryUser, Encoding,
@@ -1083,26 +1083,26 @@ impl Secure {
     }
 
     pub fn seal_read(&self, user: &UserId, until: u64) -> Result<Option<Envelope>, ClientError> {
-        let (keys, roster) = self.group()?;
-        let Some(me) = self.my_person() else {
-            return Ok(None);
-        };
-        let to: Vec<DeviceId> = me
-            .devices
-            .iter()
-            .filter(|d| d.id != self.me && d.kind != Some(DeviceKind::Cli))
-            .filter(|d| d.has(ot_proto::FEATURE_READ_V1) && roster.contains(&d.id))
-            .map(|d| d.id.clone())
-            .collect();
+        let to = self.my_devices_with(ot_proto::FEATURE_READ_V1)?;
         if to.is_empty() || until == 0 {
             return Ok(None);
         }
-        let key = keys.current_key().ok_or(ClientError::NoGroup)?;
         let body = Body::Read { user: user.clone(), until };
-        let env = self
-            .seal_env(to, SealKey::Group { epoch: keys.current, key }, &body)
-            .map_err(crypto)?;
-        Ok(Some(env))
+        self.seal_to_devices(to, false, &body).map(Some)
+    }
+
+    fn my_devices_with(&self, feature: &str) -> Result<Vec<DeviceId>, ClientError> {
+        let (_, roster) = self.group()?;
+        let Some(me) = self.my_person() else {
+            return Ok(Vec::new());
+        };
+        Ok(me
+            .devices
+            .iter()
+            .filter(|d| d.id != self.me && d.kind != Some(DeviceKind::Cli))
+            .filter(|d| d.has(feature) && roster.contains(&d.id))
+            .map(|d| d.id.clone())
+            .collect())
     }
 
     fn seal_to_devices(
@@ -1122,6 +1122,68 @@ impl Secure {
         self.seal_env(to, SealKey::Group { epoch: keys.current, key }, body).map_err(crypto)
     }
 
+    pub fn seal_reply(
+        &self,
+        text: &str,
+        quote: &Quote,
+        to: Vec<DeviceId>,
+        to_user: bool,
+    ) -> Result<Vec<Envelope>, ClientError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(ClientError::Invalid("réponse vide".into()));
+        }
+        if to.is_empty() {
+            return Err(ClientError::Invalid("réponse sans destinataire".into()));
+        }
+        let (able, older): (Vec<_>, Vec<_>) =
+            to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_REPLY_V1));
+        let quoted = post_body(Some(text), &[], Some(quote));
+        [(able, quoted), (older, body_of(&crate::classify(text)))]
+            .into_iter()
+            .filter(|(to, _)| !to.is_empty())
+            .map(|(to, body)| self.seal_to_devices(to, to_user, &body))
+            .collect()
+    }
+
+    pub fn seal_delete(
+        &self,
+        messages: &[Ulid],
+        everyone: Option<&UserId>,
+    ) -> Result<Vec<Envelope>, ClientError> {
+        let mut ids: Vec<Ulid> = Vec::with_capacity(messages.len());
+        for id in messages {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        if ids.is_empty() || ids.len() > ot_crypto::MAX_DELETED {
+            return Err(ClientError::Invalid("1 à 100 messages à supprimer".into()));
+        }
+        let to = match everyone {
+            Some(user) => self.deleting_devices(user)?,
+            None => self.my_devices_with(ot_proto::FEATURE_DELETE_V1)?,
+        };
+        if to.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = Body::Delete { messages: ids };
+        Ok(vec![self.seal_to_devices(to, everyone.is_some(), &body)?])
+    }
+
+    fn deleting_devices(&self, user: &UserId) -> Result<Vec<DeviceId>, ClientError> {
+        let mut to = self.recipients(user)?;
+        to.retain(|id| self.device_has(id, ot_proto::FEATURE_DELETE_V1));
+        let person = self.others().find(|p| &p.id == user);
+        if !person.is_some_and(|p| p.devices.iter().any(|d| to.contains(&d.id))) {
+            let name = person.map_or("cette personne", |p| p.name.as_str());
+            return Err(ClientError::Outdated(format!(
+                "aucun appareil de {name} ne sait supprimer un message"
+            )));
+        }
+        Ok(to)
+    }
+
     fn device_has(&self, id: &DeviceId, feature: &str) -> bool {
         self.people.iter().flat_map(|p| &p.devices).any(|d| &d.id == id && d.has(feature))
     }
@@ -1130,15 +1192,13 @@ impl Secure {
         &self,
         text: Option<&str>,
         files: &[Attachment],
+        reply: Option<&Quote>,
         to: &[DeviceId],
         to_user: bool,
     ) -> Result<usize, ClientError> {
         let mut files = files.to_vec();
         loop {
-            let body = Body::Post {
-                text: text.map(str::to_owned),
-                files: files.iter().map(Attachment::post_file).collect(),
-            };
+            let body = post_body(text, &files, reply);
             let env = self.seal_to_devices(to.to_vec(), to_user, &body)?;
             let kept = files.iter().filter(|f| f.thumb.is_some()).count();
             if env.encoded_len() <= ot_proto::MAX_ENVELOPE_BYTES {
@@ -1160,6 +1220,7 @@ impl Secure {
         &self,
         text: Option<&str>,
         files: &[Attachment],
+        reply: Option<&Quote>,
         to: Vec<DeviceId>,
         to_user: bool,
     ) -> Result<Vec<Envelope>, ClientError> {
@@ -1168,13 +1229,14 @@ impl Secure {
         }
         let (able, older): (Vec<_>, Vec<_>) =
             to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_POST_V1));
+        let (quoting, plain): (Vec<_>, Vec<_>) = able
+            .into_iter()
+            .partition(|id| reply.is_some() && self.device_has(id, ot_proto::FEATURE_REPLY_V1));
         let mut envs = Vec::new();
-        if !able.is_empty() {
-            let body = Body::Post {
-                text: text.map(str::to_owned),
-                files: files.iter().map(Attachment::post_file).collect(),
-            };
-            envs.push(self.seal_to_devices(able, to_user, &body)?);
+        for (to, reply) in [(quoting, reply), (plain, None)] {
+            if !to.is_empty() {
+                envs.push(self.seal_to_devices(to, to_user, &post_body(text, files, reply))?);
+            }
         }
         if !older.is_empty() {
             if let Some(text) = text {
@@ -1223,6 +1285,20 @@ impl Secure {
         files.retain(|f| &f.blob_id != blob_id);
         if files.len() != before {
             self.keyring.save_files(&files).map_err(keyring_err)?;
+        }
+        Ok(())
+    }
+
+    pub fn forget_messages(&self, messages: &[Ulid]) -> Result<(), ClientError> {
+        self.forget_offers(messages, &Origin::default()).map_err(keyring_err)
+    }
+
+    fn forget_offers(&self, messages: &[Ulid], by: &Origin) -> Result<(), KeyringError> {
+        let mut files = self.keyring.load_files()?;
+        let before = files.len();
+        files.retain(|f| !(messages.contains(&f.msg_id) && by.may_delete(&f.origin)));
+        if files.len() != before {
+            self.keyring.save_files(&files)?;
         }
         Ok(())
     }
@@ -1598,8 +1674,26 @@ impl Secure {
                 fx.push(Effect::Emit(Event::Read { user, until }));
                 return Ok(Ok(Handled::Done));
             }
-            Body::Post { text, files } => {
-                return self.on_post(seq, env, text, files, origin, now, fx).map(Ok);
+            Body::Post { text: Some(text), files, reply } if files.is_empty() => {
+                fx.push(Effect::Emit(Event::Message(Received {
+                    seq,
+                    msg_id: env.msg_id,
+                    from: env.from.clone(),
+                    to: env.to.clone(),
+                    created_at: env.created_at,
+                    content: crate::classify(&text),
+                    reply,
+                    origin,
+                })));
+                return Ok(Ok(Handled::Done));
+            }
+            Body::Post { text, files, reply } => {
+                return self.on_post(seq, env, text, files, reply, origin, now, fx).map(Ok);
+            }
+            Body::Delete { messages } => {
+                self.forget_offers(&messages, &origin).map_err(|e| Reject::Reason(e.0))?;
+                fx.push(Effect::Emit(Event::Deleted { messages, origin }));
+                return Ok(Ok(Handled::Done));
             }
             Body::Profile { photo, updated_at } => {
                 return self.on_profile(env, photo, updated_at, &origin, fx).map(Ok);
@@ -1628,6 +1722,7 @@ impl Secure {
             to: env.to.clone(),
             created_at: env.created_at,
             content,
+            reply: None,
             origin,
         })));
         Ok(Ok(Handled::Done))
@@ -1677,6 +1772,7 @@ impl Secure {
         env: &Envelope,
         text: Option<String>,
         files: Vec<ot_crypto::PostFile>,
+        reply: Option<Quote>,
         origin: Origin,
         now: OffsetDateTime,
         fx: &mut Vec<Effect>,
@@ -1706,6 +1802,7 @@ impl Secure {
             created_at: env.created_at,
             text,
             files: items,
+            reply,
             origin,
         })));
         Ok(Handled::Done)
@@ -1915,8 +2012,20 @@ fn shown_to_people(body: &Body) -> bool {
             | Body::Link { .. }
             | Body::File { .. }
             | Body::Post { .. }
+            | Body::Delete { .. }
             | Body::Otp(_)
     )
+}
+
+fn post_body(text: Option<&str>, files: &[Attachment], reply: Option<&Quote>) -> Body {
+    Body::Post {
+        text: text.map(str::to_owned),
+        files: files.iter().map(Attachment::post_file).collect(),
+        reply: reply.map(|q| Quote {
+            excerpt: q.excerpt.chars().take(ot_crypto::MAX_EXCERPT_CHARS).collect(),
+            ..q.clone()
+        }),
+    }
 }
 
 fn keyring_err(e: KeyringError) -> ClientError {
@@ -2745,7 +2854,7 @@ mod tests {
             attachment("b.pdf", "application/pdf", None),
         ];
         let to = vec![p.a[1].id.clone(), p.a[2].id.clone()];
-        let envs = p.a[0].secure.seal_post(Some("dimanche"), &files, to, false).unwrap();
+        let envs = p.a[0].secure.seal_post(Some("dimanche"), &files, None, to, false).unwrap();
         assert_eq!(envs.len(), 4, "un post, puis le texte et deux fichiers");
         assert_eq!(envs[0].to, [p.a[1].id.clone()]);
         assert!(envs[1..].iter().all(|e| e.to == [p.a[2].id.clone()]));
@@ -2777,7 +2886,7 @@ mod tests {
         let bob = p.bob.clone();
         let to = p.a[0].secure.recipients(&bob).unwrap();
         let files = [attachment("a.jpg", "image/jpeg", Some(100))];
-        let envs = p.a[0].secure.seal_post(None, &files, to, true).unwrap();
+        let envs = p.a[0].secure.seal_post(None, &files, None, to, true).unwrap();
         assert_eq!(envs.len(), 1);
         let got = posts(&p.b[0].receive(envs[0].clone()));
         assert_eq!(got[0].origin.from_user.as_ref(), Some(&alice));
@@ -2790,7 +2899,10 @@ mod tests {
         let to = vec![p.a[1].id.clone()];
         let few: Vec<_> =
             (0..4).map(|i| attachment(&format!("{i}.jpg"), "image/jpeg", Some(6144))).collect();
-        assert_eq!(p.a[0].secure.post_thumbs_that_fit(Some("x"), &few, &to, false).unwrap(), 4);
+        assert_eq!(
+            p.a[0].secure.post_thumbs_that_fit(Some("x"), &few, None, &to, false).unwrap(),
+            4
+        );
 
         let long = "n".repeat(250);
         let mime = format!("application/{}", "x".repeat(100));
@@ -2799,7 +2911,7 @@ mod tests {
         for a in many.iter_mut().take(4) {
             a.thumb = Some(webp(6144));
         }
-        let kept = p.a[0].secure.post_thumbs_that_fit(None, &many, &to, false).unwrap();
+        let kept = p.a[0].secure.post_thumbs_that_fit(None, &many, None, &to, false).unwrap();
         assert!(kept < 4, "le pire cas ne tient pas avec quatre vignettes : {kept}");
         let mut fitted = many.clone();
         let mut seen = 0;
@@ -2811,19 +2923,185 @@ mod tests {
                 }
             }
         }
-        let body =
-            Body::Post { text: None, files: fitted.iter().map(Attachment::post_file).collect() };
+        let body = post_body(None, &fitted, None);
         let env = p.a[0].secure.seal_to_devices(to.clone(), false, &body).unwrap();
         assert!(env.encoded_len() <= ot_proto::MAX_ENVELOPE_BYTES);
 
         let text = "t".repeat(25_000);
         assert!(
-            p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, &to, false).is_ok(),
+            p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, None, &to, false).is_ok(),
             "25 Ko de texte tiennent sans vignette"
         );
         let text = "t".repeat(60_000);
-        let err = p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, &to, false).unwrap_err();
+        let err =
+            p.a[0].secure.post_thumbs_that_fit(Some(&text), &many, None, &to, false).unwrap_err();
         assert_eq!(err.kind(), crate::ErrorKind::TooLarge, "{err}");
+    }
+
+    fn full(d: &Dev) -> ot_proto::DirectoryDevice {
+        use ot_proto::Feature as F;
+        let all = [F::users_v1(), F::post_v1(), F::read_v1(), F::reply_v1(), F::delete_v1()];
+        with_features(d, &all)
+    }
+
+    fn quote(excerpt: &str) -> Quote {
+        Quote { msg_id: Ulid::generate(), from: DeviceId::generate(), excerpt: excerpt.into() }
+    }
+
+    fn deleted(fx: &[Effect]) -> Vec<(Vec<Ulid>, Origin)> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Emit(Event::Deleted { messages, origin }) => {
+                    Some((messages.clone(), origin.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_reply_keeps_its_quote_only_where_it_is_understood() {
+        let mut p = People::new(2, 2);
+        p.users[0].devices[1] = full(&p.a[1]);
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let bob = p.bob.clone();
+        let q = quote("On part à 8 h ?");
+        let to = p.a[0].secure.recipients(&bob).unwrap();
+        let envs = p.a[0].secure.seal_reply(" Oui ! ", &q, to, true).unwrap();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(envs[0].to, [p.b[0].id.clone(), p.a[1].id.clone()], "à jour d'abord");
+        assert_eq!(envs[1].to, [p.b[1].id.clone()]);
+
+        let got = messages(&p.b[0].receive(envs[0].clone()));
+        assert_eq!((got[0].content.body.as_str(), got[0].reply.as_ref()), ("Oui !", Some(&q)));
+        let copy = messages(&p.a[1].receive(envs[0].clone()));
+        assert_eq!(
+            (copy[0].reply.as_ref(), copy[0].origin.to_user.as_ref()),
+            (Some(&q), Some(&bob))
+        );
+        let old = messages(&p.b[1].receive(envs[1].clone()));
+        assert_eq!((old[0].content.body.as_str(), old[0].reply.as_ref()), ("Oui !", None));
+    }
+
+    #[test]
+    fn a_reply_between_my_devices_recognizes_a_link_and_cuts_its_excerpt() {
+        let mut p = People::new(2, 1);
+        p.users[0].devices[1] = full(&p.a[1]);
+        p.read_all();
+        let to = vec![p.a[1].id.clone()];
+        let long = quote(&"é".repeat(500));
+        let link = "https://example.org/";
+        let envs = p.a[0].secure.seal_reply(link, &long, to.clone(), false).unwrap();
+        assert!(matches!(Header::parse(&envs[0].payload), Ok(Header::Group { .. })));
+        let got = messages(&p.a[1].receive(envs[0].clone()));
+        assert_eq!(got[0].content.kind, ContentKind::Link);
+        assert_eq!(got[0].reply.as_ref().unwrap().excerpt.chars().count(), 200);
+        assert!(p.a[0].secure.seal_reply("  ", &long, to, false).is_err());
+        assert!(p.a[0].secure.seal_reply("x", &long, vec![], false).is_err());
+    }
+
+    #[test]
+    fn a_post_in_reply_falls_back_twice() {
+        let mut p = People::new(4, 1);
+        let post = [ot_proto::Feature::users_v1(), ot_proto::Feature::post_v1()];
+        p.users[0].devices[1] = full(&p.a[1]);
+        p.users[0].devices[2] = with_features(&p.a[2], &post);
+        p.users[0].devices[3] = with_features(&p.a[3], &post[..1]);
+        p.read_all();
+        let to: Vec<_> = p.a[1..].iter().map(|d| d.id.clone()).collect();
+        let files = [attachment("a.jpg", "image/jpeg", Some(100))];
+        let q = quote("Photo");
+        let envs = p.a[0].secure.seal_post(None, &files, Some(&q), to, false).unwrap();
+        assert_eq!(envs.len(), 3);
+        assert_eq!(posts(&p.a[1].receive(envs[0].clone()))[0].reply.as_ref(), Some(&q));
+        assert_eq!(posts(&p.a[2].receive(envs[1].clone()))[0].reply, None);
+        assert_eq!(envs[2].to, [p.a[3].id.clone()]);
+    }
+
+    #[test]
+    fn deleting_for_me_reaches_my_devices_that_apply_it() {
+        let mut p = People::new(4, 1);
+        let bob = p.bob.clone();
+        p.users[0].devices[1] = full(&p.a[1]);
+        p.users[0].devices[2] = with_features(&p.a[2], &[ot_proto::Feature::users_v1()]);
+        p.users[0].devices[3] =
+            ot_proto::DirectoryDevice { kind: Some(DeviceKind::Cli), ..full(&p.a[3]) };
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let files = [attachment("a.jpg", "image/jpeg", None)];
+        let alice = p.alice.clone();
+        let to = p.b[0].secure.recipients(&alice).unwrap();
+        let post = p.b[0].secure.seal_post(None, &files, None, to, true).unwrap();
+        p.a[1].receive(post[0].clone());
+        assert_eq!(p.a[1].keyring.load_files().unwrap().len(), 1);
+
+        let id = post[0].msg_id;
+        let envs = p.a[0].secure.seal_delete(&[id, id], None).unwrap();
+        assert_eq!(envs.len(), 1);
+        assert_eq!(envs[0].to, [p.a[1].id.clone()], "ni l'appareil ancien, ni la CLI");
+        let fx = p.a[1].receive(envs[0].clone());
+        assert_eq!(deleted(&fx), [(vec![id], Origin::default())]);
+        assert!(p.a[1].keyring.load_files().unwrap().is_empty(), "un message reçu de Bob aussi");
+
+        assert!(p.a[0].secure.seal_delete(&[], None).is_err());
+        let many: Vec<_> = (0..101).map(|_| Ulid::generate()).collect();
+        assert!(p.a[0].secure.seal_delete(&many, None).is_err());
+        assert!(p.b[0].secure.seal_delete(&[id], None).unwrap().is_empty(), "seul appareil");
+        assert!(p.a[0].secure.seal_delete(&[id], Some(&bob)).is_ok());
+    }
+
+    #[test]
+    fn another_person_only_deletes_what_they_sent() {
+        let mut p = People::new(2, 1);
+        for i in 0..2 {
+            p.users[0].devices[i] = full(&p.a[i]);
+        }
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        let files = [attachment("a.jpg", "image/jpeg", None)];
+        let to = p.b[0].secure.recipients(&alice).unwrap();
+        let theirs = p.b[0].secure.seal_post(None, &files, None, to, true).unwrap();
+        let mine = [attachment("b.jpg", "image/jpeg", None)];
+        let to = vec![p.a[0].id.clone()];
+        let mine = p.a[1].secure.seal_post(None, &mine, None, to, false).unwrap();
+        p.a[0].receive(theirs[0].clone());
+        p.a[0].receive(mine[0].clone());
+        assert_eq!(p.a[0].keyring.load_files().unwrap().len(), 2);
+
+        let ids = [theirs[0].msg_id, mine[0].msg_id];
+        let env = p.b[0].secure.seal_delete(&ids, Some(&alice)).unwrap().remove(0);
+        let fx = p.a[0].receive(env);
+        assert_eq!(deleted(&fx)[0].1.from_user.as_ref(), Some(&bob));
+        let left = p.a[0].keyring.load_files().unwrap();
+        assert_eq!(left.len(), 1, "l'offre de mon autre appareil reste");
+        assert_eq!(left[0].msg_id, mine[0].msg_id);
+
+        let carol = Origin { from_user: Some(UserId::generate()), ..Origin::default() };
+        let from_bob = Origin { from_user: Some(bob.clone()), ..Origin::default() };
+        assert!(from_bob.may_delete(&from_bob));
+        assert!(!carol.may_delete(&from_bob));
+        assert!(!from_bob.may_delete(&Origin::default()));
+        assert!(!from_bob.may_delete(&Origin { to_user: Some(bob), ..Origin::default() }));
+        assert!(Origin::default().may_delete(&from_bob));
+    }
+
+    #[test]
+    fn deleting_for_everyone_needs_a_device_that_applies_it() {
+        let mut p = People::new(2, 2);
+        p.users[0].devices[1] = full(&p.a[1]);
+        p.read_all();
+        let bob = p.bob.clone();
+        let id = Ulid::generate();
+        let err = p.a[0].secure.seal_delete(&[id], Some(&bob)).unwrap_err();
+        assert_eq!(err.kind(), crate::ErrorKind::RecipientOutdated, "{err}");
+        let updated = full(&p.b[1]);
+        p.set_profile(1, 1, updated);
+        let envs = p.a[0].secure.seal_delete(&[id], Some(&bob)).unwrap();
+        assert_eq!(envs[0].to, [p.b[1].id.clone(), p.a[1].id.clone()]);
+        let copy = deleted(&p.a[1].receive(envs[0].clone()));
+        assert_eq!(copy[0].1, Origin { to_user: Some(bob), ..Origin::default() });
     }
 
     #[test]

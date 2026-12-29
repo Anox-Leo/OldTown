@@ -10,9 +10,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.ui.AddDeviceScreen
 import dev.oldtown.android.files.LocalMediaLibrary
 import dev.oldtown.android.ui.ConversationScreen
@@ -224,6 +232,56 @@ class ScreensCaptureTest(private val theme: String) {
             PhotoViewer(viewsOf(item, emptyList(), System.currentTimeMillis()), start = 1, onDownload = {}, onDismiss = {})
         }
     }
+
+    private fun captureSelection(screen: String, hub: HubState, channel: String, first: String, vararg then: String, last: () -> Unit = {}) {
+        compose.setContent {
+            OldTownTheme(dark = theme == NIGHT) {
+                CompositionLocalProvider(
+                    LocalPresence provides { null },
+                    LocalPostThumbs provides FakePostThumbs,
+                    LocalThumbnails provides FakeThumbnails,
+                ) {
+                    Box(Modifier.fillMaxSize().background(Ot.colors.screen)) {
+                        ConversationScreen(hub, channel, onBack = {}, onOpened = {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(first).performTouchInput { longClick() }
+        for (id in then) compose.onNodeWithTag("line:$id").performClick()
+        last()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/$screen-$theme.png")
+    }
+
+    @Test
+    fun selectionOfOneMessage() = captureSelection("selection", Sample.hub, Sample.bobChannel, "Parfait, merci !")
+
+    @Test
+    fun selectionOfSeveralMessages() =
+        captureSelection("selection-plusieurs", Sample.hub, Sample.bobChannel, "Parfait, merci !", "b5", "p1", "b3")
+
+    @Test
+    fun selectionOfAFileThatIsGone() = captureSelection("selection-indisponible", Sample.mosaics, Sample.davidChannel, "Les voilà !") {
+        compose.onNodeWithContentDescription("Transférer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("brief").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun deleteMyMessage() = captureSelection("supprimer", Sample.hub, Sample.bobChannel, "Parfait, merci !") {
+        compose.onNodeWithContentDescription("Supprimer").performClick()
+    }
+
+    @Test
+    fun deleteAPost() = captureSelection("supprimer-envoi", Sample.mosaics, Sample.davidChannel, "Les photos du chantier") {
+        compose.onNodeWithContentDescription("Supprimer").performClick()
+    }
+
+    @Test
+    fun deleteBetweenMyDevices() =
+        captureSelection("supprimer-appareil", Sample.hub, Sample.LAPTOP, "Liste de courses : pain, œufs, café", "m1") {
+            compose.onNodeWithContentDescription("Supprimer").performClick()
+        }
 
     @Test
     fun conversationBetweenMyDevices() = capture("conversation-portable") {
