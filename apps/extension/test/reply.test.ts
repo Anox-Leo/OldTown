@@ -522,25 +522,178 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     expect(alice.engine.state().transfers).toEqual([]);
   });
 
-  it('un transfert du message supprimé est abandonné, copie en clair comprise', async () => {
-    await bob.engine.sendPost('à transférer', bob.photo('b.jpg'), toAlice);
-    const his = await alice.got('à transférer');
+  const files = (from: Browser) => async () => ({
+    copies: (await from.files.listCache()).sort(),
+    keys: from.keys().sort(),
+  });
+  const transfersOf = (from: Browser) =>
+    from.engine.state().transfers.map((t) => [t.channel, t.name, t.errorKind]);
+  const planOver = (from: Browser) =>
+    eventually(
+      'plan fini',
+      () => !from.engine.transferring() && !from.kv.items.has('secret:forwards.json'),
+    );
+
+  it.each([
+    ['pour moi', false],
+    ['pour moi, puis redémarré', true],
+  ])(
+    'supprimé ici %s, son transfert arrive entier, puis plus rien ne reste',
+    async (when, stop) => {
+      const name = `transfert ${when}`;
+      const before = await files(alice)();
+      await bob.engine.sendPost(name, bob.photo(`${name}.jpg`), toAlice);
+      const his = await alice.got(name);
+      const blob = filesOf(his)[0]?.blobId ?? '';
+      await alice.engine.cacheFile(his.msgId, blob);
+      await bob.engine.send(`mot ${when}`, toAlice);
+      const word = await alice.got(`mot ${when}`);
+      const { reached, release } = alice.hold((method) => method === 'PUT');
+      const chosen = [{ msgId: his.msgId }, { msgId: word.msgId }];
+      await alice.engine.forward(chosen, [laptop.id, toBob], '');
+      await reached;
+      await alice.engine.deleteMessages([his.msgId, word.msgId], false, toBob);
+      expect(await alice.find(name)).toBeUndefined();
+      await alice.engine.pruneCache();
+      expect(await alice.files.listCache()).toContain(blob);
+      expect(alice.keys()).toContain(blob);
+      if (stop) await alice.restartFrom(alice.snapshot());
+      release();
+      await planOver(alice);
+      const arrived = async (b: Browser, body: string) =>
+        (await b.engine.history()).filter((i) => i.body === body && i.from === alice.id);
+      for (const b of [laptop, bob])
+        for (const body of [name, `mot ${when}`])
+          await eventually(`${body} transféré`, async () => (await arrived(b, body)).length > 0);
+      const sent = (await alice.engine.history()).filter((i) => i.body === name);
+      expect(sent.map((i) => i.outgoing)).toEqual([true, true]);
+      const own = sent.flatMap((i) => filesOf(i).map((f) => f.blobId));
+      await eventually('copie et clé parties', async () => {
+        const { copies, keys } = await files(alice)();
+        return !copies.includes(blob) && !keys.includes(blob);
+      });
+      const after = await files(alice)();
+      expect(after.copies).toEqual([...before.copies, ...own].sort());
+      expect(alice.copies()).toEqual([]);
+    },
+  );
+
+  it('supprimé ici puis par son auteur : ce qui n’est pas parti échoue à la vue de tous', async () => {
+    await bob.engine.sendPost('retiré deux fois', bob.photo('double.jpg'), toAlice);
+    const his = await alice.got('retiré deux fois');
     const blob = filesOf(his)[0]?.blobId ?? '';
     await alice.engine.cacheFile(his.msgId, blob);
     const { reached, release } = alice.hold((method) => method === 'PUT');
     await alice.engine.forward([{ msgId: his.msgId }], [laptop.id, toCarol], '');
     await reached;
-    expect(alice.copies()).toHaveLength(1);
+    await alice.engine.deleteMessages([his.msgId], false, toBob);
     await bob.engine.deleteMessages([his.msgId], true, toAlice);
-    await alice.lost('à transférer');
+    await eventually('clé retirée', () => !alice.keys().includes(blob));
     release();
-    await eventually('abandonné', () => !alice.engine.transferring());
-    expect(alice.engine.state().transfers).toEqual([]);
-    expect(alice.copies()).toEqual([]);
-    expect(await alice.files.listCache()).not.toContain(blob);
-    expect(alice.kv.items.has('secret:forwards.json')).toBe(false);
-    expect(await alice.find('à transférer')).toBeUndefined();
+    await eventually('au repos', () => !alice.engine.transferring());
+    expect(transfersOf(alice)).toEqual([[toCarol, 'double.jpg', 'file_expired']]);
+    await alice.engine.cancelUpload(alice.engine.state().transfers[0]?.id ?? '');
+    await planOver(alice);
+    await eventually('copie retirée', async () => !(await files(alice)()).copies.includes(blob));
   });
+
+  it('supprimé pour tous pendant son transfert : le transfert arrive quand même', async () => {
+    await alice.engine.sendPost('ma photo', alice.photo('mienne.jpg'), toBob);
+    const mine = await alice.got('ma photo');
+    await eventually('acceptée', async () => (await alice.got('ma photo')).pending === false);
+    const blob = filesOf(mine)[0]?.blobId ?? '';
+    const { reached, release } = alice.hold((method) => method === 'PUT');
+    await alice.engine.forward([{ msgId: mine.msgId }], [laptop.id], '');
+    await reached;
+    await alice.engine.deleteMessages([mine.msgId], true, toBob);
+    await bob.lost('ma photo');
+    release();
+    await planOver(alice);
+    await eventually('arrivée', async () =>
+      (await laptop.engine.history()).some((i) => i.body === 'ma photo' && !i.toUser),
+    );
+    await eventually('copie et clé parties', async () => {
+      const { copies, keys } = await files(alice)();
+      return !copies.includes(blob) && !keys.includes(blob);
+    });
+  });
+
+  it.each(['sans arrêt', 'après un redémarrage'])(
+    'supprimé ici puis transfert annulé en pleine réception, %s : ni copie, ni clé',
+    async (when) => {
+      const name = `annulé ${when}`;
+      const isChunk = (m: string, path: string) => m === 'GET' && path.includes('/chunks/');
+      const first = alice.hold(isChunk);
+      await bob.engine.sendPost(name, bob.photo(`${name}.jpg`), toAlice);
+      const his = await alice.got(name);
+      const blob = filesOf(his)[0]?.blobId ?? '';
+      await alice.engine.forward([{ msgId: his.msgId }], [laptop.id], '');
+      await first.reached;
+      await alice.engine.deleteMessages([his.msgId], false, toBob);
+      let { release } = first;
+      if (when !== 'sans arrêt') {
+        await alice.restartFrom(alice.snapshot());
+        const again = alice.hold(isChunk);
+        release = again.release;
+        await again.reached;
+      }
+      expect(alice.keys()).toContain(blob);
+      const [view] = alice.engine.state().transfers.filter((t) => t.direction === 'up');
+      await alice.engine.cancelUpload(view?.id ?? '');
+      release();
+      await planOver(alice);
+      await eventually('rien ne reste', async () => {
+        const { copies, keys } = await files(alice)();
+        return !copies.includes(blob) && !keys.includes(blob);
+      });
+      expect(alice.engine.state().transfers).toEqual([]);
+      expect(alice.copies()).toEqual([]);
+    },
+  );
+
+  it.each(['l’auteur', 'un autre de mes appareils'])(
+    'supprimé par %s : le texte part, le fichier échoue à la vue de tous, puis s’annule',
+    async (who) => {
+      const name = `retiré par ${who}`;
+      await bob.engine.sendPost(name, bob.photo(`${who}.jpg`), toAlice);
+      const his = await alice.got(name);
+      const blob = filesOf(his)[0]?.blobId ?? '';
+      await alice.engine.cacheFile(his.msgId, blob);
+      await bob.engine.send(`texte ${who}`, toAlice);
+      const text = await alice.got(`texte ${who}`);
+      const { reached, release } = alice.hold((method) => method === 'PUT');
+      const ids = [his.msgId, text.msgId];
+      await alice.engine.forward(
+        ids.map((msgId) => ({ msgId })),
+        [laptop.id, toCarol],
+        '',
+      );
+      await reached;
+      expect(alice.copies()).toHaveLength(1);
+      if (who === 'l’auteur') await bob.engine.deleteMessages(ids, true, toAlice);
+      else await laptop.engine.deleteMessages(ids, false, toBob);
+      await alice.lost(name);
+      release();
+      await eventually('au repos', () => !alice.engine.transferring());
+      const file = `${who}.jpg`;
+      expect(transfersOf(alice)).toEqual([
+        [laptop.id, file, 'file_expired'],
+        [toCarol, file, 'file_expired'],
+      ]);
+      expect(alice.copies()).toEqual([]);
+      await eventually('copie retirée', async () => !(await files(alice)()).copies.includes(blob));
+      expect(alice.keys()).not.toContain(blob);
+      const outgoing = (await alice.engine.history()).filter((i) => i.outgoing);
+      expect(outgoing.filter((i) => i.body === `texte ${who}`)).toHaveLength(2);
+      expect(outgoing.filter((i) => i.body === name)).toEqual([]);
+      await alice.restartFrom(alice.snapshot());
+      await alice.online();
+      expect(transfersOf(alice)).toHaveLength(2);
+      for (const t of alice.engine.state().transfers) await alice.engine.cancelUpload(t.id);
+      expect(alice.engine.state().transfers).toEqual([]);
+      await planOver(alice);
+    },
+  );
 
   it.each(['en cours', 'repris après un arrêt'])(
     'une réponse avec photo %s part sans l’extrait du message supprimé entre-temps',

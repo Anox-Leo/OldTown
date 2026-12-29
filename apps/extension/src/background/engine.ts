@@ -1552,13 +1552,13 @@ export class Engine {
     return this.erased.has(msgId);
   }
 
-  private async erase(ids: readonly string[], by: DeletedBy = {}): Promise<void> {
-    const gone = deletedIds(ids, await this.history(), by);
+  private async erase(ids: readonly string[], received?: DeletedBy): Promise<void> {
+    const gone = deletedIds(ids, await this.history(), received ?? {});
     if (gone.size === 0) return;
     const added = [...gone].filter((id) => !this.erased.has(id));
     for (const id of added) this.erased.add(id);
     try {
-      await this.forwarding.forget(gone);
+      await this.forwarding.forget(gone, !!received);
       await this.serialWrite(async () => {
         await this.saveErased();
         await this.unquoteOutgoing(gone);
@@ -1576,8 +1576,10 @@ export class Engine {
     }
     this.push({ type: 'deleted', ids: [...gone] });
     try {
-      await this.forwarding.forget(gone);
-      this.core?.forgetMessages(JSON.stringify([...gone]));
+      await this.forwarding.forget(gone, !!received);
+      const forwarded = this.forwarding.fileSources();
+      const done = [...gone].filter((id) => !forwarded.has(id));
+      this.core?.forgetMessages(JSON.stringify(done));
       await this.persistVault();
       await this.pruneCache();
     } catch (e) {
@@ -1670,6 +1672,9 @@ export class Engine {
   }
 
   private async fetchSource(file: ForwardFile): Promise<void> {
+    if (!this.hasKey(file.blobId)) {
+      throw new OtFailure('file_expired', 'clé du fichier retirée avec son message');
+    }
     const item = await this.item(file.msgId);
     const now = item && filesOf(item).find((f) => f.blobId === file.blobId);
     if (file.cached || now?.cached) return;
@@ -1812,6 +1817,15 @@ export class Engine {
     return updated;
   }
 
+  private hasKey(blobId: string): boolean {
+    try {
+      this.geometry(blobId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private geometry(blobId: string): Geometry {
     const core = this.core;
     if (!core) throw notInGroup();
@@ -1829,13 +1843,17 @@ export class Engine {
     const sealed = await transfers.chunk(blobId, index);
     this.ensureKept(blobId);
     await files.putChunk(blobId, index, sealed);
-    if (this.erasedBlobs.has(blobId)) await files.removeCache(blobId);
+    if (this.isErased(blobId)) await files.removeCache(blobId);
     this.ensureKept(blobId);
     return sealed;
   }
 
+  private isErased(blobId: string): boolean {
+    return this.erasedBlobs.has(blobId) && !this.forwarding.blobIds().includes(blobId);
+  }
+
   private ensureKept(blobId: string): void {
-    if (this.erasedBlobs.has(blobId)) throw new OtFailure('file_expired', 'message supprimé');
+    if (this.isErased(blobId)) throw new OtFailure('file_expired', 'message supprimé');
   }
 
   private async *plainChunks(blobId: string, from: number, to: number): AsyncGenerator<Uint8Array> {

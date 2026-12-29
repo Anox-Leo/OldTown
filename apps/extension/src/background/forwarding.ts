@@ -41,6 +41,7 @@ export interface ForwardMessage {
   name: string;
   text?: string;
   files: ForwardFile[];
+  gone?: boolean;
 }
 
 export interface SealedForward {
@@ -136,9 +137,20 @@ function withSteps(plan: ForwardPlan, steps: ForwardStep[]): ForwardPlan {
   return { messages: Object.fromEntries(messages), steps };
 }
 
+function without(plan: ForwardPlan, id: string): ForwardPlan {
+  return withSteps(
+    plan,
+    plan.steps.filter((s) => s.id !== id),
+  );
+}
+
 function patched(plan: ForwardPlan, id: string, change: Partial<ForwardStep>): ForwardPlan {
   if (!plan.steps.some((s) => s.id === id)) return plan;
   return { ...plan, steps: plan.steps.map((s) => (s.id === id ? { ...s, ...change } : s)) };
+}
+
+function deletedElsewhere(): OtFailure {
+  return new OtFailure('file_expired', 'message supprimé pendant son transfert');
 }
 
 const NO_ERROR = { error: undefined, errorKind: undefined };
@@ -242,6 +254,11 @@ export class Forwarding {
     ].map((f) => f.blobId);
   }
 
+  fileSources(): Set<string> {
+    const files = Object.values(this.plan.messages).flatMap((m) => m.files);
+    return new Set(files.map((f) => f.msgId));
+  }
+
   views(): TransferView[] {
     return this.plan.steps.flatMap((s): TransferView[] => {
       const { name, files } = this.messageOf(s);
@@ -313,24 +330,29 @@ export class Forwarding {
   async cancel(id: string): Promise<void> {
     const step = this.step(id);
     if (!step) return;
-    await this.abandonSteps([step]);
+    await this.stopSteps([step], (plan) => without(plan, id));
+    this.queued.delete(id);
     if (step.sealed) await this.host.settle(step.sealed.item);
   }
 
-  async forget(ids: ReadonlySet<string>): Promise<void> {
-    const about = (m: ForwardMessage) => m.msgId !== undefined && ids.has(m.msgId);
+  async forget(ids: ReadonlySet<string>, keysLost: boolean): Promise<void> {
+    const isLost = (m: ForwardMessage) =>
+      keysLost && m.files.length > 0 && m.msgId !== undefined && ids.has(m.msgId);
     const { messages, steps } = this.plan;
-    const unsealed = steps.filter((s) => !s.sealed && about(this.messageOf(s)));
+    const failing = steps.filter((s) => !s.sealed && isLost(this.messageOf(s)));
     const erased = steps.some((s) => s.sealed && ids.has(s.sealed.item.msgId));
-    if (unsealed.length === 0 && !erased && !Object.values(messages).some(about)) return;
-    await this.abandonSteps(unsealed, (plan) => ({
+    if (!erased && !Object.values(messages).some(isLost)) return;
+    const failed = new Set(failing.map((s) => s.id));
+    await this.stopSteps(failing, (plan) => ({
       messages: Object.fromEntries(
         Object.entries(plan.messages).map(([key, m]) => [
           key,
-          about(m) ? { name: MESSAGE, files: [] } : m,
+          isLost(m) ? { name: m.name, files: [], gone: true } : m,
         ]),
       ),
-      steps: plan.steps.filter((s) => !(s.sealed && ids.has(s.sealed.item.msgId))),
+      steps: plan.steps
+        .filter((s) => !(s.sealed && ids.has(s.sealed.item.msgId)))
+        .map((s) => (failed.has(s.id) ? { ...s, ...failedWith(deletedElsewhere()) } : s)),
     }));
   }
 
@@ -339,7 +361,7 @@ export class Forwarding {
     if (!step?.sealed) return;
     this.slowdowns = 0;
     const envs = step.sealed.envs.filter((env) => envelopeId(env) !== msgId);
-    if (envs.length === 0) await this.drop([step.id]);
+    if (envs.length === 0) await this.drop(step.id);
     else {
       const sealed = { ...step.sealed, envs };
       await this.edit((plan) => patched(plan, step.id, { sealed }));
@@ -440,6 +462,7 @@ export class Forwarding {
     try {
       let sealed = step.sealed;
       if (!sealed) {
+        if (this.messageOf(step).gone) throw deletedElsewhere();
         const work = this.host.seal(this.messageOf(step), step, run);
         sealing = work.catch(() => undefined);
         sealed = await Promise.race([work, run.stopped]);
@@ -456,7 +479,7 @@ export class Forwarding {
     } finally {
       void sealing.then(() => {
         this.host.release(run.kept);
-        if (run.kept.length > 0) this.host.prune();
+        if (run.over || run.kept.length > 0) this.host.prune();
         if (run.over && !this.closed) this.abandon(step.paths, files);
       });
       await run.copying.catch(() => undefined);
@@ -483,16 +506,20 @@ export class Forwarding {
     }
   }
 
-  private async abandonSteps(
+  private async stopSteps(
     steps: readonly ForwardStep[],
-    also?: (plan: ForwardPlan) => ForwardPlan,
+    change: (plan: ForwardPlan) => ForwardPlan,
   ): Promise<void> {
     const files = steps.map((s) => this.messageOf(s).files);
     const ids = steps.map((s) => s.id);
     for (const id of ids) this.dropped.add(id);
     if (this.active && ids.includes(this.active.id)) this.active.cancel();
     try {
-      await this.drop(ids, also);
+      await this.edit((before) => {
+        const plan = change(before);
+        return withSteps(plan, plan.steps);
+      });
+      this.host.prune();
     } finally {
       for (const id of ids) this.dropped.delete(id);
     }
@@ -503,18 +530,9 @@ export class Forwarding {
     }
   }
 
-  private async drop(
-    ids: readonly string[],
-    also: (plan: ForwardPlan) => ForwardPlan = (plan) => plan,
-  ): Promise<void> {
-    await this.edit((before) => {
-      const plan = also(before);
-      return withSteps(
-        plan,
-        plan.steps.filter((s) => !ids.includes(s.id)),
-      );
-    });
-    for (const id of ids) this.queued.delete(id);
+  private async drop(id: string): Promise<void> {
+    await this.edit((plan) => without(plan, id));
+    this.queued.delete(id);
     this.host.prune();
   }
 

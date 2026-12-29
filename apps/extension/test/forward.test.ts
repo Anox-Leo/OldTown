@@ -235,47 +235,79 @@ describe('déroulé d’un transfert', () => {
     expect([forwarding.views(), stored(), forwarding.busy()]).toEqual([[], undefined, false]);
   });
 
-  it('un message supprimé quitte le plan partout où il n’est pas scellé, la suite part', async () => {
+  function gated(over: Partial<ForwardHost> = {}) {
     let reach = (): void => undefined;
     const reached = new Promise<void>((resolve) => (reach = resolve));
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const erased: string[] = [];
     const base = fakeHost().host;
-    const { forwarding, log, settled } = fakeHost({
+    const host = fakeHost({
       seal: async (message, step, run) => {
         if (message.files.length === 0) return base.seal(message, step, run);
         reach();
         await gate;
         return base.seal(message, step, run);
       },
+      ...over,
+    });
+    return { ...host, reached, release };
+  }
+  const everything = [ALICE, LAPTOP].flatMap((to) =>
+    ['avant', 'Les photos', 'après'].map((t) => `${to} ${t}`),
+  );
+
+  it('supprimé ici : tout le plan continue, ses fichiers retenus jusqu’à la fin', async () => {
+    const { forwarding, log, settled, stored, reached, release } = gated();
+    await forwarding.add(all, [ALICE, LAPTOP], '');
+    await reached;
+    await forwarding.forget(new Set(['m2', 'm3']), false);
+    expect(forwarding.blobIds()).toEqual(['a', 'b']);
+    release();
+    await settled();
+    expect(log).toEqual(everything);
+    for (const { id } of [...(stored()?.steps ?? [])]) await forwarding.accepted(id);
+    expect([stored(), forwarding.blobIds()]).toEqual([undefined, []]);
+  });
+
+  it('suppression reçue : les textes partent, les fichiers échouent à la vue de tous', async () => {
+    const erased: string[] = [];
+    const { forwarding, log, settled, stored, reached, release } = gated({
       erase: async (p) => void erased.push(p),
     });
     await forwarding.add(all, [ALICE, LAPTOP], '');
     await reached;
-    expect(forwarding.blobIds()).toContain('a');
-    await forwarding.forget(new Set(['m2', 'm3']));
+    await forwarding.forget(new Set(['m2', 'm3']), true);
     expect(forwarding.blobIds()).toEqual([]);
     release();
     await settled();
-    expect(log).toEqual([`${ALICE} avant`, `${LAPTOP} avant`]);
+    expect(log).toEqual(everything.filter((l) => !l.endsWith('Les photos')));
     expect(new Set(erased.filter((p) => p !== FORWARD_COPIES)).size).toBe(4);
+    const failed = forwarding.views();
+    expect(failed.map((v) => [v.channel, v.name, v.errorKind])).toEqual([
+      [ALICE, '2 photos', 'file_expired'],
+      [LAPTOP, '2 photos', 'file_expired'],
+    ]);
+    await forwarding.retry(failed[0]?.id ?? '');
+    await settled();
+    expect(forwarding.views()).toHaveLength(2);
+    for (const { id } of failed) await forwarding.cancel(id);
     expect(forwarding.views()).toEqual([]);
+    expect(JSON.stringify(stored())).not.toContain('photos');
   });
 
-  it('déjà scellé, il part, mais sa copie d’ici n’est plus retenue ni renvoyée', async () => {
+  it('suppression reçue après le scellé : il part ; refusé, il ne se réessaie plus', async () => {
     const { forwarding, log, settled, stored } = fakeHost();
     await forwarding.add([{ msgId: 'm2' }], [ALICE], '');
     await settled();
-    await forwarding.forget(new Set(['m2']));
+    await forwarding.forget(new Set(['m2']), true);
     expect(log).toEqual([`${ALICE} Les photos`]);
-    expect(forwarding.blobIds()).toEqual([]);
+    expect([forwarding.blobIds(), forwarding.views()]).toEqual([[], []]);
     expect(JSON.stringify(stored()?.messages)).not.toContain('Les photos');
     const id = stored()?.steps[0]?.id ?? '';
     await forwarding.refused(id, new OtFailure('not_linked', 'hors réseau'));
     await forwarding.retry(id);
     await settled();
-    expect(forwarding.views()).toMatchObject([{ errorKind: 'file_unreadable' }]);
+    expect(forwarding.views()).toMatchObject([{ errorKind: 'file_expired' }]);
     expect(log).toHaveLength(2);
   });
 
@@ -283,7 +315,7 @@ describe('déroulé d’un transfert', () => {
     const { forwarding, settled, stored } = fakeHost();
     await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
     await settled();
-    await forwarding.forget(new Set([stored()?.steps[0]?.sealed?.item.msgId ?? '']));
+    await forwarding.forget(new Set([stored()?.steps[0]?.sealed?.item.msgId ?? '']), false);
     expect(stored()).toBeUndefined();
   });
 
