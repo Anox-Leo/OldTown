@@ -247,6 +247,20 @@ impl From<ot_core::ContentKind> for ContentKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 #[serde(deny_unknown_fields)]
+pub struct Quote {
+    pub msg_id: String,
+    pub from_id: String,
+    pub excerpt: String,
+}
+
+impl From<ot_core::Quote> for Quote {
+    fn from(q: ot_core::Quote) -> Self {
+        Self { msg_id: q.msg_id.to_string(), from_id: q.from.to_string(), excerpt: q.excerpt }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
 pub struct Received {
     pub msg_id: String,
     pub from_id: String,
@@ -280,6 +294,9 @@ pub struct Received {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[uniffi(default = [])]
     pub files: Vec<crate::FileItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub reply: Option<Quote>,
 }
 
 impl Received {
@@ -379,6 +396,7 @@ pub enum Event {
     Joined { user_id: String, inviter: Option<String> },
     InviteFailed { reason: String },
     Read { user_id: String, until_ms: i64 },
+    Deleted { msg_ids: Vec<String> },
     Profile { user_id: Option<String>, photo: Option<Vec<u8>> },
     UpdateOffered { offer: UpdateOffer },
 }

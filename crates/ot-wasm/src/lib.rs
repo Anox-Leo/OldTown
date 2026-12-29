@@ -469,6 +469,24 @@ impl Core {
         to_json(&self.state.seal_post(post).map_err(js)?)
     }
 
+    #[wasm_bindgen(js_name = sealReply)]
+    pub fn seal_reply(&self, reply: &str) -> Result<String, Failure> {
+        let reply = serde_json::from_str(reply).map_err(js)?;
+        to_json(&self.state.seal_reply(reply).map_err(js)?)
+    }
+
+    #[wasm_bindgen(js_name = sealDelete)]
+    pub fn seal_delete(&self, ids: &str, user: Option<String>) -> Result<String, Failure> {
+        let ids: Vec<ot_core::Ulid> = serde_json::from_str(ids).map_err(js)?;
+        to_json(&self.state.seal_delete(&ids, user.as_deref()).map_err(js)?)
+    }
+
+    #[wasm_bindgen(js_name = forgetMessages)]
+    pub fn forget_messages(&self, ids: &str) -> Result<(), Failure> {
+        let ids: Vec<ot_core::Ulid> = serde_json::from_str(ids).map_err(js)?;
+        self.state.forget_messages(&ids).map_err(js)
+    }
+
     #[wasm_bindgen(js_name = forgetUpload)]
     pub fn forget_upload(&self, source_id: &str) -> Result<(), Failure> {
         self.state.forget_upload(source_id).map_err(js)

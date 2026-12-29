@@ -3,8 +3,8 @@ use ot_crypto::directory::{
 };
 use ot_crypto::{
     Body, EpochKey, ExchangeKeyPair, FILE_CHUNK_SIZE, FileCipher, FileKey, GroupKey, InviteCode,
-    Member, OpenKey, Otp, PairingCode, PairingOffer, PairingSecret, PostFile, Randomness, Roster,
-    SealKey, SigningKey, chunk_count, open, seal_with, token_id,
+    Member, OpenKey, Otp, PairingCode, PairingOffer, PairingSecret, PostFile, Quote, Randomness,
+    Roster, SealKey, SigningKey, chunk_count, open, seal_with, token_id,
 };
 use ot_proto::{DeviceId, Encoding, Envelope, Payload, Role, SignedBlob, Ulid, UserId, b64};
 use serde_json::{Value, json};
@@ -87,7 +87,32 @@ fn post() -> Body {
     };
     let zip =
         file("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6X", "factures.zip", "application/zip", 81_920, 100);
-    Body::Post { text: Some("Les photos de dimanche".into()), files: vec![photo, video, zip] }
+    Body::Post {
+        text: Some("Les photos de dimanche".into()),
+        files: vec![photo, video, zip],
+        reply: None,
+    }
+}
+
+fn reply() -> Body {
+    Body::Post {
+        text: Some("Oui !".into()),
+        files: Vec::new(),
+        reply: Some(Quote {
+            msg_id: "01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap(),
+            from: dev(B),
+            excerpt: "On part à 8 h ?".into(),
+        }),
+    }
+}
+
+fn delete() -> Body {
+    Body::Delete {
+        messages: vec![
+            "01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap(),
+            "01J9Z3R1S3T5V7W9X1Y3Z5A7B9".parse().unwrap(),
+        ],
+    }
 }
 
 fn vectors() -> Vec<Vector> {
@@ -217,6 +242,30 @@ fn vectors() -> Vec<Vector> {
             key: multi_key(&[(B, 102), (C, 103)]),
             to: &[B, C],
             body: post(),
+        },
+        Vector {
+            name: "group_reply",
+            key: json!({"scheme": "group", "epoch": 1, "key": b64::encode(&bytes::<32>(10))}),
+            to: &[B, C],
+            body: reply(),
+        },
+        Vector {
+            name: "multi_reply",
+            key: multi_key(&[(B, 102), (C, 103)]),
+            to: &[B, C],
+            body: reply(),
+        },
+        Vector {
+            name: "group_delete",
+            key: json!({"scheme": "group", "epoch": 1, "key": b64::encode(&bytes::<32>(10))}),
+            to: &[B, C],
+            body: delete(),
+        },
+        Vector {
+            name: "multi_delete",
+            key: multi_key(&[(B, 102), (C, 103)]),
+            to: &[B, C],
+            body: delete(),
         },
         Vector {
             name: "group_read",

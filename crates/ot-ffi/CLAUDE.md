@@ -35,6 +35,13 @@ téléchargés un par un par `download_blob` ; pour un envoi, `saved_uri`
 de chaque fichier est son `source_id` (l'original sur l'appareil). Photo de profil (note 0082) :
 `OtClient::set_profile_photo`, `profile_photos(store)` sans client
 (photos retirées absentes), `Event::Profile` (`user_id` nul : la mienne).
+Répondre et supprimer (notes 0099, 0100) : `send_reply`, `send_post(reply)`
+et `Received.reply` ; `delete_messages` sans personne efface ici puis
+prévient mes appareils (échec journalisé), avec une personne n'efface
+qu'une fois l'envoi accepté. `Local::delete_history` applique la règle
+d'autorité et vide l'extrait des réponses qui citaient un message retiré ;
+`Event::Deleted` ne porte que des messages qui ne sont plus dans
+l'historique.
 Mises à jour Android (note 0090) : `OtClient::offer_update`,
 `update_state(store)` sans client (`received`, `proposed`),
 `Event::UpdateOffered` ; `AdminDeviceItem` porte `app_build` et

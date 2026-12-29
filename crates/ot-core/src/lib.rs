@@ -42,7 +42,7 @@ pub use keyring::{
     Quarantined, RETIRED_KEY_LIFETIME, SecretStore, StoreKeyring, names,
 };
 pub use ot_crypto::{
-    self as crypto, ExchangeKeyPair, InviteCode, OFFER_PREFIX, Otp, PairingOffer, Roster,
+    self as crypto, ExchangeKeyPair, InviteCode, OFFER_PREFIX, Otp, PairingOffer, Quote, Roster,
     valid_device_name,
 };
 pub use ot_proto::{

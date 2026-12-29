@@ -1498,6 +1498,77 @@
         "text": "Image illisible.",
         "actions": []
       }
+    },
+    {
+      "ref": "MA",
+      "kind": "recipient_outdated",
+      "context": {
+        "place": "delete",
+        "admin": false,
+        "name": "Alice"
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Alice doit d'abord mettre OldTown à jour.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "MA",
+      "kind": "offline",
+      "context": {
+        "place": "delete",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "brief",
+        "text": "Suppression impossible : réessayez.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "MA",
+      "kind": "busy",
+      "context": {
+        "place": "delete",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "brief",
+        "text": "Suppression impossible : réessayez.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "MA",
+      "kind": "unavailable",
+      "context": {
+        "place": "delete",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "brief",
+        "text": "Suppression impossible : réessayez.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "MA",
+      "kind": "internal",
+      "context": {
+        "place": "delete",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "brief",
+        "text": "Suppression impossible : réessayez.",
+        "actions": []
+      }
     }
   ]
 }

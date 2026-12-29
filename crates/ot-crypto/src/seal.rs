@@ -209,7 +209,9 @@ impl KeyKind {
             Body::ServiceWelcome { .. } => self == Self::PairQr,
             Body::Read { .. } => self == Self::Group,
             Body::Update { .. } => self == Self::Multi,
-            Body::Post { .. } | Body::Profile { .. } => matches!(self, Self::Group | Self::Multi),
+            Body::Post { .. } | Body::Profile { .. } | Body::Delete { .. } => {
+                matches!(self, Self::Group | Self::Multi)
+            }
             Body::Text { .. } | Body::Link { .. } | Body::File { .. } | Body::Otp(_) => {
                 self != Self::Invite
             }

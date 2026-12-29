@@ -88,6 +88,7 @@ pub struct OutgoingPost {
     pub files: Vec<OutgoingAttachment>,
     pub to: Vec<DeviceId>,
     pub to_user: Option<UserId>,
+    pub reply: Option<ot_crypto::Quote>,
 }
 
 #[derive(Clone)]

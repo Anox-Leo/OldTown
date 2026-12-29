@@ -1,4 +1,4 @@
-use ot_proto::{BlobId, DeviceId, SignedBlob, UserId, b64};
+use ot_proto::{BlobId, DeviceId, SignedBlob, Ulid, UserId, b64};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -78,6 +78,11 @@ pub enum Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
         files: Vec<PostFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply: Option<Quote>,
+    },
+    Delete {
+        messages: Vec<Ulid>,
     },
     Profile {
         #[serde(default, skip_serializing_if = "Option::is_none", with = "b64::opt_bytes")]
@@ -110,6 +115,18 @@ pub struct PostFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u32>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quote {
+    pub msg_id: Ulid,
+    pub from: DeviceId,
+    pub excerpt: String,
+}
+
+pub const MAX_EXCERPT_CHARS: usize = 200;
+
+pub const MAX_DELETED: usize = 100;
 
 pub const MAX_POST_FILES: usize = 32;
 
@@ -153,12 +170,16 @@ impl PostFile {
     }
 }
 
-fn check_post(text: Option<&str>, files: &[PostFile]) -> Result<()> {
+fn check_post(text: Option<&str>, files: &[PostFile], reply: Option<&Quote>) -> Result<()> {
     let bad = |why: &str| Err(CryptoError::Body(format!("post : {why}")));
     if text.is_some_and(str::is_empty) {
         return bad("texte vide");
     }
-    if files.is_empty() || files.len() > MAX_POST_FILES {
+    if reply.is_some_and(|q| q.excerpt.chars().count() > MAX_EXCERPT_CHARS) {
+        return bad("extrait de 200 caractères au plus");
+    }
+    let written_reply = reply.is_some() && text.is_some();
+    if (files.is_empty() && !written_reply) || files.len() > MAX_POST_FILES {
         return bad("1 à 32 fichiers");
     }
     if files.iter().filter(|f| f.thumb.is_some()).count() > MAX_POST_THUMBS {
@@ -169,6 +190,17 @@ fn check_post(text: Option<&str>, files: &[PostFile]) -> Result<()> {
             return bad("fichier en double");
         }
         f.check()?;
+    }
+    Ok(())
+}
+
+fn check_delete(messages: &[Ulid]) -> Result<()> {
+    let bad = |why: &str| Err(CryptoError::Body(format!("delete : {why}")));
+    if messages.is_empty() || messages.len() > MAX_DELETED {
+        return bad("1 à 100 messages");
+    }
+    if messages.iter().enumerate().any(|(i, id)| messages[..i].contains(id)) {
+        return bad("message en double");
     }
     Ok(())
 }
@@ -278,6 +310,7 @@ impl Body {
             Self::ServiceWelcome { .. } => "service_welcome",
             Self::Read { .. } => "read",
             Self::Post { .. } => "post",
+            Self::Delete { .. } => "delete",
             Self::Profile { .. } => "profile",
             Self::Update { .. } => "update",
         }
@@ -297,7 +330,10 @@ impl Body {
             Self::InviteRequest { name, .. } if !ot_proto::valid_device_name(name) => {
                 return Err(CryptoError::Body("invite_request : nom invalide".into()));
             }
-            Self::Post { text, files } => check_post(text.as_deref(), files)?,
+            Self::Post { text, files, reply } => {
+                check_post(text.as_deref(), files, reply.as_ref())?
+            }
+            Self::Delete { messages } => check_delete(messages)?,
             Self::Read { until: 0, .. } => {
                 return Err(CryptoError::Body("read : instant nul".into()));
             }
@@ -479,7 +515,7 @@ mod tests {
     }
 
     fn post(files: Vec<PostFile>) -> Body {
-        Body::Post { text: Some("Les photos de dimanche".into()), files }
+        Body::Post { text: Some("Les photos de dimanche".into()), files, reply: None }
     }
 
     #[test]
@@ -501,7 +537,7 @@ mod tests {
         assert_eq!(json.matches("thumb").count(), 1, "absent sans vignette");
         assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
         assert_eq!(body.kind(), "post");
-        let alone = Body::Post { text: None, files: vec![post_file(4, "image/png")] };
+        let alone = Body::Post { text: None, files: vec![post_file(4, "image/png")], reply: None };
         assert!(!String::from_utf8_lossy(&alone.to_json()).contains("text"));
         assert_eq!(Body::from_json(&alone.to_json()).unwrap(), alone);
     }
@@ -517,7 +553,8 @@ mod tests {
         assert!(bad(post(vec![post_file(1, "image/png"), post_file(1, "image/png")])), "en double");
         assert!(bad(Body::Post {
             text: Some(String::new()),
-            files: vec![post_file(1, "image/png")]
+            files: vec![post_file(1, "image/png")],
+            reply: None,
         }));
         let thumbs = (0..5)
             .map(|i| PostFile { thumb: Some(webp(40)), ..post_file(i, "image/png") })
@@ -545,6 +582,73 @@ mod tests {
             String::from_utf8(post(vec![post_file(1, "image/png")]).to_json().to_vec()).unwrap();
         json.insert_str(json.len() - 3, r#","x":1"#);
         assert!(Body::from_json(json.as_bytes()).is_err(), "{json}");
+    }
+
+    fn quote(excerpt: &str) -> Quote {
+        Quote {
+            msg_id: "01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap(),
+            from: "dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5".parse().unwrap(),
+            excerpt: excerpt.into(),
+        }
+    }
+
+    #[test]
+    fn reply_format() {
+        let body = Body::Post {
+            text: Some("Oui !".into()),
+            files: vec![],
+            reply: Some(quote("On part à 8 h ?")),
+        };
+        assert_eq!(
+            std::str::from_utf8(&body.to_json()).unwrap(),
+            r#"{"kind":"post","text":"Oui !","files":[],"reply":{"msg_id":"01J9Z3Q5RT8YB6ZK4C2D7E9F1G","from":"dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5","excerpt":"On part à 8 h ?"}}"#
+        );
+        assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
+        let without = post(vec![post_file(1, "image/png")]);
+        assert!(!String::from_utf8_lossy(&without.to_json()).contains("reply"));
+    }
+
+    #[test]
+    fn reply_rejects_bad_shapes() {
+        let bad = |text: Option<&str>, files: Vec<PostFile>, reply: Option<Quote>| {
+            let body = Body::Post { text: text.map(str::to_owned), files, reply };
+            Body::from_json(&body.to_json()).is_err()
+        };
+        assert!(bad(Some("seul"), vec![], None), "texte sans fichier ni citation");
+        assert!(bad(None, vec![], Some(quote("x"))), "ni texte ni fichier");
+        assert!(!bad(None, vec![post_file(1, "image/png")], Some(quote(""))), "extrait vide");
+        assert!(!bad(Some("ok"), vec![], Some(quote(&"é".repeat(200)))));
+        assert!(bad(Some("ok"), vec![], Some(quote(&"é".repeat(201)))));
+        let extra = r#"{"kind":"post","text":"x","files":[],"reply":{"msg_id":"01J9Z3Q5RT8YB6ZK4C2D7E9F1G","from":"dev_01J9Z3K8V7Q2W4E6R8T0Y1V3H5","excerpt":"","x":1}}"#;
+        assert!(Body::from_json(extra.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn delete_format() {
+        let body = Body::Delete { messages: vec!["01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap()] };
+        assert_eq!(
+            &**body.to_json(),
+            br#"{"kind":"delete","messages":["01J9Z3Q5RT8YB6ZK4C2D7E9F1G"]}"#
+        );
+        assert_eq!(Body::from_json(&body.to_json()).unwrap(), body);
+        assert_eq!(body.kind(), "delete");
+    }
+
+    #[test]
+    fn delete_rejects_bad_lists() {
+        let bad = |ids: Vec<Ulid>| Body::from_json(&Body::Delete { messages: ids }.to_json());
+        let id = |i: u128| Ulid::from(i + 1);
+        assert!(bad(vec![]).is_err());
+        assert!(bad(vec![id(1), id(1)]).is_err(), "en double");
+        assert!(bad((0..100).map(id).collect()).is_ok());
+        assert!(bad((0..101).map(id).collect()).is_err());
+        assert!(Body::from_json(br#"{"kind":"delete","messages":["x"]}"#).is_err());
+        assert!(
+            Body::from_json(
+                br#"{"kind":"delete","messages":["01J9Z3Q5RT8YB6ZK4C2D7E9F1G"],"everyone":true}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

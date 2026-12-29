@@ -571,7 +571,7 @@ async fn send_files(
             Some(user) => Some(people::target(&client, user).await?),
             None => None,
         };
-        let post = OutgoingPost { text, files, to: recipients, to_user };
+        let post = OutgoingPost { text, files, to: recipients, to_user, reply: None };
         eprintln!("envoi de {} fichier(s) ({})…", paths.len(), human_size(total));
         client.send_post(post, sources).await.map_err(|e| {
             anyhow!("{e}\nRelancer la même commande reprend l'envoi là où il s'est arrêté.")
@@ -725,7 +725,10 @@ fn print_event(event: &Event, names: &Names, json: bool, offset: UtcOffset) -> R
         }
         Event::Joined { user, .. } => eprintln!("invitation acceptée : personne {user} certifiée"),
         Event::InviteFailed { reason } => eprintln!("⚠ invitation : {reason}"),
-        Event::Read { .. } | Event::Profile { .. } | Event::UpdateOffered { .. } => {}
+        Event::Read { .. }
+        | Event::Profile { .. }
+        | Event::Deleted { .. }
+        | Event::UpdateOffered { .. } => {}
         Event::Message(m) => {
             print_message(m, names, json, offset)?;
             return Ok(true);
