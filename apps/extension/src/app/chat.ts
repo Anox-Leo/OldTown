@@ -61,6 +61,7 @@ import {
   QuoteComponent,
   ReplyBarComponent,
   excerptOf,
+  liveQuote,
   quoteAuthor,
   quoteText,
   quotedItem,
@@ -430,7 +431,7 @@ export const FOUND_MS = 1_650;
             <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
           </div>
         }
-        @if (draft().reply(); as quote) {
+        @if (replying(); as quote) {
           <app-reply-bar
             [author]="authorOf(quote)"
             [text]="excerptIn(quote)"
@@ -1006,6 +1007,8 @@ export class ChatComponent {
   private readonly toPanel = platform.filePanel();
   protected readonly draft = computed(() => this.drafts.of(this.channel()));
 
+  protected readonly replying = computed(() => this.live(this.draft()));
+
   protected readonly others = computed(
     () => this.state().group?.members.filter((m) => m.device_id !== this.state().device?.id) ?? [],
   );
@@ -1110,6 +1113,10 @@ export class ChatComponent {
       if (n < 0 || !this.panel.seen()) return;
       untracked(() => void this.bg.request({ type: 'mark-read', channel }).catch(() => undefined));
     });
+    effect(() => {
+      const draft = this.draft();
+      if (draft.reply() && !this.replying()) draft.reply.set(undefined);
+    });
     afterNextRender(() => {
       if (this.resumed()) this.field()?.nativeElement.focus({ preventScroll: true });
     });
@@ -1124,6 +1131,10 @@ export class ChatComponent {
       this.wasSelecting = selecting;
       if (ended) untracked(() => this.refocus());
     });
+  }
+
+  private live(draft: Draft): Quote | undefined {
+    return liveQuote(draft.reply(), this.bg.items(), this.bg.loaded());
   }
 
   private refocus(): void {
@@ -1468,7 +1479,7 @@ export class ChatComponent {
       }
       draft.notice.set(undefined);
       const text = draft.text();
-      const reply = draft.reply();
+      const reply = this.live(draft);
       draft.drop(picked);
       draft.text.set('');
       draft.reply.set(undefined);
@@ -1600,7 +1611,7 @@ export class ChatComponent {
       const name = this.channelName();
       const text = draft.text();
       const files = draft.files().map((p) => p.file);
-      const reply = draft.reply();
+      const reply = this.live(draft);
       await draft.during(() =>
         toPanel({ channel: this.channel(), text, files, ...(reply ? { reply } : {}) }).catch(
           (e: unknown) => this.failComposer(draft, e, 'attach', name),
@@ -1641,7 +1652,7 @@ export class ChatComponent {
   private async sendText(draft: Draft): Promise<void> {
     const name = this.channelName();
     const text = draft.text();
-    const reply = draft.reply();
+    const reply = this.live(draft);
     draft.error.set(undefined);
     try {
       const to = this.channel();

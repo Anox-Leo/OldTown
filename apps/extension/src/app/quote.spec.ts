@@ -6,6 +6,7 @@ import {
   QuoteComponent,
   ReplyBarComponent,
   excerptOf,
+  liveQuote,
   quoteAuthor,
   quoteText,
   quotedItem,
@@ -38,6 +39,14 @@ describe('extrait d’un message', () => {
     expect(excerptOf(item({ kind: 'link', body: 'https://exemple.net' }))).toBe(
       'https://exemple.net',
     );
+  });
+
+  it('mêmes textes que ReplyTest', () => {
+    const lines = '  On part\nà 8 h ?\n\n\tOu à 9 h  ';
+    expect(excerptOf(item({ body: lines }))).toBe('On part à 8 h ? Ou à 9 h');
+    expect(excerptOf(item({ body: '🎉'.repeat(201) }))).toBe('🎉'.repeat(200));
+    const two = [photo('IMG_1.jpg'), photo('IMG_2.jpg')];
+    expect(excerptOf(post(two, 'Samedi\nau lac'))).toBe('Samedi au lac');
   });
 
   it('un texte vide donne un extrait vide', () => {
@@ -96,6 +105,16 @@ describe('texte d’une citation', () => {
     expect(quoteText(quote({ excerpt: `un\n${'😀'.repeat(500)}` }), [])).toBe(
       `un ${'😀'.repeat(197)}`,
     );
+  });
+});
+
+describe('réponse en cours d’écriture', () => {
+  it('elle tombe avec son original, une fois l’historique lu', () => {
+    const items = [item()];
+    expect(liveQuote(quote(), items, true)).toEqual(quote());
+    expect(liveQuote(quote(), [item({ msgId: 'm2' })], true)).toBeUndefined();
+    expect(liveQuote(quote(), [], false)).toEqual(quote());
+    expect(liveQuote(undefined, items, true)).toBeUndefined();
   });
 });
 
@@ -169,14 +188,23 @@ describe('auteur d’une citation', () => {
   it('avec un appareil retiré : son dernier nom connu, jamais son identifiant', () => {
     const named = item({ msgId: 'm0', from: 'dev_vieux', fromName: 'Vieux téléphone' });
     expect(author('dev_vieux', 'dev_vieux', [named])).toBe('Vieux téléphone');
-    expect(author('dev_vieux', 'dev_vieux')).toBe('Appareil inconnu');
+    expect(author('dev_vieux', 'dev_vieux')).toBe('Appareil retiré');
     const unnamed = item({ msgId: 'm0', from: 'dev_vieux', fromName: 'dev_vieux' });
-    expect(author('dev_vieux', 'dev_vieux', [unnamed])).toBe('Appareil inconnu');
+    expect(author('dev_vieux', 'dev_vieux', [unnamed])).toBe('Appareil retiré');
   });
 
   it('l’original présent dit qui l’a écrit, quoi qu’annonce la réponse', () => {
     const original = item({ from: 'dev_bob', fromUser: 'u-bob', body: 'Je paie' });
     expect(author('dev_ici', 'user:u-bob', [original])).toBe('Bob');
+    const mine = item({ from: 'dev_vieux', outgoing: true, toUser: 'u-bob' });
+    expect(author('dev_bob', 'user:u-bob', [mine])).toBe('Vous');
+  });
+
+  it('entre mes appareils, l’original présent dit aussi s’il est de moi', () => {
+    const mine = item({ from: 'dev_vieux', fromName: 'Vieux navigateur', outgoing: true });
+    expect(author('dev_tel', 'dev_tel', [mine])).toBe('Vous');
+    const theirs = item({ from: 'dev_tel', to: ['dev_ici'] });
+    expect(author('dev_ici', 'dev_tel', [theirs])).toBe('Téléphone');
   });
 });
 
