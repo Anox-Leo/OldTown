@@ -71,6 +71,7 @@ import {
   type ForwardRun,
   type ForwardStep,
   Forwarding,
+  type Pace,
   type SealedForward,
   envelopeId,
 } from './forwarding';
@@ -130,6 +131,7 @@ export interface EngineDeps {
   fetch?: typeof fetch;
   timing?: Partial<Timing>;
   transferTiming?: Partial<TransferTiming>;
+  forwardPace?: Partial<Pace>;
   relayAllowed?(serverUrl: string): Promise<boolean>;
   stayAwake?(): void;
   anyNetwork?: boolean;
@@ -250,6 +252,7 @@ export class Engine {
       commit: (sealed, paths) => this.commitForward(sealed, paths),
       withdraw: (item) => this.withdraw(item),
       settle: (item) => this.settleSent(item),
+      limited: () => this.people.me()?.role !== 'admin',
       release: (kept) => this.releaseKept(kept),
       erase: async (path) => this.deps.files?.remove(path),
       abandon: (path, size) => this.abandonUpload(path, size),
@@ -258,7 +261,7 @@ export class Engine {
       stayAwake: () => this.deps.stayAwake?.(),
       log: (m, e) => this.log(m, e),
     };
-    this.forwarding = new Forwarding(forwardHost);
+    this.forwarding = new Forwarding(forwardHost, deps.forwardPace);
     this.deletions = new Deletions({
       write: (task) => this.serialWrite(task),
       save: (list) => this.saveDeletions(list),
@@ -825,7 +828,7 @@ export class Engine {
   }
 
   private async onRefused(msgId: string, error: RelayError): Promise<void> {
-    await this.forwarding.refused(msgId, error);
+    await this.forwarding.refused(msgId, error, error.tooFast);
     await this.deletions.refused(msgId, error);
   }
 
