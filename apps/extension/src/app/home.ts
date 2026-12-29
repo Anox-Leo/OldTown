@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 
 import {
+  type ForwardItem,
   type Item,
   type RelayDevice,
   type StateView,
@@ -32,6 +33,7 @@ import {
   listDate,
   personRows,
 } from './devices';
+import { ForwardComponent } from './forward';
 import { IconComponent, type IconName } from './icon';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent } from './errors';
@@ -55,13 +57,18 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     ChatComponent,
     ConnectionBannerComponent,
     ErrorBannerComponent,
+    ForwardComponent,
     IconComponent,
     LogoComponent,
   ],
   template: `
     @let s = state();
     @if (open(); as channel) {
-      <app-chat [channel]="channel" [presence]="presence()" (back)="leave()" />
+      @if (forwarding(); as items) {
+        <app-forward [items]="items" (back)="closeForward()" (sent)="closeForward()" />
+      } @else {
+        <app-chat [channel]="channel" [presence]="presence()" (back)="leave()" />
+      }
     } @else {
       <header class="topbar">
         <h1 class="grow"><app-logo [size]="26" /></h1>
@@ -362,6 +369,7 @@ export class HomeComponent {
     return personRows(s.people, this.bg.items(), s.device?.id, s.opened);
   });
   protected readonly open = signal<string | undefined>(undefined);
+  protected readonly forwarding = signal<ForwardItem[] | undefined>(undefined);
   protected readonly presence = signal<ReadonlyMap<string, boolean> | undefined>(undefined);
 
   constructor() {
@@ -413,13 +421,23 @@ export class HomeComponent {
     }
   }
 
+  protected openForward(items: ForwardItem[]): void {
+    if (items.length > 0) this.forwarding.set(items);
+  }
+
+  protected closeForward(): void {
+    this.forwarding.set(undefined);
+  }
+
   protected leave(): void {
+    this.closeForward();
     this.open.set(undefined);
     this.panel.show(undefined);
     if (!this.panel.here) this.drafts.clear();
   }
 
   protected select(channel: string): void {
+    this.closeForward();
     this.open.set(channel);
     this.panel.show(channel);
     void this.bg.run({ type: 'set-recipient', to: channel }, { place: 'setting' });

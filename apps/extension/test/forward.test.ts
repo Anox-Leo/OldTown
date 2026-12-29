@@ -196,6 +196,28 @@ describe('déroulé d’un transfert', () => {
     expect(forwarding.views()).toEqual([]);
   });
 
+  it('coupé en plein envoi : il attend la connexion au lieu d’échouer, puis repart', async () => {
+    let online = true;
+    const base = fakeHost().host;
+    const { forwarding, log, settled } = fakeHost({
+      online: () => online,
+      seal: (message, step, run) => {
+        if (online && log.length === 0) {
+          log.push('coupure');
+          online = false;
+          return Promise.reject(new OtFailure('interrupted', 'relais injoignable'));
+        }
+        return base.seal(message, step, run);
+      },
+    });
+    await forwarding.add([{ msgId: 'm2' }], [ALICE], '');
+    await settled();
+    expect(forwarding.views()).toMatchObject([{ name: '2 photos', errorKind: 'offline' }]);
+    online = true;
+    await forwarding.run();
+    expect(log).toEqual(['coupure', `${ALICE} Les photos`]);
+  });
+
   it('annuler un message en échec le retire du plan', async () => {
     const { forwarding, settled, stored } = fakeHost();
     await forwarding.add([{ msgId: 'm0' }], [ALICE], '');

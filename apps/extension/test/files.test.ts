@@ -100,6 +100,10 @@ describe('fichiers entre l’extension et la CLI', () => {
     files.files.set('outgoing/p1', a);
     files.files.set('outgoing/p2', b);
     const listen = phone.listen();
+    const channels = new Set<string | undefined>();
+    const stop = engine.onChange(() => {
+      for (const t of engine.state().transfers) channels.add(t.channel);
+    });
     try {
       await engine.sendPost(
         'Les photos de dimanche',
@@ -109,6 +113,8 @@ describe('fichiers entre l’extension et la CLI', () => {
         ],
         phoneId(),
       );
+      stop();
+      expect([...channels]).toEqual([phoneId()]);
       expect(files.files.has('outgoing/p1')).toBe(false);
       expect(files.files.has('outgoing/p2')).toBe(false);
       const got = await eventually('reçus par le téléphone', () =>
@@ -240,6 +246,7 @@ describe('fichiers entre l’extension et la CLI', () => {
     await expect(engine.sendFile(file)).rejects.toThrow('service worker arrêté');
     expect(engine.state().transfers[0]?.error).toContain('arrêté');
     expect(engine.state().transfers[0]?.errorKind).toBe('interrupted');
+    expect(engine.state().transfers[0]?.channel).toBe(phoneId());
 
     engine.close();
     files.reads = 0;

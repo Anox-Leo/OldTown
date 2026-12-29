@@ -800,3 +800,22 @@ scenarios.push({
     await page.waitForTimeout(100);
   },
 });
+
+scenarios.push({
+  name: 'transferer',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items,
+  replies: { devices: relay, photos },
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.waitForSelector('app-chat');
+    await page.evaluate(() => {
+      const home = document.querySelector('app-home');
+      globalThis.ng.getComponent(home).openForward([{ msgId: 'm1' }]);
+      globalThis.ng.applyChanges(home);
+    });
+    await page.click('.target:has-text("Bob")');
+    await page.click('.target:has-text("Pixel 8")');
+    await page.fill('app-forward textarea', 'Tu peux y être aussi ?');
+  },
+});
