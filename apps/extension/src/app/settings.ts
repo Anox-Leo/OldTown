@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
+import { platform } from '../platform';
 import type { StateView } from '../shared/api';
 import { type Theme, readTheme, saveTheme } from '../shared/theme';
 import type { UserError } from '../shared/user-error';
@@ -371,7 +372,7 @@ export class SettingsComponent {
     this.theme.set(theme);
   }
 
-  protected shortcuts(): Promise<chrome.tabs.Tab> {
-    return chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  protected shortcuts(): Promise<void> {
+    return platform.openShortcuts();
   }
 }

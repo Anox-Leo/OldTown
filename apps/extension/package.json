@@ -4,12 +4,15 @@
   "scripts": {
     "wasm": "node scripts/build-wasm.mjs",
     "build": "npm run wasm && ng build && node scripts/build-extension.mjs",
+    "build:firefox": "npm run wasm && ng build --configuration production,firefox && node scripts/build-extension.mjs firefox",
     "lint": "eslint . && prettier --check . && tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "npm run wasm && vitest run --config vitest.worker.config.mts && ng test --watch=false",
     "test:worker": "vitest run --config vitest.worker.config.mts",
     "format": "prettier --write .",
     "lint:prune": "eslint . --prune-suppressions",
     "deploy": "bash scripts/deploy.sh",
+    "e2e": "vitest run --config vitest.e2e.config.mts",
+    "lint:firefox": "npx --yes web-ext@10.10.0 lint --source-dir dist/firefox --self-hosted --warnings-as-errors",
     "capture": "node scripts/capture/capture.mjs"
   },
   "private": true,
@@ -32,6 +35,7 @@
     "@eslint/js": "^10.0.1",
     "@types/chrome": "^0.3.10",
     "@types/node": "^24.19.4",
+    "@types/selenium-webdriver": "^4.35.7",
     "angular-eslint": "22.8.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
@@ -39,6 +43,7 @@
     "jsdom": "^31.0.1",
     "playwright": "^1.65.2",
     "prettier": "^3.10.2",
+    "selenium-webdriver": "^4.51.0",
     "typescript": "~6.0.2",
     "typescript-eslint": "8.75.0",
     "vitest": "^5.1.2"

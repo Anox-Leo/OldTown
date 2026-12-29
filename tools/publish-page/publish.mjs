@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { APK_URL, PAGE_HOST } from '../../apps/site/i/invite.js';
+import { APK_URL, PAGE_HOST, XPI_URL } from '../../apps/site/i/invite.js';
 
 const SITE = fileURLToPath(new URL('../../apps/site', import.meta.url));
 const API = 'https://api.netlify.com/api/v1';
@@ -30,6 +30,13 @@ export function expectedCsp(files) {
   return /^\s+Content-Security-Policy: (.+)$/m.exec(files.get('/_headers').toString())[1];
 }
 
+export function withoutFirefox(files) {
+  const ready = files.get(WITNESS).toString();
+  const page = ready.replace('FIREFOX_READY = true;', 'FIREFOX_READY = false;');
+  if (page === ready) throw new Error(`${WITNESS} : FIREFOX_READY introuvable`);
+  return new Map(files).set(WITNESS, Buffer.from(page));
+}
+
 export async function publish(files, token, deps) {
   const call = async (what, address, init) => {
     const response = await deps.fetch(`${API}${address}`, {
@@ -42,6 +49,12 @@ export async function publish(files, token, deps) {
 
   const apk = await deps.fetch(APK_URL, { method: 'HEAD' });
   if (!apk.ok) throw new Error(`${APK_URL} : HTTP ${apk.status}, release pas encore publiée ?`);
+  const xpi = await deps.fetch(XPI_URL, { method: 'HEAD' });
+  if (!xpi.ok && xpi.status !== 404) throw new Error(`${XPI_URL} : HTTP ${xpi.status}`);
+  if (!xpi.ok) {
+    deps.log(`::warning title=Page::${XPI_URL} absent : la page ne propose pas Firefox`);
+    files = withoutFirefox(files);
+  }
 
   const digests = new Map([...files].map(([url, bytes]) => [url, sha1(bytes)]));
   let deploy = await call('création', `/sites/${PAGE_HOST}/deploys`, {

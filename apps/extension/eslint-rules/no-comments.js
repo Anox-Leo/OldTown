@@ -10,7 +10,7 @@ module.exports = {
     },
     messages: {
       noComment:
-        'Comment not allowed: delete it, move the decision to docs/decisions, or file an issue (/delete-comment).',
+        'Comment not allowed: delete it, move the decision to docs/decisions, or file an issue.',
     },
     schema: [],
   },

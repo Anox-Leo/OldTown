@@ -166,6 +166,7 @@ export interface ClientDeps {
   onEventLost?(event: ClientEvent): void;
   afterDeliver?(): void;
   authRetryDelay?(): number | null;
+  stayAwake?(): void;
   webSocket?(url: string): WebSocket;
   timing?: Partial<Timing>;
   log?(message: string, error?: unknown): void;
@@ -324,6 +325,7 @@ export class RelayClient {
     if (this.status === 'stopped') return;
     this.status = 'connecting';
     this.authFailed = false;
+    this.deps.stayAwake?.();
     const url = wsUrl(this.deps.serverUrl);
     let ws: WebSocket;
     try {
@@ -432,7 +434,10 @@ export class RelayClient {
         this.status = 'online';
         this.attempt = 0;
         this.touch();
-        this.timers.ping = setInterval(() => this.sendRaw(encode.ping()), this.timing.pingEvery);
+        this.timers.ping = setInterval(() => {
+          this.sendRaw(encode.ping());
+          this.deps.stayAwake?.();
+        }, this.timing.pingEvery);
         await this.emit({ type: 'connected', pending: frame.pending });
         for (const out of this.outbox) this.sendRaw(encode.send(out.env));
         return;

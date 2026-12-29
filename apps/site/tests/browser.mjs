@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 
-import { APK_URL, STORE_URL } from '../i/invite.js';
+import { APK_URL, STORE_URL, XPI_URL } from '../i/invite.js';
 import { SITUATIONS } from '../i/labels.js';
+import { withoutFirefox } from '../../../tools/publish-page/publish.mjs';
 import { CODE, OTHER_NETWORK, serve } from './fixtures.mjs';
 
 const { chromium } = createRequire(new URL('../../extension/package.json', import.meta.url))(
@@ -18,7 +19,10 @@ const ELSEWHERE = `#s=wss://relais.exemple.net&c=${OTHER_NETWORK}&h=Alice&g=Bob`
 const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0';
 const PHONE = `Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`;
 const COMPUTER = `Mozilla/5.0 (X11; Linux x86_64) ${chrome} Safari/537.36`;
-const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0';
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0';
+const OLD_FIREFOX = FIREFOX.replaceAll('153', '152');
+const SAFARI =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15';
 const IN_APP = `Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) ${chrome} Mobile Safari/537.36`;
 
@@ -279,9 +283,41 @@ test('ordinateur : QR code du lien, puis les deux gestes', async (t) => {
   const store = link(page, 'Ajouter OldTown à Chrome');
   assert.equal(await store.getAttribute('href'), STORE_URL);
   assert.equal(await store.getAttribute('target'), '_blank');
-  const firefox = await visit(t, `/i/${NAMED}`, { userAgent: FIREFOX });
-  await firefox.page.getByText("Je n'ai pas de téléphone Android").click();
-  await firefox.page.getByText('Ouvrez ce lien dans Chrome, Edge ou Brave.').waitFor();
+});
+
+test("ordinateur : à chaque navigateur son extension, ou ce qu'il lui faut", async (t) => {
+  const see = async (userAgent) => {
+    const { page } = await visit(t, `/i/${NAMED}`, { userAgent });
+    await page.getByText("Je n'ai pas de téléphone Android").click();
+    const add = page.getByRole('link', { name: /^Ajouter OldTown/ });
+    if ((await add.count()) === 0) return page.locator('.gestures li').last().innerText();
+    return [
+      await add.innerText(),
+      await add.getAttribute('href'),
+      await add.getAttribute('target'),
+    ];
+  };
+  assert.deepEqual(await see(FIREFOX), ['Ajouter OldTown à Firefox', XPI_URL, null]);
+  assert.deepEqual(await see(`${COMPUTER} Edg/143.0.0.0`), [
+    'Ajouter OldTown à Edge',
+    STORE_URL,
+    '_blank',
+  ]);
+  assert.equal(await see(OLD_FIREFOX), 'Mettez Firefox à jour, puis rouvrez ce lien.');
+  assert.equal(await see(SAFARI), 'Ouvrez ce lien dans Chrome, Edge, Brave, Firefox ou Opera.');
+});
+
+test('version sans extension pour Firefox : la page ne la propose pas', async (t) => {
+  const { page, context } = await visit(t, `/i/${NAMED}`, { userAgent: FIREFOX });
+  await context.route(`${origin}/i/invite.js`, async (route) => {
+    const response = await route.fetch();
+    const body = withoutFirefox(new Map([['/i/invite.js', await response.body()]]));
+    await route.fulfill({ response, body: body.get('/i/invite.js') });
+  });
+  await page.reload();
+  await page.getByText("Je n'ai pas de téléphone Android").click();
+  await page.getByText('Ouvrez ce lien dans Chrome, Edge, Brave ou Opera.').waitFor();
+  assert.equal(await page.getByRole('link').count(), 0);
 });
 
 const openAll = (page) =>
@@ -311,6 +347,8 @@ const VIEWS = {
   'P5-iphone': [`/i/${NAMED}`, { userAgent: IPHONE }],
   'P6-ancien': [`/i/${NAMED}`, { android: '12.0.0' }],
   'P7-ordinateur': [`/i/${NAMED}`, { userAgent: COMPUTER }, openAll],
+  'P7-firefox': [`/i/${NAMED}`, { userAgent: FIREFOX }, openAll],
+  'P7-firefox-ancien': [`/i/${NAMED}`, { userAgent: OLD_FIREFOX }, openAll],
   accueil: ['/'],
   introuvable: ['/perdu'],
 };

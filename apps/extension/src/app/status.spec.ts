@@ -51,6 +51,7 @@ describe('suggestedName', () => {
     expect(suggestedName('Linux x86_64')).toBe('Chrome Linux');
     expect(suggestedName('')).toBe('Chrome');
     expect(suggestedName('MacIntel', 'Brave')).toBe('Brave Mac');
+    expect(suggestedName('Win32', 'Firefox')).toBe('Firefox Windows');
   });
 });
 

@@ -296,6 +296,8 @@ export type Request =
   | { type: 'send-file'; path: string; name: string; mime: string; size: number; to: string }
   | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
   | { type: 'download-all'; msgId: string }
+  | { type: 'file'; blobId: string }
+  | { type: 'save-file'; msgId: string; blobId: string }
   | { type: 'mark-read'; channel: string }
   | { type: 'reconnect' }
   | { type: 'retry-upload'; path: string }
@@ -353,10 +355,20 @@ export type Push =
   | { type: 'photos'; photos: PhotosView }
   | { type: 'person-joined'; user: string; name: string; deviceName: string };
 
+export interface HandedDraft {
+  channel: string;
+  text: string;
+  files: File[];
+}
+
+export interface PanelMessage extends HandedDraft {
+  target: 'panel';
+  windowId: number;
+}
+
 export const POPUP_PORT = 'popup';
 
 export type OffscreenMessage =
-  | { target: 'offscreen'; type: 'copy'; text: string }
   | { target: 'offscreen'; type: 'read' }
   | { target: 'offscreen'; type: 'blob'; url: string }
   | { target: 'offscreen'; type: 'revoke'; url: string };

@@ -2,18 +2,22 @@ name: Release
 
 # Sur un tag vX.Y.Z : vérifie que les versions concordent, prépare un brouillon
 # de release GitHub sans fichier, et construit les binaires (ot pour Linux,
-# macOS, Windows ; ot-server pour Linux), l'extension (.zip) et l'APK, sans
-# aucun secret. Le brouillon et les fichiers (artefacts de l'exécution) se
-# relisent alors.
+# macOS, Windows ; ot-server pour Linux), l'extension (Chromium et Firefox) et
+# l'APK, sans aucun secret. Le brouillon et les fichiers (artefacts de
+# l'exécution) se relisent alors.
 #
 # Le dernier travail attend une approbation : il utilise l'environnement
-# « release ». Une fois approuvé, il signe l'APK, publie la release (immuable),
-# puis met en ligne la page d'invitation et envoie l'extension au Chrome Web
-# Store (note 0091). S'il échoue en route, le relancer : ce qui est fait n'est
-# pas refait.
+# « release ». Une fois approuvé, il signe l'APK, fait signer la version
+# Firefox par Mozilla (note 0096), publie la release (immuable), puis met en
+# ligne la page d'invitation et envoie l'extension au Chrome Web Store (note
+# 0091). S'il échoue en route, le relancer : ce qui est fait n'est pas refait.
 #
 # L'APK y est deux fois : sous son nom versionné, lu par les mises à jour, et
-# sous oldtown.apk, lu par la page d'invitation (apps/site).
+# sous oldtown.apk, lu par la page d'invitation (apps/site). La version Firefox
+# aussi (oldtown.xpi) ; firefox-updates.json l'annonce aux Firefox installés.
+# Si Mozilla refuse ou dépasse 15 minutes, la release sort avec le XPI et
+# l'annonce de la version précédente. Un numéro signé l'est pour un seul
+# paquet : un tag refait sur un autre commit garde lui aussi l'ancien XPI.
 #
 # Environnement « release » (Settings → Environments) : approbation requise,
 # tags v*.*.* et page-* seulement. Ses secrets, à ne pas mettre dans le dépôt,
@@ -24,6 +28,8 @@ name: Release
 #   ANDROID_KEY_PASSWORD      mot de passe de la clé
 #   CWS_SERVICE_ACCOUNT_KEY   clé JSON du compte de service du Web Store
 #   NETLIFY_TOKEN             jeton personnel Netlify
+#   AMO_JWT_ISSUER            clé d'API de Mozilla
+#   AMO_JWT_SECRET            son secret (sans les deux : rien n'est envoyé)
 # Variables du dépôt : CWS_PUBLISHER_ID, CWS_EXTENSION_ID (absente : rien ne
 # part au Web Store).
 on:
@@ -133,7 +139,7 @@ jobs:
           cargo install --locked wasm-bindgen-cli --version "$version"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: apps/extension/.node-version
           cache: npm
           cache-dependency-path: apps/extension/package-lock.json
       - name: Construction
@@ -141,11 +147,18 @@ jobs:
         run: |
           npm ci
           npm run build
-          cd dist/extension && zip -qr "$GITHUB_WORKSPACE/oldtown-extension-$TAG.zip" .
+          (cd dist/extension && zip -qr "$GITHUB_WORKSPACE/oldtown-extension-$TAG.zip" .)
+          npm run build:firefox
+          scripts/pack-firefox.sh "$GITHUB_WORKSPACE/oldtown-firefox-unsigned.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-extension
           path: oldtown-extension-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firefox-non-signe
+          path: oldtown-firefox-unsigned.zip
           if-no-files-found: error
 
   android:
@@ -181,7 +194,7 @@ jobs:
     name: Publication (à approuver)
     needs: [binaries, extension, android]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment:
       name: release
       url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
@@ -206,12 +219,17 @@ jobs:
         if: steps.before.outputs.draft == 'true'
         with:
           pattern: release-*
-          path: assets
+          path: to-publish
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.before.outputs.draft == 'true'
         with:
           name: apk-non-signee
+          path: unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.before.outputs.draft == 'true'
+        with:
+          name: firefox-non-signe
           path: unsigned
       # Le certificat doit être celui d'assetlinks.json, sinon les liens
       # d'invitation n'ouvrent plus l'appli : le script le vérifie.
@@ -223,8 +241,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "assets/oldtown-$TAG.apk"
-          cp "assets/oldtown-$TAG.apk" assets/oldtown.apk
+          apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "to-publish/oldtown-$TAG.apk"
+          cp "to-publish/oldtown-$TAG.apk" to-publish/oldtown.apk
+      # Mozilla demande les sources : un relecteur refait le paquet avec
+      # apps/extension/BUILD-FIREFOX.md.
+      - name: Signature de la version Firefox
+        if: steps.before.outputs.draft == 'true'
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          git archive --format=zip --output=unsigned/source.zip HEAD
+          node apps/extension/scripts/sign-firefox.mts unsigned/oldtown-firefox-unsigned.zip unsigned/source.zip "${TAG#v}" to-publish
       # Un fichier déposé à la main dans le brouillon est retiré ; ce qui est
       # publié est relu et comparé juste avant.
       - name: Release
@@ -232,12 +260,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd assets && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          (cd to-publish && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
           gh release view "$TAG" --json assets --jq '.assets[].name' |
-            while read -r name; do gh release delete-asset "$TAG" "$name" --yes; done
-          gh release upload "$TAG" assets/*
+            while read -r name; do gh release delete-asset "$TAG" "$name" --yes </dev/null; done
+          gh release upload "$TAG" to-publish/*
           gh release download "$TAG" --dir published
-          diff -r assets published
+          diff -r to-publish published
           gh release edit "$TAG" --verify-tag --draft=false --latest
       - name: Page d'invitation
         env:

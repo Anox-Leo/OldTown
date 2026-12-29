@@ -3,7 +3,8 @@ name: Extension
 # Extension Chrome (étape 4) : seulement quand l'extension, ses jetons de
 # design ou le cœur Rust changent, sous Linux. Vérifie les jetons générés,
 # construit le WebAssembly, lance lint et tests (dont un vrai relais et la
-# CLI), et produit l'extension non empaquetée.
+# CLI), et produit l'extension non empaquetée, pour Chromium et pour Firefox.
+# Chaque paquet passe ensuite le même parcours dans de vrais navigateurs.
 on:
   push:
     branches: [main]
@@ -66,7 +67,7 @@ jobs:
         run: cargo build --locked -p ot-server -p ot-cli
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: apps/extension/.node-version
           cache: npm
           cache-dependency-path: apps/extension/package-lock.json
       # Jetons de design (note 0059) : sorties à jour, contrastes, tests du
@@ -87,8 +88,125 @@ jobs:
       - name: Build
         working-directory: apps/extension
         run: npm run build
+      - name: Build Firefox
+        working-directory: apps/extension
+        run: npm run build:firefox
+      - name: Validation de Mozilla
+        working-directory: apps/extension
+        run: npm run lint:firefox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oldtown-extension
           path: apps/extension/dist/extension
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oldtown-firefox
+          path: apps/extension/dist/firefox
+          retention-days: 14
+      - name: Paquet Firefox
+        run: apps/extension/scripts/pack-firefox.sh oldtown-firefox.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oldtown-firefox-zip
+          path: oldtown-firefox.zip
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relais-et-cli
+          path: |
+            target/debug/ot
+            target/debug/ot-server
+          retention-days: 1
+
+  # Les relecteurs de Mozilla reconstruisent le paquet depuis les sources, sur
+  # Ubuntu 24.04 ARM64, et ne doivent trouver aucune différence. Mêmes étapes
+  # que apps/extension/BUILD-FIREFOX.md, sans cache.
+  reproduire:
+    name: Paquet Firefox reconstruit (ARM64)
+    needs: extension
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/extension/.node-version
+      - name: wasm-bindgen-cli
+        working-directory: apps/extension
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' ../../Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install --locked wasm-bindgen-cli --version "$version"
+      - name: Construction
+        working-directory: apps/extension
+        run: |
+          npm ci
+          npm run build:firefox
+          scripts/pack-firefox.sh "$RUNNER_TEMP/arm64.zip"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oldtown-firefox-zip
+          path: x86_64
+      - name: Aucune différence
+        run: |
+          unzip -q x86_64/oldtown-firefox.zip -d x86_64/contenu
+          diff -r x86_64/contenu apps/extension/dist/firefox
+          cmp x86_64/oldtown-firefox.zip "$RUNNER_TEMP/arm64.zip"
+
+  # Le navigateur que les gens ont : la dernière version de Mozilla et l'ESR,
+  # sans numéro fixé. Un parcours rouge sans changement ici vient d'eux.
+  parcours:
+    name: Parcours (${{ matrix.name }})
+    needs: extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chromium, browser: chromium, artifact: oldtown-extension, dist: extension }
+          - { name: Firefox, browser: firefox, artifact: oldtown-firefox, dist: firefox, product: firefox-latest-ssl }
+          - { name: Firefox ESR, browser: firefox, artifact: oldtown-firefox, dist: firefox, product: firefox-esr-latest-ssl }
+    env:
+      E2E_BROWSER: ${{ matrix.browser }}
+      OT_BIN_DIR: ${{ github.workspace }}/target/debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/extension/.node-version
+          cache: npm
+          cache-dependency-path: apps/extension/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: apps/extension/dist/${{ matrix.dist }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relais-et-cli
+          path: target/debug
+      - name: Relais et CLI
+        run: chmod +x target/debug/ot target/debug/ot-server
+      - name: npm ci
+        working-directory: apps/extension
+        run: npm ci
+      - name: Chromium
+        if: matrix.browser == 'chromium'
+        working-directory: apps/extension
+        run: npx playwright install --with-deps --no-shell chromium
+      - name: Firefox
+        if: matrix.browser == 'firefox'
+        env:
+          URL: https://download.mozilla.org/?product=${{ matrix.product }}&os=linux64&lang=fr
+        run: |
+          curl -sSfL --retry 3 "$URL" | tar -xJ -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/firefox/firefox" --version
+          echo "FIREFOX_BIN=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+          echo "GECKODRIVER_BIN=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
+      - name: Parcours
+        working-directory: apps/extension
+        run: npm run e2e

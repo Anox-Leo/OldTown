@@ -81,7 +81,7 @@ l'archive.
   migrations SQL (sqlx vérifie leur somme de contrôle : jamais retouchées)
   et le modèle `tools/otp-relay/contrib/config.example.toml`. L'aide des
   CLI s'écrit en attributs clap (`#[command(about = …)]`,
-  `#[arg(help = …)]`), pas en `///`. Pour trier : `/delete-comment`.
+  `#[arg(help = …)]`), pas en `///`.
 - Nouvelle dépendance : justifiée, licence compatible avec `deny.toml`.
 - Toute action que je dois faire moi-même sur mes machines (installation,
   commande sur le relais, réglage d'un appareil) va dans

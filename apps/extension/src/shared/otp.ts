@@ -22,7 +22,8 @@ export function fillOtp(code: string, focused: boolean): FillResult {
   const typable = (el: HTMLInputElement) =>
     !el.disabled && !el.readOnly && ['', 'text', 'tel', 'number', 'password'].includes(el.type);
   const inputs = [...document.querySelectorAll('input')].filter((el) => typable(el) && visible(el));
-  const isOtp = (el: HTMLInputElement) => el.autocomplete === 'one-time-code';
+  const isOtp = (el: HTMLInputElement) =>
+    el.getAttribute('autocomplete')?.trim().toLowerCase() === 'one-time-code';
   const usable = inputs.filter((el) => el.type !== 'password' || isOtp(el));
 
   const setValue = (el: HTMLInputElement, value: string) => {

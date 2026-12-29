@@ -7,10 +7,12 @@ parrain authentifié (`pair_register`, QR inversé, note 0022) ; stocke les
 fichiers chiffrés déposés par morceaux (API HTTP `/v1/blobs`, étape 5, note
 0026) ; tient les personnes, le réseau des liens, les invitations et le
 journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
-`ot-server` (`serve [--admin-listen --trusted-proxy --tls-cert --tls-key
---blob-dir --max-file-size --blob-quota --blob-ttl --user-max-devices
---user-blob-quota --user-send-rate --user-pending-quota --user-log-quota]`, `device add|list|revoke`, `messages purge
-[--all]`, `user list|rename|revoke`, `link list|remove`, `admin reset`).
+`ot-server` (`serve [--listen --admin-listen --trusted-proxy --ttl
+--purge-interval --log-format --tls-cert --tls-key --blob-dir
+--max-file-size --blob-quota --blob-ttl --blob-keep --user-max-devices
+--user-blob-quota --user-send-rate --user-pending-quota --user-log-quota]`,
+`device add|list|revoke`, `messages purge [--all]`,
+`user list|rename|revoke`, `link list|remove`, `admin reset`).
 
 - Ne dépend que de `ot-proto`. **Ne lit jamais `payload`**, pas même
   `payload.enc`, et ne dépendra jamais de `ot-crypto`.
@@ -75,10 +77,10 @@ journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
 - TLS dans `tls.rs` : certificat PEM rechargé à chaud, poignées de main hors
   de la boucle d'accueil ; `serve_tls` à côté de `serve`.
 - Tests : `tests/auth.rs`, `limits.rs`, `routing.rs`, `store.rs`, `pairing.rs`,
-  `blobs.rs` (API des fichiers, client HTTP signé de `tests/common/`),
-  `logs.rs` (seul dans son binaire), `e2e.rs`, `e2e_crypto.rs` et
-  `e2e_qr.rs` (relais en processus et clients `ot-core`, relais malveillant
-  simulé par `proxy`), `tls.rs` (autorité de test générée par `rcgen`) ;
+  `users.rs`, `directory.rs`, `blobs.rs` (API des fichiers, client HTTP
+  signé de `tests/common/`), `logs.rs` (seul dans son binaire), `e2e.rs` et
+  les `e2e_*.rs` (relais en processus et clients `ot-core`, relais
+  malveillant simulé par `proxy`), `tls.rs` (autorité de test générée par `rcgen`) ;
   helpers dans `tests/common/`. Chaque attente est bornée dans le temps.
 - Déploiement : `deploy/` (unité systemd durcie sous `ot-relay`, sauvegarde
   des seuls appareils, note 0006, renouvellement du certificat par

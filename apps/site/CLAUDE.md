@@ -7,12 +7,17 @@ merge. HTML, CSS et modules JavaScript livrés tels quels : aucune
 construction, aucune dépendance d'exécution.
 
 - `i/invite.js` : fonctions pures (lecture du lien, aiguillage) et seule
-  définition de l'adresse de la page (`PAGE_HOST`) et de la version dont elle
-  propose l'APK (`VERSION`, celle de `Cargo.toml`). Même lecture que
-  `ot-core` : cas communs dans `apps/shared/invite-links.json`.
-  Seuls les réseaux de `KNOWN_NETWORKS` passent (`isKnownNetwork`, écran
-  `unknown`) : la même liste que `ot-core`, dans
-  `apps/shared/known-networks.json` ; vide, tous passent.
+  définition de l'adresse de la page (`PAGE_HOST`) et de la version dont
+  elle propose l'APK et l'extension pour Firefox (`VERSION`, celle de
+  `Cargo.toml`) ; `publish.mjs` refuse de la mettre en ligne sans l'APK, et
+  passe `FIREFOX_READY` à `false` si la release n'a pas d'extension pour
+  Firefox : la page n'en parle alors plus. Chromium va à la fiche du Web
+  Store, Firefox 153 et suivants à `oldtown.xpi`, dans le même onglet :
+  Firefox ouvre sa fenêtre d'installation. Même lecture que `ot-core` : cas
+  communs dans `apps/shared/invite-links.json`. Seuls les réseaux de
+  `KNOWN_NETWORKS` passent (`isKnownNetwork`, écran `unknown`) : la même
+  liste que `ot-core`, dans `apps/shared/known-networks.json` ; vide, tous
+  passent.
 - `i/labels.js` : tous les mots d'Android montrés par la page. Un libellé qui
   change sur les téléphones se corrige ici, dessins compris.
 - `i/drawings.js` : écrans du système dessinés en SVG, sans marque ni logo.

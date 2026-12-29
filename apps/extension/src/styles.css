@@ -19,6 +19,15 @@ body {
   font: var(--text-popup) / 1.45 var(--font-sans);
 }
 
+body {
+  --view-height: 580px;
+}
+
+body.panel {
+  --view-height: 100vh;
+  scrollbar-color: var(--input-border) transparent;
+}
+
 body.popup {
   width: 380px;
   min-height: 480px;

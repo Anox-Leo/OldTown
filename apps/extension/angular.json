@@ -35,7 +35,10 @@
               "base": "dist/extension",
               "browser": ""
             },
-            "outputHashing": "none"
+            "outputHashing": "none",
+            "define": {
+              "GECKO": "false"
+            }
           },
           "configurations": {
             "production": {
@@ -65,6 +68,15 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "firefox": {
+              "outputPath": {
+                "base": "dist/firefox",
+                "browser": ""
+              },
+              "define": {
+                "GECKO": "true"
+              }
             }
           },
           "defaultConfiguration": "production"

@@ -3,6 +3,8 @@ import { isPhoto } from './post';
 
 export const FILE_PATH = '/f/';
 
+export const FILE_GONE = 'Fichier inconnu ou expiré : il n’est plus sur cet appareil.';
+
 export const AUTO_CACHE_MAX = 20 * 1024 * 1024;
 
 export const FILE_TTL_MS = 48 * 60 * 60 * 1000;
@@ -32,6 +34,14 @@ const VIEWABLE =
 
 export function isViewable(mime: string): boolean {
   return VIEWABLE.test(mime.toLowerCase());
+}
+
+export type FileFamily = 'image' | 'pdf' | 'text' | 'audio' | 'video';
+
+export function familyOf(mime: string): FileFamily | undefined {
+  if (!isViewable(mime)) return undefined;
+  const [family, format] = mime.toLowerCase().split('/');
+  return format === 'pdf' ? 'pdf' : (family as FileFamily);
 }
 
 export function isDisplayable(mime: string): boolean {
