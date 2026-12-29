@@ -188,6 +188,7 @@ export class Engine {
   private readonly caching = new Map<string, Promise<unknown>>();
   private readonly keeping = new Set<string>();
   private relayAccess = true;
+  private awaitsPeople = false;
   private writes: Promise<void> = Promise.resolve();
   private readonly people: People;
   private readonly forwarding: Forwarding;
@@ -582,6 +583,7 @@ export class Engine {
         this.offlineSince = undefined;
         this.people.onConnected();
         this.resumeForwards();
+        if (this.awaitsPeople) void this.resumeOutgoing();
         break;
       case 'disconnected':
         this.connection = 'offline';
@@ -1158,7 +1160,11 @@ export class Engine {
   private async resumeOutgoing(): Promise<void> {
     if (!this.deps.files || !this.group() || !this.relayAccess) return;
     const posts = new Set<string>();
-    for (const file of await this.outgoing()) {
+    const list = await this.outgoing();
+    const online = this.connection === 'online';
+    this.awaitsPeople = !online && list.some(forPerson);
+    for (const file of list) {
+      if (!online && forPerson(file)) continue;
       if (file.post) {
         if (posts.has(file.post.id) || this.running.has(file.post.id)) continue;
         posts.add(file.post.id);
@@ -1884,6 +1890,10 @@ export class Engine {
 
 function notInGroup(): OtFailure {
   return new OtFailure('not_paired', "cette extension n'est pas encore dans un groupe");
+}
+
+function forPerson(file: Outgoing): boolean {
+  return parseChannel(file.to).user !== undefined;
 }
 
 function noRelayAccess(): Partial<FileView> {
