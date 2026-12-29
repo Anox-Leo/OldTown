@@ -65,11 +65,12 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     @let s = state();
     @if (open(); as channel) {
       @if (forwarding(); as items) {
-        <app-forward [items]="items" (back)="closeForward()" (sent)="closeForward()" />
+        <app-forward [items]="items" (back)="returnToChat(items)" (sent)="returnToChat([])" />
       } @else {
         <app-chat
           [channel]="channel"
           [presence]="presence()"
+          [resumed]="resumed()"
           (back)="leave()"
           (forward)="openForward($event)"
           (remove)="remove($event.ids, $event.everyone, channel)"
@@ -376,6 +377,7 @@ export class HomeComponent {
   });
   protected readonly open = signal<string | undefined>(undefined);
   protected readonly forwarding = signal<ForwardItem[] | undefined>(undefined);
+  protected readonly resumed = signal<string[] | undefined>(undefined);
   protected readonly presence = signal<ReadonlyMap<string, boolean> | undefined>(undefined);
 
   constructor() {
@@ -431,8 +433,14 @@ export class HomeComponent {
     if (items.length > 0) this.forwarding.set(items);
   }
 
-  protected closeForward(): void {
+  protected returnToChat(items: readonly ForwardItem[]): void {
+    this.closeForward();
+    this.resumed.set(items.map((i) => i.msgId));
+  }
+
+  private closeForward(): void {
     this.forwarding.set(undefined);
+    this.resumed.set(undefined);
   }
 
   protected remove(ids: string[], everyone: boolean, channel: string): void {

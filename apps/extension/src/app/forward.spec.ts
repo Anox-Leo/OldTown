@@ -337,7 +337,7 @@ describe('vue du transfert', () => {
   });
 
   it('Échap et la flèche reviennent à la conversation, sans fermer la popup', async () => {
-    const { el, settle, show } = mount();
+    const { el, settle, show } = mount([{ msgId: 'sorti' }]);
     await show();
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     document.activeElement?.dispatchEvent(escape);
@@ -348,6 +348,36 @@ describe('vue du transfert', () => {
     el.querySelector<HTMLButtonElement>('app-forward [aria-label="Retour"]')?.click();
     await settle();
     expect(inChat(el)).toEqual({ name: 'Bob Martin', draft: 'mon brouillon' });
+  });
+
+  it.each([
+    ['Échap', ['m1']],
+    ['Retour', ['m1']],
+    ['Envoyer', []],
+  ])('%s rend le champ de saisie, avec ou sans la sélection', async (how, picked) => {
+    const { el, settle, show, pick, send } = mount([]);
+    const checked = () =>
+      [...el.querySelectorAll<HTMLElement>('app-chat .picked')].map((r) => r.dataset['row']);
+    await show();
+    el.querySelector<HTMLElement>('[data-row="m1"] [role="checkbox"]')?.click();
+    await settle();
+    el.querySelector<HTMLElement>('app-selection-bar [aria-label="Transférer"]')?.click();
+    await settle();
+    if (how === 'Envoyer') {
+      await pick('Zoé');
+      send()?.click();
+    } else if (how === 'Retour') {
+      el.querySelector<HTMLElement>('app-forward [aria-label="Retour"]')?.click();
+    } else {
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+      document.activeElement?.dispatchEvent(escape);
+    }
+    await vi.waitFor(async () => {
+      await settle();
+      expect(el.querySelector('app-chat')).not.toBeNull();
+    });
+    expect(document.activeElement).toBe(el.querySelector('.composer textarea'));
+    expect(checked()).toEqual(picked);
   });
 
   it('quitter la vue pendant l’envoi ne casse rien, le message bref vient quand même', async () => {
