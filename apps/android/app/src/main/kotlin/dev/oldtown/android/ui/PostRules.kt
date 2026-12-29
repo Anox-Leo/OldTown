@@ -18,6 +18,8 @@ fun FileItem.isPdf(): Boolean = mime == "application/pdf"
 
 fun filesOf(item: Received): List<FileItem> = item.files.ifEmpty { listOfNotNull(item.file) }
 
+fun withOnlyFile(item: Received, blobId: String): Received = item.copy(files = item.files.filter { it.blobId == blobId })
+
 data class PostLayout(val tiles: List<FileItem>, val more: Int, val documents: List<FileItem>)
 
 fun postLayout(files: List<FileItem>): PostLayout {

@@ -1,5 +1,7 @@
 package dev.oldtown.android.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -20,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,11 +106,21 @@ fun Modifier.selectAction(onSelect: (() -> Unit)?): Modifier =
 
 val LINE_PADDING = PaddingValues(horizontal = OtTokens.Space.md, vertical = 3.dp)
 private const val TINT = 0.22f
+private const val TINT_IN_MS = 150
+private const val TINT_OUT_MS = 600
 
 @Composable
-fun SelectableLine(item: Received, selecting: Boolean, selected: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+fun SelectableLine(
+    item: Received,
+    selecting: Boolean,
+    selected: Boolean,
+    onToggle: () -> Unit,
+    pointedAt: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val c = Ot.colors
-    Box(Modifier.fillMaxWidth().background(if (selected) c.primary.copy(alpha = TINT) else Color.Transparent)) {
+    val glow by animateFloatAsState(if (pointedAt) TINT else 0f, tween(if (pointedAt) TINT_IN_MS else TINT_OUT_MS), label = "glow")
+    Box(Modifier.fillMaxWidth().background(c.primary.copy(alpha = if (selected) TINT else glow))) {
         Box(Modifier.padding(LINE_PADDING).then(if (selecting) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
         if (selected) SelectedMark(if (item.outgoing) Alignment.CenterStart else Alignment.CenterEnd)
         if (selecting) {

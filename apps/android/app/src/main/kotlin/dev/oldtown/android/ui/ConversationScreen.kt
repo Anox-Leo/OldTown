@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,11 +89,14 @@ import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.OtException
+import dev.oldtown.core.Quote
 import dev.oldtown.core.Received
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private data class Header(
     val name: String,
@@ -132,6 +137,7 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
 private val SWIPE_BACK = 96.dp
 private const val KEYBOARD_SETTLE_MS = 400L
 private const val KEYBOARD_WAIT_MS = 600L
+private const val POINTED_MS = 900L
 
 @Composable
 fun ConversationScreen(
@@ -142,7 +148,6 @@ fun ConversationScreen(
     initialAttachments: List<PendingFile> = emptyList(),
     initialGallery: GalleryStop = GalleryStop.HIDDEN,
     draft: String = "",
-    onReply: (Received) -> Unit = {},
     onForward: (List<ForwardItem>) -> Unit = {},
     onDelete: suspend (ids: List<String>, forEveryone: Boolean) -> Unit = { _, _ -> },
 ) {
@@ -186,6 +191,7 @@ fun ConversationScreen(
         }
     }
     val list = rememberLazyListState()
+    val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
     LaunchedEffect(visible.firstOrNull()?.msgId, uploads.size) { list.scrollToItem(0) }
     LaunchedEffect(channel, visible.firstOrNull()?.msgId) {
         try {
@@ -240,6 +246,21 @@ fun ConversationScreen(
     }
     BackHandler(galleryOpen, closeGallery)
 
+    var reply by rememberSaveable(channel, stateSaver = QuoteSaver) { mutableStateOf<Quote?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(writing) {
+        if (!writing) return@LaunchedEffect
+        withTimeoutOrNull(KEYBOARD_WAIT_MS) { snapshotFlow { window.isWindowFocused }.first { it } }
+        focus.requestFocus()
+        keyboard?.show()
+        writing = false
+    }
+
+    val screenPx = (window.containerSize.height - WindowInsets.statusBars.getTop(density) - nav.getBottom(density))
+        .coerceAtLeast(0).toFloat()
+    val heights = remember(screenPx, keyboardPx) { sheetHeights(screenPx, keyboardPx.takeIf { it > 0 }?.toFloat()) }
+
     var selection by rememberSaveable(channel, stateSaver = SelectionSaver) { mutableStateOf(emptySet()) }
     var deleting by rememberSaveable(channel, stateSaver = SelectionSaver) { mutableStateOf(emptySet()) }
     val chosen = selectedIn(visible, selection)
@@ -252,6 +273,55 @@ fun ConversationScreen(
         selection = if (selecting) selection + it.msgId else setOf(it.msgId)
     }
     val scope = rememberCoroutineScope()
+    fun answer(item: Received) {
+        reply = quoteOf(item)
+        if (galleryOpen) {
+            reserved = heights.low
+            galleryOpen = false
+        }
+        writing = true
+    }
+    fun forward(items: List<Received>, handed: List<ForwardItem>, wanted: () -> Boolean, leave: () -> Unit) {
+        scope.launch {
+            val gone = unreadableOf(context, items)
+            if (!wanted()) return@launch
+            if (canForward(items, hub.transfers, System.currentTimeMillis()) { it !in gone }) {
+                leave()
+                onForward(handed)
+            } else {
+                briefs.say(FILE_GONE)
+            }
+        }
+    }
+    var pointedAt by remember { mutableStateOf<String?>(null) }
+    var pointing by remember { mutableStateOf<Job?>(null) }
+    fun showOriginal(msgId: String) {
+        val line = lineOf(msgId, visible, days.keys, uploads.size) ?: return
+        pointing?.cancel()
+        pointedAt = null
+        pointing = scope.launch {
+            val shown = list.layoutInfo
+            val whole = shown.visibleItemsInfo.any {
+                it.key == msgId && it.offset >= shown.viewportStartOffset && it.offset + it.size <= shown.viewportEndOffset
+            }
+            if (!whole) list.animateScrollToItem(line, -(shown.viewportEndOffset - shown.viewportStartOffset) / 3)
+            pointedAt = msgId
+            delay(POINTED_MS)
+            pointedAt = null
+        }
+    }
+    val quoteOn: (Quote?) -> (@Composable (Modifier) -> Unit)? = { quote ->
+        quote?.let {
+            { modifier ->
+                QuoteBlock(
+                    quoteAuthor(it, channel, visible, me, hub.people, hub.group?.members.orEmpty()),
+                    quoteText(it, visible),
+                    onClick = if (quoted(it, visible) == null) null else ({ showOriginal(it.msgId) }),
+                    modifier = modifier,
+                )
+            }
+        }
+    }
     fun delete(ids: List<String>, forEveryone: Boolean) {
         scope.launch {
             val failure = try {
@@ -263,17 +333,12 @@ fun ConversationScreen(
                 Failure(ErrorKind.UNAVAILABLE, e.message)
             }
             briefs.show(
-                userError(failure.kind, ErrorContext(ErrorPlace.ADMIN, admin = hub.isAdmin, name = header.name), failure.detail),
-                onAction = { if (it == ErrorAction.RETRY) delete(ids, forEveryone) },
+                userError(failure.kind, ErrorContext(ErrorPlace.DELETE, admin = hub.isAdmin, name = header.name), failure.detail),
             )
         }
     }
     val leave by rememberUpdatedState(if (selecting) endSelection else onBack)
     BackHandler(selecting, endSelection)
-
-    val screenPx = (LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density) - nav.getBottom(density))
-        .coerceAtLeast(0).toFloat()
-    val heights = remember(screenPx, keyboardPx) { sheetHeights(screenPx, keyboardPx.takeIf { it > 0 }?.toFloat()) }
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -293,19 +358,10 @@ fun ConversationScreen(
                     onClose = endSelection,
                     onReply = {
                         endSelection()
-                        onReply(chosen.first())
+                        answer(chosen.first())
                     },
                     onForward = {
-                        scope.launch {
-                            val gone = unreadableOf(context, chosen)
-                            if (selection.isEmpty()) return@launch
-                            if (canForward(chosen, hub.transfers, System.currentTimeMillis()) { it !in gone }) {
-                                endSelection()
-                                onForward(chosen.map { ForwardItem(it.msgId) })
-                            } else {
-                                briefs.say(FILE_GONE)
-                            }
-                        }
+                        forward(chosen, chosen.map { ForwardItem(it.msgId) }, wanted = { selection.isNotEmpty() }, leave = endSelection)
                     },
                     onDelete = { deleting = chosen.mapTo(mutableSetOf()) { it.msgId } },
                 )
@@ -314,7 +370,6 @@ fun ConversationScreen(
             }
             ConnectionBanner(hub, Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
 
-            val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().testTag("messages"),
                 state = list,
@@ -328,6 +383,7 @@ fun ConversationScreen(
                             t,
                             uploadError(t, hub.isAdmin, header.name),
                             onDismiss = { RelayHub.cancelTransfer(context, t.id) },
+                            quote = quoteOn(t.reply),
                         ) { action ->
                             when (action) {
                                 ErrorAction.RETRY -> RelayHub.retryTransfer(context, t.id)
@@ -344,6 +400,7 @@ fun ConversationScreen(
                             selecting = selecting,
                             selected = selecting && item.msgId in selection,
                             onToggle = { selection = toggle(selection, item.msgId) },
+                            pointedAt = item.msgId == pointedAt,
                         ) {
                             MessageBubble(
                                 item,
@@ -354,6 +411,7 @@ fun ConversationScreen(
                                 onDownload = { views -> download(item, views) },
                                 onFailed = { action -> onFailed(item, action) },
                                 onSelect = if (selectable(item)) ({ select(item) }) else null,
+                                quote = quoteOn(item.reply),
                             )
                         }
                     }
@@ -395,6 +453,8 @@ fun ConversationScreen(
                     onClip = { if (galleryOpen) closeGallery() else openGallery() },
                     focus = focus,
                     initialText = draft,
+                    reply = reply,
+                    onReplyDone = { reply = null },
                 )
                 Spacer(
                     Modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -425,9 +485,40 @@ fun ConversationScreen(
                 onClose = closeGallery,
             )
         }
-        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+        if (viewer == null) BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }, onNoApp = noApp) }
+    viewer?.let { (msgId, index) ->
+        val item = visible.firstOrNull { it.msgId == msgId }
+        if (item == null) {
+            viewer = null
+        } else {
+            val photos = viewsOf(item, hub.transfers, System.currentTimeMillis()).filter { it.file.isPhoto() }
+            PhotoViewer(
+                photos,
+                index,
+                onDownload = { download(item, listOf(it)) },
+                onDismiss = { viewer = null },
+                overlay = { BriefHost(briefs, Modifier.align(Alignment.BottomCenter)) },
+            ) { view ->
+                val shown = remember(item, view.file.blobId) { listOf(withOnlyFile(item, view.file.blobId)) }
+                val lost by produceState(emptySet<String>(), shown) { value = unreadableOf(context, shown) }
+                MessageActions(
+                    canReply = canReply(shown, header.readOnly),
+                    canForward = canForward(shown, hub.transfers, System.currentTimeMillis()) { it !in lost },
+                    onReply = {
+                        viewer = null
+                        answer(item)
+                    },
+                    onForward = {
+                        val photo = ForwardItem(item.msgId, listOf(view.file.blobId))
+                        forward(shown, listOf(photo), wanted = { viewer != null }, leave = { viewer = null })
+                    },
+                    onDelete = { deleting = setOf(item.msgId) },
+                )
+            }
+        }
+    }
     val condemned = selectedIn(visible, deleting)
     if (condemned.isNotEmpty()) {
         DeleteDialog(
@@ -441,15 +532,6 @@ fun ConversationScreen(
             },
             onDismiss = { deleting = emptySet() },
         )
-    }
-    viewer?.let { (msgId, index) ->
-        val item = visible.firstOrNull { it.msgId == msgId }
-        if (item == null) {
-            viewer = null
-        } else {
-            val photos = viewsOf(item, hub.transfers, System.currentTimeMillis()).filter { it.file.isPhoto() }
-            PhotoViewer(photos, index, onDownload = { download(item, listOf(it)) }, onDismiss = { viewer = null })
-        }
     }
 }
 
@@ -552,6 +634,7 @@ private fun MessageBubble(
     onDownload: (List<FileView>) -> Unit,
     onFailed: (ErrorAction) -> Unit,
     onSelect: (() -> Unit)?,
+    quote: (@Composable (Modifier) -> Unit)?,
 ) {
     val select by rememberUpdatedState(onSelect)
     val hold = if (onSelect == null) Modifier else Modifier.onLongPress { select?.invoke() }
@@ -574,9 +657,11 @@ private fun MessageBubble(
                     .clickable(onClick = onOpen)
                     .selectAction(onSelect)
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                    .then(if (quote == null) Modifier else Modifier.width(IntrinsicSize.Max))
                     .testTag("bubble"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                quote?.let { Box(Modifier.padding(bottom = 4.dp)) { it(Modifier.selectAction(onSelect)) } }
                 Text(text, style = textStyle, color = if (link) c.primaryText else c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
                 BubbleTime(time, Modifier.align(Alignment.End), pending = item.pending)
             }
@@ -594,6 +679,7 @@ private fun MessageBubble(
                 .testTag("bubble"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            quote?.let { Box(Modifier.padding(bottom = 2.dp)) { it(Modifier.selectAction(onSelect)) } }
             PostContent(
                 views,
                 onFile,
@@ -640,7 +726,13 @@ fun uploadError(t: Transfer, admin: Boolean, name: String): UserError? {
 }
 
 @Composable
-private fun UploadBubble(t: Transfer, error: UserError?, onDismiss: () -> Unit, onAction: (ErrorAction) -> Unit) {
+private fun UploadBubble(
+    t: Transfer,
+    error: UserError?,
+    onDismiss: () -> Unit,
+    quote: (@Composable (Modifier) -> Unit)?,
+    onAction: (ErrorAction) -> Unit,
+) {
     val c = Ot.colors
     BubbleRow(out = true) {
         Column(
@@ -651,9 +743,12 @@ private fun UploadBubble(t: Transfer, error: UserError?, onDismiss: () -> Unit, 
                 .testTag("upload"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            quote?.invoke(Modifier)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                if (t.uris.isNotEmpty() || t.blobIds.isNotEmpty()) {
+                    Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp).testTag("clip-mark"))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             t.text?.takeIf { it.isNotBlank() }?.let {

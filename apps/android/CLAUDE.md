@@ -106,7 +106,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   reçue, sinon celle du fichier enregistré), vidéo avec « lecture » et
   durée, aperçu de la première page d'un PDF, documents avec pictogramme,
   nom et taille ; appui sur une photo : visionneuse plein écran
-  (`ui/PhotoViewer`), sur une vidéo ou un document enregistré : l'appli du
+  (`ui/PhotoViewer`, plus bas), sur une vidéo ou un document enregistré : l'appli du
   système, sinon le téléchargement. Chaque fichier d'un `post` se
   télécharge à part (`download_blob`, transfert `msgId/blobId`) ; « Tout
   télécharger » dès deux fichiers à télécharger. Un fichier n'a qu'un
@@ -126,6 +126,51 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   sous JVM avec les mêmes cas que `people.spec.ts` : une règle qui change
   change des deux côtés. La catégorie d'un appareil est celle qu'il
   déclare dans l'annuaire (note 0068), jamais devinée au nom.
+- **Sélection** (notes 0099, 0100, `ui/Selection.kt`) : un appui long sur une
+  bulle (`onLongPress`, posé une fois, vaut pour ses tuiles, documents,
+  citation et boutons) coche le message ; ensuite `SelectableLine` couvre la
+  ligne et tout appui coche ou décoche, sans rien ouvrir. Un message en
+  attente ne se coche pas ; une bulle d'envoi en cours garde ses boutons.
+  `SelectionBar` remplace l'en-tête ; Retour, croix et geste latéral quittent
+  le mode avant l'écran. Transférer est grisé si un fichier n'est ni lisible
+  ni téléchargeable (lisibilité lue hors composition). Règles pures :
+  `SelectionTest`, mêmes cas que l'extension ; gestes : `SelectionFlowTest`.
+- **Répondre** (`ui/Reply.kt`) : l'état vit dans `ConversationScreen`
+  (`QuoteSaver`), `Composer` montre `ReplyBar` et envoie la citation par
+  `RelayHub.send` ou `sendPost` (`EXTRA_REPLY`, `Transfer.reply` pour la
+  reprise). Elle quitte le champ à l'envoi, y revient avec le texte si
+  l'envoi est refusé, et tombe si l'original est supprimé (`liveQuote`).
+  `QuoteBlock` en tête de bulle lit l'original dans la conversation, sinon
+  l'extrait, sinon « Message supprimé » ; un appui y défile (`lineOf` :
+  envois en cours et libellés de jour comptent comme des lignes) et teinte la
+  ligne un instant. Règles pures : `ReplyTest`, mêmes cas que l'extension.
+- **Supprimer** : `RelayHub.deleteMessages` tourne dans `OldTownApp.scope`
+  (quitter l'écran n'annule rien, l'appelant reçoit l'erreur). « Pour tous »
+  attend l'accord du relais, donc le retour du réseau : ne jamais bloquer
+  l'interface dessus. Rien n'est retiré avant `Event.Deleted`
+  (`RelayHub.applyDeleted` : historique, extraits, notifications,
+  téléchargements, accès aux originaux). Un téléchargement dont le `Transfer`
+  a disparu s'arrête (`CancellableSink`) et ne revient pas : la progression
+  passe par `RelayHub.progress`, jamais par `setTransfer`.
+- **Transférer** (`ui/ForwardScreen`, `files/Forwarding`) : personnes puis
+  appareils (`forwardTargets`), note facultative. L'action `FORWARD` de
+  `RelayService` sert les destinataires l'un après l'autre, du plus ancien
+  message au plus récent, puis la note (`forwardPlan`, `runForward`, testés
+  avec un faux `ForwardPort`). Un fichier absent est téléchargé une seule
+  fois (`fetchOnce`). Un échec, même d'un texte, est un `Transfer` de la
+  conversation de destination ; sans `uris`, `retryTransfer` repasse par
+  `FORWARD`. `sendPost` tient un verrou par source : `ot-core` range les
+  dépôts par URI. L'accès aux originaux est gardé tant que l'envoi est dans
+  l'historique ou en cours (`accessToRelease` : 500 au plus, 24 h de grâce
+  pour un brouillon), puis rendu au démarrage du service ou à la suppression.
+- **Visionneuse** (`ui/PhotoViewer`) : double appui (× 2,5 au point touché,
+  puis retour), pincer de 1 à 5, déplacer sans dépasser les bords ; agrandie,
+  glisser déplace, ajustée, glisser change de photo. Décodage à 2048 px, puis
+  à 4096 px une fois agrandie si l'original est plus grand (recyclé au retour
+  à l'ajusté ; `LocalPhotoDecoder` dans les tests). `actions` reçoit
+  `MessageActions` : Répondre et Supprimer visent tout l'envoi, Transférer la
+  seule photo affichée. C'est une fenêtre à part : un message bref s'y montre
+  par `overlay`. Règles pures : `ui/Zoom.kt`.
 - **Personnes** (étape 10) : `RelayHub` tient l'annuaire vérifié
   (`people`, relu à chaque `DirectoryChanged`), les non-lus (`opened.json`,
   rangé par `ot-ffi`), les alertes de l'annuaire et la racine à publier
@@ -310,7 +355,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   tracés recopiés de `branding/` et vérifiés par `BrandTest`. Composants
   maison dans `ui/components` (pas de Material Icons : icônes au trait
   d'après Lucide), textes en français. Navigation par une pile d'écrans
-  dans `MainActivity`.
+  dans `MainActivity`, gardée à la rotation : un nouvel écran s'ajoute à
+  `screenToStrings` et `screenFromStrings`.
 - **Tests** : unitaires JVM dans `app/src/test` (logique pure : actions,
   partage, règles des fichiers, conversations) ; instrumentés dans `app/src/androidTest`
   (Keystore, service, feuille de partage, écriture MediaStore). Ce qui

@@ -17,6 +17,7 @@ import dev.oldtown.core.Group
 import dev.oldtown.core.Member
 import dev.oldtown.core.PersonDevice
 import dev.oldtown.core.PersonItem
+import dev.oldtown.core.Quote
 import dev.oldtown.core.Received
 import dev.oldtown.core.AdminDeviceItem
 import dev.oldtown.core.AdminUserItem
@@ -231,6 +232,21 @@ object Sample {
             david("dm3", 5, "", listOf(shot(1, true), FileItem("blob-v1", "VID_301.mp4", "video/mp4", 9_000_000u, null, thumb, 75_000u)), outgoing = true),
             david("dm2", 40, "Les photos du chantier", (1..7).map { shot(10 + it, saved = false, withThumb = it <= 4) }),
             david("dm1", 90, "Les voilà !", (4..6).map { shot(it, saved = true) }),
+        ),
+    )
+
+    private val longText = "On se retrouve samedi matin devant la gare, vers 8 h, avec les vélos et de quoi pique-niquer. " +
+        "S'il pleut, on reporte à dimanche."
+
+    val quotes = hub.copy(
+        history = listOf(
+            david("q6", 2, "Oui", emptyList(), outgoing = true).copy(reply = Quote("q1", "d-$DAVID", longText)),
+            david("q5", 4, "Celle-ci est ma préférée", listOf(shot(31, saved = true)), outgoing = true)
+                .copy(reply = Quote("q2", "d-$DAVID", "3 photos")),
+            david("q4", 6, "Je ne vois plus de quoi tu parles.", emptyList()).copy(reply = Quote("parti", PHONE, "")),
+            david("q3", 8, "Merci, elles sont très réussies !", emptyList(), outgoing = true).copy(reply = Quote("q2", "d-$DAVID", "3 photos")),
+            david("q2", 10, "", (1..3).map { shot(40 + it, saved = true) }),
+            david("q1", 12, longText, emptyList()),
         ),
     )
 

@@ -14,7 +14,10 @@ import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.kind
 import dev.oldtown.android.ui.mePerson
 import dev.oldtown.android.ui.parseChannel
+import dev.oldtown.android.ui.quoteToStrings
 import dev.oldtown.android.ui.recipientsOf
+import dev.oldtown.android.ui.withoutExcerpt
+import dev.oldtown.android.ui.withoutMessages
 import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.DeviceState
 import dev.oldtown.core.Group
@@ -23,6 +26,7 @@ import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PersonItem
 import dev.oldtown.core.ProfilePhotos
+import dev.oldtown.core.Quote
 import dev.oldtown.core.StoreException
 import dev.oldtown.core.Received
 import dev.oldtown.core.deviceState
@@ -38,6 +42,7 @@ import dev.oldtown.android.update.Updating
 import dev.oldtown.android.update.offerToShow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -46,6 +51,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +106,7 @@ data class Transfer(
     val blobIds: List<String> = emptyList(),
     val attempts: Int = 0,
     val auto: Boolean = false,
+    val reply: Quote? = null,
 )
 
 data class HubState(
@@ -131,6 +138,13 @@ data class HubState(
 }
 
 val NO_PHOTOS = ProfilePhotos(null, emptyMap())
+
+private fun Transfer.downloads(ids: Set<String>): Boolean = !upload && msgId in ids
+
+fun HubState.without(ids: Set<String>): HubState = copy(
+    history = withoutMessages(history, ids),
+    transfers = transfers.filterNot { it.downloads(ids) }.map { t -> t.copy(reply = t.reply?.let { withoutExcerpt(it, ids) }) },
+)
 
 object RelayHub {
     private val _state = MutableStateFlow(HubState())
@@ -221,12 +235,29 @@ object RelayHub {
         return withTimeout(CLIENT_TIMEOUT_MS) { _client.filterNotNull().first() }
     }
 
-    suspend fun send(context: Context, text: String, channel: String): String {
+    suspend fun send(context: Context, text: String, channel: String, reply: Quote? = null): String {
         val c = client(context)
         return when (val t = parseChannel(channel)) {
-            is ChannelTarget.Mine -> c.sendText(text, recipientsOf(t.device))
-            is ChannelTarget.Person -> c.sendTextToUser(text, t.user)
+            is ChannelTarget.Mine -> {
+                val to = recipientsOf(t.device)
+                if (reply == null) c.sendText(text, to) else c.sendReply(text, to, null, reply)
+            }
+            is ChannelTarget.Person ->
+                if (reply == null) c.sendTextToUser(text, t.user) else c.sendReply(text, emptyList(), t.user, reply)
         }
+    }
+
+    suspend fun deleteMessages(context: Context, ids: List<String>, everyone: String?) {
+        if (ids.isEmpty()) return
+        OldTownApp.scope.async { client(context).deleteMessages(ids, everyone) }.await()
+    }
+
+    internal fun applyDeleted(context: Context, msgIds: List<String>) {
+        val ids = msgIds.toSet()
+        val before = _state.getAndUpdate { it.without(ids) }
+        for (t in before.transfers) if (t.downloads(ids)) Notifications.transferEnd(context, t.id)
+        Notifications.clearDeleted(context, ids)
+        FileTransfers.releaseAccessOf(context, before.history.filter { it.msgId in ids })
     }
 
     suspend fun markRead(context: Context, user: String, until: Long) {
@@ -513,11 +544,27 @@ object RelayHub {
         s.copy(transfers = s.transfers.filterNot { it.id == t.id } + t)
     }
 
+    internal fun progress(t: Transfer): Boolean {
+        while (true) {
+            val current = _state.value
+            if (current.transfers.none { it.id == t.id }) return false
+            val next = current.copy(transfers = current.transfers.map { if (it.id == t.id) t.copy(reply = it.reply) else it })
+            if (_state.compareAndSet(current, next)) return true
+        }
+    }
+
     internal fun removeTransfer(id: String) = _state.update { s ->
         s.copy(transfers = s.transfers.filterNot { it.id == id })
     }
 
-    fun sendPost(context: Context, text: String, uris: List<android.net.Uri>, channel: String, id: String? = null) {
+    fun sendPost(
+        context: Context,
+        text: String,
+        uris: List<android.net.Uri>,
+        channel: String,
+        id: String? = null,
+        reply: Quote? = null,
+    ) {
         if (uris.isEmpty()) return
         val clip = android.content.ClipData.newRawUri(null, uris.first())
         for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
@@ -527,6 +574,7 @@ object RelayHub {
             .putExtra(RelayService.EXTRA_TEXT, text)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (id != null) intent.putExtra(RelayService.EXTRA_TRANSFER_ID, id)
+        if (reply != null) intent.putStringArrayListExtra(RelayService.EXTRA_REPLY, ArrayList(quoteToStrings(reply)))
         intent.clipData = clip
         ContextCompat.startForegroundService(context, intent)
     }
@@ -540,7 +588,7 @@ object RelayHub {
         if (t.upload && t.uris.isEmpty()) {
             retryForward(context, id)
         } else if (t.upload) {
-            sendPost(context, t.text.orEmpty(), t.uris.map { android.net.Uri.parse(it) }, t.channel, id)
+            sendPost(context, t.text.orEmpty(), t.uris.map { android.net.Uri.parse(it) }, t.channel, id, t.reply)
         } else {
             download(context, t.msgId, t.blobIds, auto = t.auto && attempts > 0)
         }

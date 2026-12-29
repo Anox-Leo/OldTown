@@ -376,17 +376,26 @@ private fun App() {
                     Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                     Screen.AddDevice -> AddDeviceScreen(hub.isAdmin, onBack = pop)
                     is Screen.Conversation -> conversations.SaveableStateProvider(conversationKey(screen)) {
-                        ConversationScreen(hub, screen.channel, draft = screen.draft, onBack = pop, onOpened = { channel ->
-                            Notifications.clearRead(context, channel)
-                            val now = RelayHub.state.value
-                            val until = readUntil(now.history, channel, now.device?.deviceId)
-                            if (until != null) {
-                                when (val target = parseChannel(channel)) {
-                                    is ChannelTarget.Person -> RelayHub.markRead(context, target.user, until)
-                                    is ChannelTarget.Mine -> RelayHub.markOpenedHere(context, target.device, until)
+                        val person = (parseChannel(screen.channel) as? ChannelTarget.Person)?.user
+                        ConversationScreen(
+                            hub,
+                            screen.channel,
+                            draft = screen.draft,
+                            onBack = pop,
+                            onForward = { stack.add(Screen.Forward(it)) },
+                            onDelete = { ids, forEveryone -> RelayHub.deleteMessages(context, ids, person.takeIf { forEveryone }) },
+                            onOpened = { channel ->
+                                Notifications.clearRead(context, channel)
+                                val now = RelayHub.state.value
+                                val until = readUntil(now.history, channel, now.device?.deviceId)
+                                if (until != null) {
+                                    when (val target = parseChannel(channel)) {
+                                        is ChannelTarget.Person -> RelayHub.markRead(context, target.user, until)
+                                        is ChannelTarget.Mine -> RelayHub.markOpenedHere(context, target.device, until)
+                                    }
                                 }
-                            }
-                        })
+                            },
+                        )
                     }
                     is Screen.Forward -> ForwardScreen(hub, screen.items, onBack = pop, onSent = pop)
                     Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop, open = { stack.add(it) })

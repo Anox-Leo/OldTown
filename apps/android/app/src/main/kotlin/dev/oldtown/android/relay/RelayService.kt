@@ -22,6 +22,7 @@ import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.autoDownloads
 import dev.oldtown.android.ui.errorKind
 import dev.oldtown.android.ui.kind
+import dev.oldtown.android.ui.quoteFromStrings
 import dev.oldtown.android.ui.toDownload
 import dev.oldtown.android.ui.userChannel
 import dev.oldtown.android.update.Updater
@@ -30,6 +31,7 @@ import dev.oldtown.core.AdminRoot
 import dev.oldtown.core.Event
 import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
+import dev.oldtown.core.Quote
 import dev.oldtown.core.Received
 import dev.oldtown.core.deviceState
 import dev.oldtown.core.history
@@ -81,7 +83,8 @@ class RelayService : LifecycleService() {
                 val channel = intent.getStringExtra(EXTRA_CHANNEL).orEmpty()
                 val text = intent.getStringExtra(EXTRA_TEXT)
                 val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
-                lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel, id) }
+                val reply = quoteFromStrings(intent.getStringArrayListExtra(EXTRA_REPLY))
+                lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel, id, reply) }
             }
             ACTION_FORWARD -> lifecycleScope.launch(Dispatchers.IO) {
                 forwardFrom(intent, this@RelayService) { RelayHub.client(this@RelayService) }
@@ -98,12 +101,12 @@ class RelayService : LifecycleService() {
         return START_STICKY
     }
 
-    private suspend fun sendPost(text: String?, uris: List<Uri>, channel: String, id: String?) {
+    private suspend fun sendPost(text: String?, uris: List<Uri>, channel: String, id: String?, reply: Quote?) {
         val client = suspend { RelayHub.client(this) }
         if (id == null) {
-            FileTransfers.sendPost(this, client, text, uris, channel)
+            FileTransfers.sendPost(this, client, text, uris, channel, reply = reply)
         } else {
-            FileTransfers.sendPost(this, client, text, uris, channel, id)
+            FileTransfers.sendPost(this, client, text, uris, channel, id, reply)
         }
     }
 
@@ -119,6 +122,7 @@ class RelayService : LifecycleService() {
         } else {
             FileTransfers.download(this, c, item, auto = !userAsked)
         } ?: return
+        if (RelayHub.state.value.history.none { it.msgId == msgId }) return
         val background = shouldNotify(Foreground.mainVisible, processInForeground())
         if (if (post) !userAsked && background else userAsked || background) {
             Notifications.showMessage(this, saved)
@@ -247,6 +251,7 @@ class RelayService : LifecycleService() {
                     RelayHub.applyRead(event.userId, event.untilMs)
                     Notifications.clearRead(this, userChannel(event.userId), event.untilMs)
                 }
+                is Event.Deleted -> RelayHub.applyDeleted(this, event.msgIds)
                 is Event.Profile -> RelayHub.applyProfile(event.userId, event.photo)
                 is Event.UpdateOffered -> when (val shown = RelayHub.applyUpdateOffer(this, event.offer)) {
                     null -> Notifications.clearUpdate(this)
@@ -347,6 +352,7 @@ class RelayService : LifecycleService() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_TRANSFER_ID = "transfer_id"
         const val EXTRA_AUTO = "auto"
+        const val EXTRA_REPLY = "reply"
         const val ACTION_FORWARD = "dev.oldtown.android.action.FORWARD"
         const val EXTRA_FORWARD_ITEMS = "forward_items"
         const val EXTRA_CHANNELS = "channels"
@@ -357,7 +363,7 @@ class RelayService : LifecycleService() {
         private val _status = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = _status.asStateFlow()
         private const val TAG = "OldTown"
-        private val FEATURES = listOf("read-v1", "post-v1", "profile-v1")
+        private val FEATURES = listOf("read-v1", "post-v1", "profile-v1", "reply-v1", "delete-v1")
         private const val SHUTDOWN_TIMEOUT_MS = 3_000L
     }
 }
