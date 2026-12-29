@@ -601,7 +601,7 @@ export const FOUND_MS = 1_500;
     }
     .pick {
       position: absolute;
-      top: 50%;
+      top: calc(50% - 9px);
       right: 8px;
       transform: translateY(-50%);
       display: flex;
@@ -630,7 +630,7 @@ export const FOUND_MS = 1_500;
       width: 22px;
       height: 22px;
       border-radius: var(--radius-pill);
-      background: color-mix(in srgb, var(--fg) 16%, transparent);
+      background: color-mix(in srgb, var(--fg) 28%, transparent);
       color: transparent;
     }
     .pick:hover .mark {
@@ -733,6 +733,10 @@ export const FOUND_MS = 1_500;
       color: var(--muted);
       margin: 2px 4px 0;
       font-size: 11px;
+      line-height: 16px;
+    }
+    .picked .time {
+      color: var(--fg);
     }
     .empty {
       margin: auto;
