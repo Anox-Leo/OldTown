@@ -3,12 +3,13 @@
 Générateur des jetons de design (note 0059, D50). Source unique :
 `design/tokens.json` (format DTCG). Sorties, **jamais modifiées à la main**
 (`gen.mjs --check` le vérifie en CI ; aucun commentaire dans les sorties de
-l'extension ni d'Android, notes 0066 et 0072 ; en-tête « fichier généré »
+l'extension, du site ni d'Android, notes 0066 et 0072 ; en-tête « fichier généré »
 dans le nuancier) :
 
 - `apps/extension/src/tokens.css` : rôles en variables CSS (`:root` sombre,
   `@media (prefers-color-scheme: light)` clair), arrondis, espacements,
   tailles, polices ;
+- `apps/site/tokens.css` : les mêmes variables, pour la page d'invitation ;
 - `apps/extension/src/shared/tokens.ts` : ce que le TypeScript lit en
   valeur (`AVATAR_COLORS`, `BADGE`) ;
 - `apps/android/.../ui/theme/Tokens.kt` : `object OtTokens` (`Dark`,
@@ -42,4 +43,5 @@ node --test 'tools/design-tokens/*.test.mjs'
 ```
 
 `no-comments.test.mjs` échoue sur tout commentaire des scripts `.mjs` de ce
-dossier (note 0077).
+dossier (note 0077) ; son lexeur, `comments.mjs`, sert aussi au test
+d'`apps/site`.

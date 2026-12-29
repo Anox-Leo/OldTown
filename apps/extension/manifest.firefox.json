@@ -1,0 +1,40 @@
+{
+  "key": null,
+  "minimum_chrome_version": null,
+  "background": {
+    "service_worker": null,
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_area": "navbar"
+  },
+  "sidebar_action": {
+    "default_title": "OldTown",
+    "default_panel": "panel.html",
+    "default_icon": "icons/icon-48.png",
+    "open_at_install": false
+  },
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "clipboardRead",
+    "contextMenus",
+    "downloads",
+    "notifications",
+    "scripting",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "extension@oldtown",
+      "strict_min_version": "153.0",
+      "update_url": "https://github.com/Anox-Leo/OldTown/releases/latest/download/firefox-updates.json",
+      "data_collection_permissions": {
+        "required": ["personalCommunications", "personallyIdentifyingInfo"],
+        "optional": ["browsingActivity", "websiteContent"]
+      }
+    }
+  }
+}

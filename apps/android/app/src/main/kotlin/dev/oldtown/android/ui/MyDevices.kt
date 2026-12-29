@@ -49,3 +49,37 @@ fun validDeviceName(name: String, current: String): Boolean {
 
 fun nameTaken(name: String, devices: List<PersonDevice>, device: String): Boolean =
     devices.any { it.deviceId != device && it.name == name.trim() }
+
+enum class Category(val kind: DeviceKind, val wire: String, val label: String) {
+    PHONE(DeviceKind.PHONE, "phone", "Téléphone"),
+    TABLET(DeviceKind.TABLET, "tablet", "Tablette"),
+    LAPTOP(DeviceKind.LAPTOP, "laptop", "Ordinateur portable"),
+    DESKTOP(DeviceKind.DESKTOP, "desktop", "Ordinateur fixe"),
+}
+
+fun categoryOf(device: PersonDevice): Category? = Category.entries.firstOrNull { it.wire == device.kind }
+
+data class DeviceEdit(val name: String? = null, val category: Category? = null)
+
+fun deviceEdit(device: PersonDevice, name: String, category: Category?): DeviceEdit? {
+    val newName = name.trim().takeIf { it != device.name }
+    if (newName != null && !validDeviceName(name, device.name)) return null
+    val newCategory = category?.takeIf { it != categoryOf(device) }
+    return DeviceEdit(newName, newCategory).takeIf { newName != null || newCategory != null }
+}
+
+suspend fun saveEdit(
+    edit: DeviceEdit,
+    rename: suspend (String) -> Unit,
+    categorize: suspend (Category) -> Unit,
+    onLeft: (DeviceEdit) -> Unit,
+) {
+    edit.name?.let {
+        rename(it)
+        onLeft(edit.copy(name = null))
+    }
+    edit.category?.let {
+        categorize(it)
+        onLeft(DeviceEdit())
+    }
+}

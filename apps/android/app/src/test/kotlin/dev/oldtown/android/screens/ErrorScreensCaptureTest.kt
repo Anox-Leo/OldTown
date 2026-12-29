@@ -18,7 +18,8 @@ import dev.oldtown.android.ui.HomeScreen
 import dev.oldtown.android.ui.LocalPostThumbs
 import dev.oldtown.android.ui.LocalPresence
 import dev.oldtown.android.ui.LocalThumbnails
-import dev.oldtown.android.ui.OnboardingScreen
+import dev.oldtown.android.ui.onboarding.OnboardingScreen
+import dev.oldtown.android.ui.onboarding.Step
 import dev.oldtown.android.ui.SettingsScreen
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -143,10 +144,9 @@ class ErrorScreensCaptureTest(private val theme: String) {
 
     @Test
     fun badCodeAtPairing() {
-        show { OnboardingScreen() }
-        compose.onNodeWithTag("invite").performClick()
-        compose.onNodeWithTag("invite-link").performTextInput("pas un code")
-        compose.onNodeWithText("Rejoindre").performClick()
+        show { OnboardingScreen(start = Step.PASTE_CODE) }
+        compose.onNodeWithTag("pasted").performTextInput("pas un code")
+        compose.onNodeWithTag("read").performClick()
         compose.onNodeWithTag("join-error").assertExists()
         capture("appairage")
     }

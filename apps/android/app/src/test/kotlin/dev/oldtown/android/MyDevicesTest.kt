@@ -1,14 +1,22 @@
 package dev.oldtown.android
 
+import dev.oldtown.android.ui.Category
+import dev.oldtown.android.ui.DeviceEdit
 import dev.oldtown.android.ui.DeviceKind
+import dev.oldtown.android.ui.categoryOf
 import dev.oldtown.android.ui.commandLineDevices
+import dev.oldtown.android.ui.deviceEdit
 import dev.oldtown.android.ui.myDevices
 import dev.oldtown.android.ui.nameTaken
 import dev.oldtown.android.ui.pronoun
+import dev.oldtown.android.ui.saveEdit
 import dev.oldtown.android.ui.validDeviceName
 import dev.oldtown.core.PersonDevice
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,6 +84,51 @@ class MyDevicesTest {
         assertTrue(nameTaken(" MacBook ", mine, "dev_tab"))
         assertFalse(nameTaken("MacBook", mine, "dev_mac"))
         assertFalse(nameTaken("Tablette du salon", mine, "dev_tab"))
+    }
+
+    @Test
+    fun savingSendsOnlyWhatChanged() {
+        val tablet = device("dev_tab", "Tablette", "tablet")
+        assertNull(deviceEdit(tablet, "Tablette", Category.TABLET))
+        assertNull(deviceEdit(tablet, " Tablette ", Category.TABLET))
+        assertEquals(DeviceEdit(name = "Salon"), deviceEdit(tablet, " Salon ", Category.TABLET))
+        assertEquals(DeviceEdit(category = Category.PHONE), deviceEdit(tablet, "Tablette", Category.PHONE))
+        assertEquals(DeviceEdit("Salon", Category.PHONE), deviceEdit(tablet, "Salon", Category.PHONE))
+        assertNull(deviceEdit(tablet, "  ", Category.PHONE))
+    }
+
+    @Test
+    fun anUnknownCategoryStaysUntouchedUntilOneIsChosen() {
+        val old = device("dev_old", "Ancien", "browser")
+        assertNull(categoryOf(old))
+        assertNull(deviceEdit(old, "Ancien", null))
+        assertEquals(DeviceEdit(name = "Bureau"), deviceEdit(old, "Bureau", null))
+        assertEquals(DeviceEdit(category = Category.DESKTOP), deviceEdit(old, "Ancien", Category.DESKTOP))
+    }
+
+    @Test
+    fun aRetryResendsOnlyWhatFailed() = runBlocking {
+        val sent = mutableListOf<String>()
+        var left = DeviceEdit("Salon", Category.PHONE)
+        val failing: suspend (Category) -> Unit = { error("coupure") }
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { saveEdit(left, { sent += it }, failing) { left = it } }
+        }
+        assertEquals(DeviceEdit(category = Category.PHONE), left)
+        saveEdit(left, { sent += it }, { sent += it.wire }) { left = it }
+        assertEquals(listOf("Salon", "phone"), sent)
+        assertEquals(DeviceEdit(), left)
+    }
+
+    @Test
+    fun aRefusedNameKeepsTheWholeEdit() {
+        var left = DeviceEdit("Salon", Category.PHONE)
+        val sent = mutableListOf<String>()
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { saveEdit(left, { error("nom pris") }, { sent += it.wire }) { left = it } }
+        }
+        assertEquals(DeviceEdit("Salon", Category.PHONE), left)
+        assertEquals(emptyList<String>(), sent)
     }
 
     private companion object {

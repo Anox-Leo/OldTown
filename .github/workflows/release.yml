@@ -1,15 +1,37 @@
 name: Release
 
-# Sur un tag vX.Y.Z : vérifie que les versions concordent, crée un brouillon
-# de release GitHub, y attache les binaires (ot pour Linux, macOS, Windows ;
-# ot-server pour Linux), l'extension (.zip), l'APK signée et SHA256SUMS. Le
-# brouillon se relit puis se publie à la main.
+# Sur un tag vX.Y.Z : vérifie que les versions concordent, prépare un brouillon
+# de release GitHub sans fichier, et construit les binaires (ot pour Linux,
+# macOS, Windows ; ot-server pour Linux), l'extension (Chromium et Firefox) et
+# l'APK, sans aucun secret. Le brouillon et les fichiers (artefacts de
+# l'exécution) se relisent alors.
 #
-# Secrets requis pour l'APK (Settings → Secrets and variables → Actions) :
+# Le dernier travail attend une approbation : il utilise l'environnement
+# « release ». Une fois approuvé, il signe l'APK, fait signer la version
+# Firefox par Mozilla (note 0096), publie la release (immuable), puis met en
+# ligne la page d'invitation et envoie l'extension au Chrome Web Store (note
+# 0091). S'il échoue en route, le relancer : ce qui est fait n'est pas refait.
+#
+# L'APK y est deux fois : sous son nom versionné, lu par les mises à jour, et
+# sous oldtown.apk, lu par la page d'invitation (apps/site). La version Firefox
+# aussi (oldtown.xpi) ; firefox-updates.json l'annonce aux Firefox installés.
+# Si Mozilla refuse ou dépasse 15 minutes, la release sort avec le XPI et
+# l'annonce de la version précédente. Un numéro signé l'est pour un seul
+# paquet : un tag refait sur un autre commit garde lui aussi l'ancien XPI.
+#
+# Environnement « release » (Settings → Environments) : approbation requise,
+# tags v*.*.* et page-* seulement. Ses secrets, à ne pas mettre dans le dépôt,
+# où tout workflow les lirait :
 #   ANDROID_KEYSTORE_BASE64   fichier .jks en base64
 #   ANDROID_KEYSTORE_PASSWORD mot de passe du fichier
 #   ANDROID_KEY_ALIAS         alias de la clé
 #   ANDROID_KEY_PASSWORD      mot de passe de la clé
+#   CWS_SERVICE_ACCOUNT_KEY   clé JSON du compte de service du Web Store
+#   NETLIFY_TOKEN             jeton personnel Netlify
+#   AMO_JWT_ISSUER            clé d'API de Mozilla
+#   AMO_JWT_SECRET            son secret (sans les deux : rien n'est envoyé)
+# Variables du dépôt : CWS_PUBLISHER_ID, CWS_EXTENSION_ID (absente : rien ne
+# part au Web Store).
 on:
   push:
     tags: ["v*.*.*"]
@@ -37,8 +59,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Le tag, le workspace Cargo, l'appli et l'extension portent la même
-      # version.
+      # Le tag, le workspace Cargo, l'appli, l'extension et la page portent la
+      # même version.
       - name: Versions
         run: |
           want=${TAG#v}
@@ -46,20 +68,21 @@ jobs:
           android=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' apps/android/app/build.gradle.kts)
           manifest=$(jq -r .version apps/extension/manifest.json)
           package=$(jq -r .version apps/extension/package.json)
-          echo "tag $want, cargo $cargo, android $android, manifest $manifest, package $package"
-          for v in "$cargo" "$android" "$manifest" "$package"; do
+          page=$(sed -n "s/^export const VERSION = '\(.*\)';/\1/p" apps/site/i/invite.js)
+          echo "tag $want, cargo $cargo, android $android, manifest $manifest, package $package, page $page"
+          for v in "$cargo" "$android" "$manifest" "$package" "$page"; do
             [ "$v" = "$want" ] || { echo "::error::version $v différente du tag $TAG"; exit 1; }
           done
       - name: Brouillon
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$TAG" --draft --verify-tag --title "OldTown $TAG" --generate-notes
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "OldTown $TAG" --generate-notes
 
   binaries:
     name: Binaires (${{ matrix.name }})
     needs: draft
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -89,19 +112,17 @@ jobs:
             cargo build --release --locked -p ot-server
             cp target/release/ot-server "dist/ot-server-${{ matrix.name }}"
           fi
-      - name: Envoi
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/* --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-ot-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
 
   extension:
     name: Extension
     needs: draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,7 +139,7 @@ jobs:
           cargo install --locked wasm-bindgen-cli --version "$version"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: apps/extension/.node-version
           cache: npm
           cache-dependency-path: apps/extension/package-lock.json
       - name: Construction
@@ -126,19 +147,25 @@ jobs:
         run: |
           npm ci
           npm run build
-          cd dist/extension && zip -qr "$GITHUB_WORKSPACE/oldtown-extension-$TAG.zip" .
-      - name: Envoi
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "oldtown-extension-$TAG.zip" --clobber
+          (cd dist/extension && zip -qr "$GITHUB_WORKSPACE/oldtown-extension-$TAG.zip" .)
+          npm run build:firefox
+          scripts/pack-firefox.sh "$GITHUB_WORKSPACE/oldtown-firefox-unsigned.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-extension
+          path: oldtown-extension-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firefox-non-signe
+          path: oldtown-firefox-unsigned.zip
+          if-no-files-found: error
 
   android:
-    name: APK signée
+    name: APK non signée
     needs: draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,55 +181,111 @@ jobs:
       - name: cargo-ndk
         run: cargo install --locked cargo-ndk
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      # Clé de signature : écrite hors du dépôt, référencée par
-      # local.properties comme sur une machine de développement.
-      - name: Clé de signature
+      - name: Gradle
+        working-directory: apps/android
+        run: ./gradlew --console=plain assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-non-signee
+          path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publication (à approuver)
+    needs: [binaries, extension, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: release
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Déjà publiée ?
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          echo "brouillon : $draft"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.before.outputs.draft == 'true'
+        with:
+          pattern: release-*
+          path: to-publish
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.before.outputs.draft == 'true'
+        with:
+          name: apk-non-signee
+          path: unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.before.outputs.draft == 'true'
+        with:
+          name: firefox-non-signe
+          path: unsigned
+      # Le certificat doit être celui d'assetlinks.json, sinon les liens
+      # d'invitation n'ouvrent plus l'appli : le script le vérifie.
+      - name: Signature de l'APK
+        if: steps.before.outputs.draft == 'true'
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::secrets de signature Android manquants"
-            exit 1
-          fi
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "oldtown.signing.storeFile=$RUNNER_TEMP/release.jks"
-            echo "oldtown.signing.storePassword=$STORE_PASSWORD"
-            echo "oldtown.signing.keyAlias=$KEY_ALIAS"
-            echo "oldtown.signing.keyPassword=$KEY_PASSWORD"
-          } > apps/android/local.properties
-      - name: Gradle
-        working-directory: apps/android
-        run: ./gradlew --console=plain assembleRelease
-      - name: Envoi
+          apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "to-publish/oldtown-$TAG.apk"
+          cp "to-publish/oldtown-$TAG.apk" to-publish/oldtown.apk
+      # Mozilla demande les sources : un relecteur refait le paquet avec
+      # apps/extension/BUILD-FIREFOX.md.
+      - name: Signature de la version Firefox
+        if: steps.before.outputs.draft == 'true'
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          git archive --format=zip --output=unsigned/source.zip HEAD
+          node apps/extension/scripts/sign-firefox.mts unsigned/oldtown-firefox-unsigned.zip unsigned/source.zip "${TAG#v}" to-publish
+      # Un fichier déposé à la main dans le brouillon est retiré ; ce qui est
+      # publié est relu et comparé juste avant.
+      - name: Release
+        if: steps.before.outputs.draft == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk=apps/android/app/build/outputs/apk/release/app-release.apk
-          [ -f "$apk" ] || { echo "::error::APK non signée"; exit 1; }
-          cp "$apk" "oldtown-$TAG.apk"
-          gh release upload "$TAG" "oldtown-$TAG.apk" --clobber
-      - name: Nettoyage
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" apps/android/local.properties
-
-  checksums:
-    name: SHA256SUMS
-    needs: [binaries, extension, android]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Empreintes
+          (cd to-publish && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          gh release view "$TAG" --json assets --jq '.assets[].name' |
+            while read -r name; do gh release delete-asset "$TAG" "$name" --yes </dev/null; done
+          gh release upload "$TAG" to-publish/*
+          gh release download "$TAG" --dir published
+          diff -r to-publish published
+          gh release edit "$TAG" --verify-tag --draft=false --latest
+      - name: Page d'invitation
+        env:
+          NETLIFY_TOKEN: ${{ secrets.NETLIFY_TOKEN }}
+        run: node tools/publish-page/publish.mjs
+      - name: Paquet du Web Store
+        if: ${{ !cancelled() && vars.CWS_EXTENSION_ID != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir assets && cd assets
-          gh release download "$TAG" --pattern '*'
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
-          gh release upload "$TAG" SHA256SUMS --clobber
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]
+          mkdir store
+          gh release download "$TAG" --dir store --pattern "oldtown-extension-$TAG.zip" --pattern SHA256SUMS
+          (cd store && sha256sum --check --strict --ignore-missing SHA256SUMS)
+          apps/extension/scripts/store-package.sh "store/oldtown-extension-$TAG.zip" store/store.zip
+          echo "STORE_ZIP=store/store.zip" >> "$GITHUB_ENV"
+      - name: Envoi au Web Store
+        if: ${{ !cancelled() && env.STORE_ZIP != '' }}
+        env:
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+        run: node apps/extension/scripts/publish-store.mts "$STORE_ZIP" "${TAG#v}"

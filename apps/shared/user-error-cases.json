@@ -368,8 +368,60 @@
       "expect": {
         "class": "silent",
         "display": "on_object",
-        "text": "L'invitation n'a pas abouti. Demandez-en une nouvelle.",
-        "actions": []
+        "text": "Cette invitation ne marche plus.",
+        "actions": [
+          "ask_invite"
+        ]
+      }
+    },
+    {
+      "ref": "F18",
+      "kind": "invite_failed",
+      "context": {
+        "place": "invite",
+        "admin": false,
+        "device": "computer"
+      },
+      "detail": "certificat qui ne désigne pas cet appareil",
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Cette invitation ne marche plus.",
+        "actions": [
+          "ask_invite"
+        ]
+      }
+    },
+    {
+      "ref": "F14",
+      "kind": "code_expired",
+      "context": {
+        "place": "invite",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Cette invitation ne marche plus.",
+        "actions": [
+          "ask_invite"
+        ]
+      }
+    },
+    {
+      "ref": "F15",
+      "kind": "offline",
+      "context": {
+        "place": "invite",
+        "admin": false
+      },
+      "expect": {
+        "class": "retry",
+        "display": "on_object",
+        "text": "OldTown est injoignable : vérifiez votre connexion internet, puis réessayez.",
+        "actions": [
+          "retry"
+        ]
       }
     },
     {
@@ -429,6 +481,48 @@
         "class": "silent",
         "display": "on_object",
         "text": "Trop de messages en attente pour Bob : réessayez plus tard.",
+        "actions": []
+      }
+    },
+    {
+      "ref": "F23",
+      "kind": "quota",
+      "context": {
+        "place": "join",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+        "actions": []
+      }
+    },
+    {
+      "ref": "F23",
+      "kind": "quota",
+      "context": {
+        "place": "sponsor",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
+        "actions": []
+      }
+    },
+    {
+      "ref": "F23",
+      "kind": "quota",
+      "context": {
+        "place": "pair_offer",
+        "admin": false
+      },
+      "expect": {
+        "class": "gesture",
+        "display": "on_object",
+        "text": "Vous avez déjà 8 appareils. Retirez-en un dans « Mes appareils ».",
         "actions": []
       }
     },
@@ -826,7 +920,7 @@
       "expect": {
         "class": "silent",
         "display": "on_object",
-        "text": "Ce QR ne sert pas à ajouter un appareil.",
+        "text": "Ce QR code ne sert pas à ajouter un appareil.",
         "actions": [
           "rescan"
         ]
@@ -842,7 +936,7 @@
       "expect": {
         "class": "silent",
         "display": "on_object",
-        "text": "Ce n'est pas un QR OldTown.",
+        "text": "Ce n'est pas un QR code OldTown.",
         "actions": [
           "rescan"
         ]
@@ -858,7 +952,7 @@
       "expect": {
         "class": "retry",
         "display": "on_object",
-        "text": "Ce QR est incomplet : réessayez.",
+        "text": "Ce QR code est incomplet : réessayez.",
         "actions": [
           "rescan"
         ]
@@ -962,7 +1056,23 @@
       "expect": {
         "class": "silent",
         "display": "on_object",
-        "text": "Ce QR se scanne depuis un appareil qui a déjà OldTown.",
+        "text": "Ce QR code se scanne depuis un appareil qui a déjà OldTown.",
+        "actions": [
+          "rescan"
+        ]
+      }
+    },
+    {
+      "ref": "A-O6",
+      "kind": "wrong_qr",
+      "context": {
+        "place": "invite",
+        "admin": false
+      },
+      "expect": {
+        "class": "silent",
+        "display": "on_object",
+        "text": "Ce QR code se scanne depuis un appareil qui a déjà OldTown.",
         "actions": [
           "rescan"
         ]
@@ -1013,7 +1123,7 @@
       "expect": {
         "class": "silent",
         "display": "on_object",
-        "text": "Ce n'est pas le QR d'un appareil à ajouter.",
+        "text": "Ce n'est pas le QR code d'un appareil à ajouter.",
         "actions": [
           "rescan"
         ]

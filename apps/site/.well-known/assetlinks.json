@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.oldtown.android",
+      "sha256_cert_fingerprints": [
+        "85:C8:AC:2F:86:5E:47:E1:F5:FC:A9:DA:56:43:0C:CD:CB:E4:47:F1:37:7C:B4:51:4D:E6:B6:1D:0D:3C:CE:17"
+      ]
+    }
+  }
+]

@@ -624,6 +624,7 @@ fn person_invite(i: ot_core::PersonInvitation) -> PersonInvite {
         expires_at_ms: millis(i.expires_at),
         code: i.code,
         uri: i.uri,
+        link: i.link,
     }
 }
 
@@ -720,10 +721,12 @@ impl Forwarder {
             }
             E::DirectoryFork => Event::DirectoryFork,
             E::KeysChanged { user } => Event::KeysChanged { user_id: user.to_string() },
-            E::PersonJoined { user, name, device_name, fingerprint } => {
-                Event::PersonJoined { user_id: user.to_string(), name, device_name, fingerprint }
+            E::PersonJoined { user, name, device_name } => {
+                Event::PersonJoined { user_id: user.to_string(), name, device_name }
             }
-            E::Joined { user } => Event::Joined { user_id: user.to_string() },
+            E::Joined { user, inviter } => {
+                Event::Joined { user_id: user.to_string(), inviter: inviter.map(|i| i.to_string()) }
+            }
             E::InviteFailed { reason } => Event::InviteFailed { reason },
             E::Read { user, until } => {
                 let until_ms = i64::try_from(until).unwrap_or(i64::MAX);

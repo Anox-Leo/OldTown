@@ -38,8 +38,9 @@ import type {
 } from '../shared/api';
 import { openedKey, readUntil } from '../app/devices';
 import { OtFailure, detailOf, storedKind } from '../shared/failure';
+import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
-import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
+import { FILE_GONE, AUTO_CACHE_MAX, isDisplayable, isViewable } from '../shared/files';
 import {
   type ClientEvent,
   type ClientStorage,
@@ -101,6 +102,8 @@ export interface EngineDeps {
   timing?: Partial<Timing>;
   transferTiming?: Partial<TransferTiming>;
   relayAllowed?(serverUrl: string): Promise<boolean>;
+  stayAwake?(): void;
+  anyNetwork?: boolean;
   log?(message: string, error?: unknown): void;
 }
 
@@ -155,6 +158,8 @@ export class Engine {
   private transfers?: Transfers;
   private readonly progress = new Map<string, TransferView>();
   private readonly running = new Set<string>();
+  private readonly caching = new Map<string, Promise<void>>();
+  private readonly keeping = new Set<string>();
   private relayAccess = true;
   private writes: Promise<void> = Promise.resolve();
   private readonly people: People;
@@ -256,6 +261,11 @@ export class Engine {
     return json ? (JSON.parse(json) as Pending) : undefined;
   }
 
+  private pendingInvite(): { host?: string; since?: number } {
+    const json = this.vault.pendingInvite();
+    return json ? (JSON.parse(json) as { host?: string; since?: number }) : {};
+  }
+
   state(): StateView {
     const group = this.group();
     const pending = this.pending();
@@ -270,7 +280,7 @@ export class Engine {
     } else if (pending?.kind === 'join') {
       pendingView = { kind: 'join' };
     } else if (!group && this.device?.invited) {
-      pendingView = { kind: 'invite' };
+      pendingView = { kind: 'invite', ...this.pendingInvite() };
     }
     const people = this.people.people();
     const me = this.people.me();
@@ -449,6 +459,7 @@ export class Engine {
       onEventLost: () => void this.setLostItems(this.lostItems + 1),
       afterDeliver: () => this.people.afterDeliver(),
       authRetryDelay: () => this.authRetryDelay(),
+      stayAwake: this.deps.stayAwake,
       webSocket: this.deps.webSocket,
       timing: this.deps.timing,
       log: this.deps.log,
@@ -658,7 +669,6 @@ export class Engine {
           user: e.user,
           name: e.name,
           deviceName: e.device_name,
-          fingerprint: e.fingerprint,
         });
         break;
       case 'joined':
@@ -668,6 +678,7 @@ export class Engine {
             name: this.device.name,
             serverUrl: this.device.serverUrl,
             ...(this.device.kind ? { kind: this.device.kind } : {}),
+            welcomed: true,
           };
           await this.deps.kv.set({ [DEVICE]: this.device });
         }
@@ -782,17 +793,19 @@ export class Engine {
     this.ensureNotInGroup();
     const join = JSON.parse(parseJoin(text)) as { server_url: string | null; code: string };
     const url = checkServerUrl(join.server_url ?? serverUrl);
-    const deviceName = name.trim();
     await this.resetDevice();
     this.vault.ensureIdentity();
     await this.persistVault();
     let redeemed: { device_id: string; sponsor: string };
+    let deviceName: string;
     try {
-      redeemed = await this.redeem(
-        url,
-        (nonce) => this.vault.pairRedeemFrame(nonce, join.code, deviceName),
-        (f) =>
-          f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+      [deviceName, redeemed] = await this.withFreeName(name, (attempt) =>
+        this.redeem(
+          url,
+          (nonce) => this.vault.pairRedeemFrame(nonce, join.code, attempt),
+          (f) =>
+            f.t === 'pair_redeemed' ? { device_id: f.device_id, sponsor: f.sponsor } : undefined,
+        ),
       );
     } catch (e) {
       await this.resetDevice();
@@ -811,7 +824,15 @@ export class Engine {
 
   async setupInvite(text: string, name: string, kind: ComputerKind = 'laptop'): Promise<StateView> {
     this.ensureNotInGroup();
-    const invite = JSON.parse(parseInvite(text.trim())) as { server_url: string; code: string };
+    const invite = JSON.parse(parseInvite(text)) as {
+      server_url: string;
+      code: string;
+      host?: string;
+      known: boolean;
+    };
+    if (!invite.known && !this.deps.anyNetwork) {
+      throw new OtFailure('bad_code', 'invitation d’un autre réseau');
+    }
     const url = checkServerUrl(invite.server_url);
     const deviceName = name.trim();
     if (!deviceName) throw new OtFailure('internal', 'nom de l’appareil vide');
@@ -834,6 +855,7 @@ export class Engine {
         redeemed.device,
         redeemed.inviter,
         deviceName,
+        invite.host,
       );
     } catch (e) {
       await this.resetDevice();
@@ -852,6 +874,23 @@ export class Engine {
     this.startClient();
     this.changed();
     return this.state();
+  }
+
+  private async withFreeName<T>(
+    name: string,
+    redeem: (attempt: string) => Promise<T>,
+  ): Promise<[string, T]> {
+    const [first = '', ...others] = nameAttempts(name);
+    let attempt = first;
+    for (const next of others) {
+      try {
+        return [attempt, await redeem(attempt)];
+      } catch (e) {
+        if (kindOf(e) !== 'name_taken') throw e;
+        attempt = next;
+      }
+    }
+    return [attempt, await redeem(attempt)];
   }
 
   private redeem<T>(
@@ -1121,6 +1160,7 @@ export class Engine {
     const { client, transfers, files } = this.ready();
     if (this.running.has(id)) throw new OtFailure('busy', 'envoi déjà en cours');
     this.running.add(id);
+    const kept: string[] = [];
     const parts = (await this.outgoing())
       .filter((o) => o.post?.id === id)
       .sort((a, b) => (a.post?.index ?? 0) - (b.post?.index ?? 0));
@@ -1170,11 +1210,14 @@ export class Engine {
             false,
           );
           const thumb = thumbs[i];
+          const cached = await this.keepSent(p, blobId);
+          if (cached) kept.push(blobId);
           views.push({
             blobId,
             name: p.name,
             mime: p.mime,
             size: p.size,
+            ...(cached ? { cached } : {}),
             ...(thumb ? { thumb } : {}),
             ...(p.post?.durationMs !== undefined ? { durationMs: p.post.durationMs } : {}),
           });
@@ -1199,6 +1242,7 @@ export class Engine {
       const head = sealed[0];
       if (!head) throw new OtFailure('internal', 'envoi vide');
       await this.recordSent(head, { kind: 'post', body: text, files: views }, first.to);
+      void this.pruneCache().catch((e: unknown) => this.log('nettoyage des fichiers', e));
       let msgId = '';
       for (const env of sealed) {
         const queued = await client.queue(env);
@@ -1213,7 +1257,34 @@ export class Engine {
       await this.editOutgoing((list) => list.filter((o) => !done.has(o.path)));
       return msgId;
     } finally {
+      for (const blobId of kept) this.keeping.delete(blobId);
       this.running.delete(id);
+    }
+  }
+
+  private async keepSent(file: Outgoing, blobId: string): Promise<boolean> {
+    if (!isDisplayable(file.mime) || file.size > AUTO_CACHE_MAX) return false;
+    const { files } = this.ready();
+    const core = this.core as Core;
+    this.keeping.add(blobId);
+    try {
+      core.keepSent(file.path);
+      await this.persistVault();
+      const g = this.geometry(blobId);
+      const source = await files.source(file.path);
+      for (let i = 0; i < g.chunks; i++) {
+        const offset = i * g.chunk_size;
+        const plain = await source.read(offset, Math.min(g.chunk_size, g.size - offset));
+        const sealed = core.sealChunk(file.path, i, plain);
+        plain.fill(0);
+        await files.putChunk(blobId, i, sealed);
+      }
+      return true;
+    } catch (e) {
+      this.log('copie d’une photo envoyée', e);
+      this.keeping.delete(blobId);
+      await files.removeCache(blobId).catch(() => undefined);
+      return false;
     }
   }
 
@@ -1290,7 +1361,12 @@ export class Engine {
     }
   }
 
-  private async verified(blobId: string, msgId: string, sha256: Uint8Array): Promise<void> {
+  private async verified(
+    blobId: string,
+    msgId: string,
+    sha256: Uint8Array,
+    known = false,
+  ): Promise<void> {
     const { transfers, files } = this.ready();
     if (!this.core?.checkFile(blobId, sha256)) {
       await files.removeCache(blobId);
@@ -1299,6 +1375,7 @@ export class Engine {
         'fichier altéré : son empreinte SHA-256 ne correspond pas',
       );
     }
+    if (known) return;
     try {
       await transfers.done(blobId);
     } catch (e) {
@@ -1311,7 +1388,16 @@ export class Engine {
     const item = await this.item(msgId);
     const file = item && filesOf(item).find((f) => blobId === undefined || f.blobId === blobId);
     const key = item?.files ? (file?.blobId ?? msgId) : msgId;
-    if (!file || file.cached || this.running.has(key)) return;
+    if (!file || file.cached) return;
+    let caching = this.caching.get(key);
+    if (!caching) {
+      caching = this.receiveFile(msgId, file, key).finally(() => this.caching.delete(key));
+      this.caching.set(key, caching);
+    }
+    await caching;
+  }
+
+  private async receiveFile(msgId: string, file: FileView, key: string): Promise<void> {
     if (!(await this.refreshRelayAccess())) {
       await this.updateFile(msgId, noRelayAccess(), file.blobId);
       return;
@@ -1355,7 +1441,7 @@ export class Engine {
     opts: { download: boolean; range: string | null },
   ): Promise<Response> {
     const notFound = () =>
-      new Response('Fichier inconnu ou expiré : il n’est plus sur cet appareil.', {
+      new Response(FILE_GONE, {
         status: 404,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });
@@ -1387,7 +1473,7 @@ export class Engine {
           if (next.done) {
             const digest = hasher?.finish();
             release();
-            if (digest) await this.verified(blobId, item.msgId, digest);
+            if (digest) await this.verified(blobId, item.msgId, digest, file.cached);
             controller.close();
             return;
           }
@@ -1413,7 +1499,7 @@ export class Engine {
     const mime = file.mime || 'application/octet-stream';
     const inline = !opts.download && isViewable(mime);
     const headers = new Headers({
-      'Content-Type': mime,
+      'Content-Type': mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime,
       'Content-Length': String(Math.max(end - start + 1, 0)),
       'Accept-Ranges': 'bytes',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
@@ -1429,7 +1515,10 @@ export class Engine {
     const files = this.deps.files;
     const core = this.core;
     if (!files || !core) return;
-    const kept = new Set((await this.history()).flatMap((i) => filesOf(i).map((f) => f.blobId)));
+    const kept = new Set([
+      ...this.keeping,
+      ...(await this.history()).flatMap((i) => filesOf(i).map((f) => f.blobId)),
+    ]);
     const offers = JSON.parse(core.files()) as { blob_id: string }[];
     let changed = false;
     for (const o of offers) {

@@ -13,6 +13,7 @@ import dev.oldtown.android.update.shouldNotifyUpdate
 import dev.oldtown.android.update.updateStart
 import dev.oldtown.android.update.Verdict
 import dev.oldtown.android.update.apkUrl
+import dev.oldtown.android.update.asksForUpdates
 import dev.oldtown.android.update.deviceStatus
 import dev.oldtown.android.update.latestFromSums
 import dev.oldtown.android.update.offerToShow
@@ -124,6 +125,21 @@ class UpdateRulesTest {
     }
 
     @Test
+    fun latestFromSumsIgnoresTheStableApkName() {
+        val hash = "479b5298eabcfa32029bb4a09046869955a1937ab3d1eb74a869d9f145fe2337"
+        val sums = listOf(
+            "e1c36d6698c9edfb9411762f113b8144009fa7a3160fd3f0dc7586a9e6a1d415  oldtown-extension-v1.4.0.zip",
+            "$hash  oldtown-v1.4.0.apk",
+            "$hash  oldtown.apk",
+        )
+        val latest = latestFromSums(sums.joinToString("\n"))
+        assertEquals("1.4.0", latest?.version)
+        assertEquals(hash, latest?.sha256?.joinToString("") { "%02x".format(it) })
+        assertEquals(latest, latestFromSums(sums.reversed().joinToString("\n")))
+        assertNull(latestFromSums("$hash  oldtown.apk"))
+    }
+
+    @Test
     fun offerHiddenWhenNotNewer() {
         val offer = UpdateOffer("1.3.0", 10300u, sha)
         assertEquals(offer, offerToShow(offer, RELEASE_PACKAGE, 10200))
@@ -131,6 +147,13 @@ class UpdateRulesTest {
         assertNull(offerToShow(offer, RELEASE_PACKAGE, 10301))
         assertNull(offerToShow(offer, "$RELEASE_PACKAGE.dev", 10200))
         assertNull(offerToShow(null, RELEASE_PACKAGE, 10200))
+    }
+
+    @Test
+    fun onlyTheReleaseAsksToInstallAndOnlyOnce() {
+        assertTrue(asksForUpdates(RELEASE_PACKAGE, canInstall = false))
+        assertFalse(asksForUpdates(RELEASE_PACKAGE, canInstall = true))
+        assertFalse(asksForUpdates("$RELEASE_PACKAGE.dev", canInstall = false))
     }
 
     @Test

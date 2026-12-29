@@ -119,13 +119,21 @@ impl Client {
         expires_at: OffsetDateTime,
     ) -> Result<PersonInvitation, ClientError> {
         let now = OffsetDateTime::now_utc();
-        let u = user.clone();
-        let code =
-            self.with_secure(move |s| s.create_invite(u, &name, token, expires_at, now)).await?;
-        let code = code.encode().to_string();
-        let uri = InviteUri { server_url: self.server_url.clone(), code: code.clone() }.encode();
+        let (u, guest) = (user.clone(), name.clone());
+        let (code, host) = self
+            .with_secure(move |s| {
+                let code = s.create_invite(u, &name, token, expires_at, now)?;
+                Ok((code.encode().to_string(), s.admin_name()))
+            })
+            .await?;
+        let uri = InviteUri {
+            server_url: self.server_url.clone(),
+            code: code.clone(),
+            host,
+            guest: Some(guest),
+        };
         tracing::info!(user = %user, "invitation créée");
-        Ok(PersonInvitation { user, code, uri, expires_at })
+        Ok(PersonInvitation { user, code, uri: uri.encode(), link: uri.link(), expires_at })
     }
 
     pub async fn users(&self) -> Result<Vec<AdminUser>, ClientError> {

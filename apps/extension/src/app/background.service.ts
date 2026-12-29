@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 
 import {
   HISTORY_LEN,
+  type HandedDraft,
   type Item,
   NO_PHOTOS,
   POPUP_PORT,
@@ -21,6 +22,8 @@ import {
   userError,
 } from '../shared/user-error';
 import { BriefMessages } from './errors';
+import { Drafts } from './draft';
+import { PanelService } from './panel';
 
 const CLOCK_MS = 5_000;
 
@@ -41,18 +44,23 @@ export class BackgroundService {
   readonly photos = signal<PhotosView>(NO_PHOTOS);
 
   private readonly briefs = inject(BriefMessages);
+  private readonly panel = inject(PanelService);
+  private readonly drafts = inject(Drafts);
   private port?: chrome.runtime.Port;
+  private reconnected = false;
   private clock?: ReturnType<typeof setInterval>;
 
   connect(): void {
     if (this.port) return;
+    if (!this.reconnected) this.panel.onDraft((draft) => this.receive(draft));
     const port = chrome.runtime.connect({ name: POPUP_PORT });
     this.port = port;
     this.clock ??= setInterval(() => this.now.set(Date.now()), CLOCK_MS);
     port.onMessage.addListener((push: Push) => {
       if (push.type === 'state') this.state.set(push.state);
-      else if (push.type === 'open') this.openChat.set(push.channel);
-      else if (push.type === 'person-joined') this.joined.set(push);
+      else if (push.type === 'open') {
+        if (!this.reconnected) this.openChat.set(push.channel);
+      } else if (push.type === 'person-joined') this.joined.set(push);
       else if (push.type === 'photos') this.photos.set(push.photos);
       else if (push.type === 'item')
         this.items.update((items) =>
@@ -61,10 +69,19 @@ export class BackgroundService {
     });
     port.onDisconnect.addListener(() => {
       this.port = undefined;
+      this.reconnected = true;
       setTimeout(() => this.connect(), 200);
     });
     void this.refreshHistory();
     void this.refreshPhotos();
+  }
+
+  private receive({ channel, text, files }: HandedDraft): void {
+    const draft = this.drafts.of(channel);
+    draft.append(text);
+    draft.add(files);
+    this.openChat.set(channel);
+    this.panel.attaching.set(true);
   }
 
   async refreshPhotos(): Promise<void> {

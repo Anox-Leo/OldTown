@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
+use ot_core::Keyring as _;
 use ot_core::crypto::{InviteCode, PairingCode, token_hash};
 use ot_core::{
     DeviceId, ErrorKind, InviteRedeemed, InviteUri, PAIR_URI_PREFIX, PairUri, StoreKeyring, UserId,
-    init_group as core_init_group,
+    init_group as core_init_group, is_known_network,
 };
 use ot_proto::{Envelope, ErrorCode, Frame, NONCE_LEN, b64};
 use serde::Serialize;
@@ -11,6 +12,7 @@ use wasm_bindgen::prelude::*;
 
 mod core;
 mod failure;
+mod qr_decode;
 mod vault;
 
 use crate::core::CoreState;
@@ -73,15 +75,30 @@ pub fn parse_invite(text: &str) -> Result<String, Failure> {
     struct Out {
         server_url: String,
         code: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        guest: Option<String>,
+        known: bool,
     }
-    let uri = InviteUri::parse(text).map_err(js)?;
-    to_json(&Out { server_url: uri.server_url, code: uri.code })
+    let uri = InviteUri::find(text)
+        .map_err(js)?
+        .ok_or_else(|| bad_code("aucune invitation dans ce texte"))?;
+    let known = is_known_network(&InviteCode::parse(&uri.code).map_err(bad_code)?);
+    let InviteUri { server_url, code, host, guest } = uri;
+    to_json(&Out { server_url, code, host, guest, known })
 }
 
-#[wasm_bindgen(js_name = inviteUri)]
-pub fn invite_uri(server_url: &str, code: &str) -> Result<String, Failure> {
+#[wasm_bindgen(js_name = inviteLink)]
+pub fn invite_link(
+    server_url: &str,
+    code: &str,
+    host: Option<String>,
+    guest: Option<String>,
+) -> Result<String, Failure> {
     InviteCode::parse(code).map_err(bad_code)?;
-    Ok(InviteUri { server_url: server_url.to_owned(), code: code.to_owned() }.encode())
+    let uri = InviteUri { server_url: server_url.to_owned(), code: code.to_owned(), host, guest };
+    Ok(uri.link())
 }
 
 #[wasm_bindgen(js_name = parseJoin)]
@@ -277,6 +294,7 @@ impl Vault {
         device_id: &str,
         inviter: &str,
         name: &str,
+        host: Option<String>,
     ) -> Result<(), Failure> {
         let code = InviteCode::parse(code).map_err(bad_code)?;
         let redeemed = InviteRedeemed {
@@ -285,7 +303,24 @@ impl Vault {
             inviter: inviter.parse().map_err(js)?,
         };
         let keyring = StoreKeyring::new(self.inner.clone());
-        ot_core::save_pending_invite(&keyring, &code, &redeemed, name).map_err(js)
+        ot_core::save_pending_invite(&keyring, &code, &redeemed, name, host.as_deref()).map_err(js)
+    }
+
+    #[wasm_bindgen(js_name = pendingInvite)]
+    pub fn pending_invite(&self) -> Result<Option<String>, Failure> {
+        #[derive(Serialize)]
+        struct Wait<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            host: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            since: Option<i64>,
+        }
+        let pending = StoreKeyring::new(self.inner.clone()).load_pending_invite().map_err(js)?;
+        let since =
+            |at: time::OffsetDateTime| at.unix_timestamp() * 1000 + i64::from(at.millisecond());
+        pending
+            .map(|p| to_json(&Wait { host: p.host.as_deref(), since: p.redeemed_at.map(since) }))
+            .transpose()
     }
 
     #[wasm_bindgen(js_name = signHttp)]
@@ -437,6 +472,11 @@ impl Core {
     #[wasm_bindgen(js_name = forgetUpload)]
     pub fn forget_upload(&self, source_id: &str) -> Result<(), Failure> {
         self.state.forget_upload(source_id).map_err(js)
+    }
+
+    #[wasm_bindgen(js_name = keepSent)]
+    pub fn keep_sent(&self, source_id: &str) -> Result<(), Failure> {
+        self.state.keep_sent(source_id).map_err(js)
     }
 
     pub fn files(&self) -> Result<String, Failure> {
@@ -673,7 +713,9 @@ mod tests {
     fn a_mistyped_code_is_a_bad_code() {
         let failure = parse_join("ot1-court").unwrap_err();
         assert_eq!(failure.kind, ErrorKind::BadCode, "{failure}");
-        let failure = parse_invite("oldtown://invite?x").unwrap_err();
-        assert_eq!(failure.kind, ErrorKind::BadCode, "{failure}");
+        for text in ["oldtown://invite?x", "bonjour"] {
+            let failure = parse_invite(text).unwrap_err();
+            assert_eq!(failure.kind, ErrorKind::BadCode, "{failure}");
+        }
     }
 }

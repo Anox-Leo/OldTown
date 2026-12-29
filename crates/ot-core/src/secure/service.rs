@@ -277,7 +277,7 @@ impl Secure {
         let user = p.user.clone();
         self.service_join = None;
         tracing::info!(user = %user, "appareil de service rangé");
-        fx.push(Effect::Emit(Event::Joined { user }));
+        fx.push(Effect::Emit(Event::Joined { user, inviter: None }));
     }
 }
 

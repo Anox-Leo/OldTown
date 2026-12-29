@@ -24,8 +24,9 @@ function profile() {
   return { kv: new MemoryKV(), keys: new IndexedDbKeySource(new IDBFactory()) };
 }
 
-function open(browser = profile()): Promise<Engine> {
+function open(browser = profile(), anyNetwork = true): Promise<Engine> {
   return Engine.open({
+    anyNetwork,
     ...browser,
     files,
     relayAllowed: async () => true,
@@ -100,7 +101,7 @@ describe('extension, appareil de l’admin', () => {
   it('invite Bob, qui rejoint par la CLI ; l’extension le certifie', async () => {
     const me = engine.state().me as string;
     const invitation = await engine.invite('Bob', [me]);
-    expect(invitation.link).toMatch(/^oldtown:\/\/invite\?s=/);
+    expect(invitation.link).toMatch(/^https:\/\/[^/]+\/i\/#s=.+&h=Alice&g=Bob$/);
     expect(invitation.code).toMatch(/^ot2-/);
     expect(invitation.qr.modules.length).toBe(invitation.qr.size ** 2);
     bob = new Cli(relay, 'bob-cli');
@@ -309,11 +310,20 @@ describe('extension invitée', () => {
     const invite = alice.spawn('admin', 'invite', 'Carol', '--link', 'Alice');
     const link = await eventually(
       'lien d’invitation',
-      () => /(oldtown:\/\/invite\?\S+)/.exec(invite.out())?.[1],
+      () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invite.out())?.[1],
     );
-    const state = await engine.setupInvite(link, 'carol-chrome');
+    const official = await open(profile(), false);
+    await expect(official.setupInvite(link, 'carol-chrome')).rejects.toMatchObject({
+      kind: 'bad_code',
+    });
+    official.close();
+    const before = Date.now();
+    const state = await engine.setupInvite(`Clique sur ce lien : « ${link} ».`, 'carol-chrome');
     expect(state.phase).toBe('pairing');
-    expect(state.pending).toEqual({ kind: 'invite' });
+    expect(state.pending).toEqual({ kind: 'invite', host: 'Alice', since: expect.any(Number) });
+    const since = state.pending?.kind === 'invite' ? (state.pending.since ?? 0) : 0;
+    expect(since).toBeGreaterThanOrEqual(before);
+    expect(since).toBeLessThanOrEqual(Date.now());
     await invite.done;
     const ready = await eventually(
       'certifiée',
@@ -325,6 +335,7 @@ describe('extension invitée', () => {
     );
     expect(ready.admin).toBe(false);
     expect(ready.device?.invited).toBeUndefined();
+    expect(ready.device?.welcomed).toBe(true);
     const aliceUser = ready.people.find((p) => p.role === 'admin')?.user as string;
     expect(ready.people.find((p) => p.user === ready.me)?.name).toBe('Carol');
 

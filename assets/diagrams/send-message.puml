@@ -20,7 +20,7 @@ deactivate R
 == Send ==
 User -> A : share / type text
 activate A
-A -> A : encrypt with the group key\n(XChaCha20-Poly1305),\nsign with the device key (Ed25519)
+A -> A : encrypt with the group key, or for\nanother person with a message key\nsealed to their devices\n(XChaCha20-Poly1305),\nsign with the device key (Ed25519)
 A -> R : send(envelope{msg_id, from, to,\ncreated_at, payload = ciphertext})
 activate R
 R -> DB : store envelope for each recipient
@@ -37,7 +37,7 @@ else recipient offline
 end
 
 activate B
-B -> B : sender in the group roster?\nsignature valid? decrypt
+B -> B : sender in the group roster or the\nverified directory? signature valid?\ndecrypt
 B -> R : ack(seq)
 B ->> User : notification (Copy, Open)
 deactivate B

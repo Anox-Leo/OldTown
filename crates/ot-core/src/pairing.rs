@@ -103,7 +103,8 @@ async fn exchange<T>(
                 return Err(match code {
                     ErrorCode::PairingInvalid
                     | ErrorCode::PairingExpired
-                    | ErrorCode::NameTaken => ClientError::Rejected { code, message },
+                    | ErrorCode::NameTaken
+                    | ErrorCode::QuotaExceeded => ClientError::Rejected { code, message },
                     _ => ClientError::Pairing(message),
                 });
             }

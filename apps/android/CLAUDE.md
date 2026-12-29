@@ -43,7 +43,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   dans les extras) et, pour une personne, envoie « lu » à mes autres
   appareils (`markRead` jusqu'au dernier reçu, `readUntil`, capacité
   `read-v1`) ; un « lu » reçu (`Event.Read`) efface de même les
-  notifications jusqu'à son instant. Ouvrir l'appli n'efface plus tout.
+  notifications jusqu'à son instant. Ouvrir l'appli n'efface pas toutes
+  les notifications.
 - **Partage** : `share/ShareActivity` (feuille du bas : texte, ou fichiers
   `SEND`/`SEND_MULTIPLE`, URI `content://` seulement, envoyés en un seul
   `post` par lots de 32 avec un « Message » facultatif prérempli par le
@@ -64,7 +65,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   pastille (« 99+ »), voyant « en ligne » d'`Avatar` sur mes appareils et
   les personnes (`personOnline`). Présence relue toutes les 15 s au premier
   plan (`rememberPresence` : `devices()` et `refreshDirectory()`, l'annuaire
-  portant la présence des personnes). Plus de « Tous mes appareils » ni de
+  portant la présence des personnes). Pas de « Tous mes appareils » ni de
   barre latérale.
   `ui/ConversationScreen` montre les bulles du canal (envois à droite,
   heure dans la bulle, un libellé par jour, `dayBreaks`) et envoie dans ce
@@ -138,10 +139,10 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   bouton radio, renommer (`renameDevice`), retirer (`removeDevice` :
   nouvelle clé et révocation ; un appareil ne se retire pas lui-même,
   on le retire depuis un autre), ajouter ; pour l'admin, « Ligne de
-  commande » et « Inconnus du groupe ». Confirmations
-  en une phrase, pronom selon la catégorie (`pronoun`). Plus de
-  « Joignable » ni de choix de catégorie dans les écrans (notes 0079,
-  0084). Réglages (`ui/SettingsScreen`, sections par
+  commande » et « Appareils inconnus ». Confirmations
+  en une phrase, pronom selon la catégorie (`pronoun`). Pas de
+  « Joignable » (note 0079) ; la catégorie se corrige dans « Renommer »
+  (note 0093, `deviceEdit`, `saveEdit` : seulement ce qui change). Réglages (`ui/SettingsScreen`, sections par
   `settingsSections`) : pour tous, téléphone (notifications, batterie),
   services, apparence (« Système », « Nuit », « Parchemin »,
   `AppearanceStore`, préférence locale), historique ; l'admin a en plus
@@ -157,20 +158,65 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `Event.Profile` et à chaque lecture de l'annuaire) remplacent la lettre
   de l'avatar d'une personne (`photoOf`, `channelPhoto`) : accueil,
   en-tête de la conversation, feuille de partage. Administration dans
-  `ui/admin` (personnes, inviter par QR ou lien, liens en interrupteurs,
-  appareil de service). Appairage sans terminal (note 0084) :
-  l'accueil d'un nouvel appareil (`ui/OnboardingScreen`) demande la
-  catégorie (« Téléphone » coché, ou « Tablette », passée à `join` et
-  `joinInvite`) et le nom, puis scanne un QR ou lit un code collé
-  (`readCode` : un lien copié porte l'adresse du relais, un code nu seul
-  la demande) ; le lien `oldtown://invite` remplit le code sans rien
-  envoyer avant un appui. « Ajouter un appareil » (`ui/AddDeviceScreen`)
-  montre un QR et « Copier le code » (le lien complet), ou scanne le QR
-  du nouvel appareil. Au premier lancement après l'appairage, une seule
-  demande groupée : notifications, photos et vidéos (note 0080), puis la
-  batterie (`permissionsToAsk`).
+  `ui/admin` (personnes, inviter par lien `https` ou QR code, liens en interrupteurs,
+  appareil de service). « Ajouter un appareil » (`ui/AddDeviceScreen`)
+  montre un QR code et « Copier le code » (le lien complet), ou scanne
+  celui du nouvel appareil, avec l'adresse à y recopier
+  (`addressToCopy`). Luminosité au maximum tant qu'un QR code est affiché
+  (`pairing/FullBrightness`). Rien n'est demandé à l'entrée : notifications
+  puis batterie à l'appui sur « Me prévenir », puis l'installation des mises
+  à jour sur une seconde carte (plus bas), photos et vidéos
+  par la galerie, caméra au scan.
   L'historique (100 éléments) contient aussi les envois (`outgoing`,
   `pending`), signalés par `Event.Sent` / `Event.Unsent`.
+- **Entrer** (`ui/onboarding`, notes 0084, 0092, 0093) : `Welcome.kt` tient
+  les écrans (`Step`, une pile gardée à la rotation), `OnboardingRules.kt`
+  les règles pures, `Entrance` ce qui touche au téléphone (presse-papiers,
+  nom, `join`, `joinInvite`, partage), remplacé par `FakeEntrance` dans les
+  tests. Une invitation arrive par le presse-papiers (lu à l'appui sur
+  « J'ai reçu une invitation », jamais au démarrage), par un lien
+  (`oldtown://invite`, ou `https` sur la page d'invitation) ou par un QR
+  code ; celle d'un réseau inconnu du cœur est refusée (`QrKind.Invalid`).
+  **Un lien n'entre jamais seul** : il mène à l'écran de
+  l'invitation, où l'on touche [Entrer] ; après l'entrée, le presse-papiers
+  est vidé s'il contient encore cette invitation. `inviteHost`
+  (`build.gradle.kts`) vaut `invite_page_host()` du cœur (`ManifestTest`,
+  qui refuse aussi les permissions que Play Protect bloque : SMS, écoute
+  des notifications, accessibilité). `openFrom` ignore un intent relancé
+  depuis les applis récentes. Pendant l'attente, le lien déjà utilisé ne
+  fait rien et un nouveau montre l'invitation (`linkOutcome`) ; [Entrer]
+  la prend alors avant d'oublier l'attente (`RelayHub.replaceWait`, qui
+  arrête le service, puis revérifie qu'elle dure encore : on n'efface jamais
+  un membre) : refusée ou hors ligne, la première invitation reste. Nom et
+  catégorie sont devinés (`deviceName`, `deviceCategory`) ; un nom pris est
+  réessayé avec « … 2 » à « … 4 » (`withFreeName`), puis demandé. Un code
+  nu demande l'adresse, derrière « Coller le code » seulement. Boutons de
+  ces écrans : `Parts.kt` (ils s'agrandissent avec le texte) ; dessins :
+  `Illustrations.kt`, aux couleurs des tokens.
+- **Attendre et écrire** (`ui/onboarding/Waiting.kt`) : tant que
+  `HubState.invite` existe, `WaitingScreen` remplace tout l'écran. Le
+  premier message est gardé chiffré (`relay/FirstMessage`,
+  `FirstMessageBox`, nom `first_message` du `KeystoreSecretStore`, que
+  `RelayHub.forget` efface lui-même) : rien ne part avant l'arrivée. À
+  `Event.Joined`, `RelayService` relit l'annuaire, écrit la cible
+  (`inviter`, jamais le prénom du lien), annonce l'arrivée
+  (`Notice.Joined`, notification « … vous a accueilli » si l'appli n'est
+  pas visible), puis envoie. Une erreur passagère garde le message, réessayé
+  à la connexion et à chaque lecture de l'annuaire ; un refus ou l'absence
+  d'`inviter` l'efface et le dit (`FirstMessageLoss`). Arrêt entre l'envoi
+  et l'effacement : il part deux fois, accepté. La conversation s'ouvre avec
+  ce qui était tapé (`draftAtArrival`) ; accueil en moins de 2 s : l'écran
+  d'attente ne paraît pas. `inviteDead` (échange échoué, appareil refusé,
+  48 h) montre « Cette invitation ne marche plus. » : l'appareil est oublié
+  avant d'en demander une autre. `AddedScreen` suit un appairage. La carte
+  « Me prévenir » de `SetupCards` (attente, première conversation après un envoi, appareil
+  relié) passe par `LocalNotifyAsk`, fourni par `MainActivity` ; la première
+  réponse pose `permissions_asked_v1` et `askedThisRun`, et elle ne revient
+  plus. Suit alors, aux mêmes endroits, la carte des mises à jour
+  (`LocalUpdatesAsk`, `updates_to_ask_v1`), en release seulement et si
+  l'installation n'est pas déjà permise (`asksForUpdates`) : [Autoriser]
+  ouvre le réglage d'Android, et elle reste jusqu'à l'accord ou « Plus
+  tard ». Sans accord, la première mise à jour le demande.
 - **Fichiers** (étape 5, notes 0027 et 0028) : envoi par le menu *Partager*
   ou le trombone d'une conversation (galerie maison, sélecteurs du
   système) ;
@@ -237,7 +283,7 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   batterie) revient à la prochaine panne ou au prochain lancement
   (`SystemState.dismissed`). Un non-admin ne voit jamais
   `e.message` : il ne va que dans le `detail` d'une `Failure` (sorte et
-  texte), montré à l'admin sous « Détails ». Plus de `Notice.Problem` :
+  texte), montré à l'admin sous « Détails ». Pas d'erreur globale :
   `RelayHub` porte la sorte sur la connexion (`AuthFailed`, `StartFailed`,
   `offlineSince`), les transferts (`Transfer.error`), l'appairage
   (`pairingFailure`), les messages perdus (`lostItems`, `Event.Rejected`)
@@ -246,14 +292,14 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   2 minutes de coupure (`isLongOutage`), ou aussitôt pour un refus ;
   « Le réinstaller » demande une confirmation dans la bannière puis oublie
   l'appareil (`RelayHub.forget`). Un transfert en échec reste sur sa bulle
-  (plus de carte dans l'accueil) : coupure réessayée seule trois fois
+  (pas de carte dans l'accueil) : coupure réessayée seule trois fois
   (`afterFailure`), puis « Réessayer » et « Annuler »
   (`retryTransfer`, `cancelTransfer`), aussi en actions de la
   notification ; un téléchargement d'office raté ne notifie pas, la bulle
   garde « Télécharger ». Bannières notifications et batterie sur le
-  principal seulement, sauf la session du premier lancement.
+  principal seulement, sauf la session où l'on a répondu à la carte « Me prévenir ».
   Alertes de l'annuaire, messages perdus et erreurs d'enregistrement de
-  l'admin : dans Réglages, avec une pastille sur « Réglages ». Empreinte
+  l'admin : dans Réglages, avec une pastille sur « Réglages ». Appareil
   d'une personne qui rejoint : admin seulement.
 - **UI** : thème « nuit » (sombre) et « parchemin » (clair) de la charte
   (`ui/theme`) : `Color.kt` et `Theme.kt` lisent `Tokens.kt`, les
@@ -274,7 +320,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   `@After` n'efface rien si le test a été sauté.
 - **Captures** (Roborazzi sur Robolectric, sous JVM) : `screens/ScreensCaptureTest`
   rend les écrans avec les données fictives de `screens/Sample` (Alice, Bob),
-  en nuit et en parchemin. `./gradlew recordRoborazziDebug --tests
+  en nuit et en parchemin ; `OnboardingScreensCaptureTest` ceux de l'entrée et de l'attente,
+  `InviteCaptureTest` ceux de l'invitation et des appareils. `./gradlew recordRoborazziDebug --tests
   '*ScreensCaptureTest*'` écrit les PNG dans `app/build/outputs/roborazzi`
   (non versionnés) ; `test` ne fait que les rendre. Un écran ne lance pas
   d'appel réseau dans sa composition : la présence passe par
@@ -283,11 +330,11 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - Nouvelle dépendance : licence compatible, version dans
   `gradle/libs.versions.toml`, justifiée dans le compte rendu. Polices et
   icônes tierces : licence dans `third_party/`.
-- CI : `.github/workflows/android.yml` (Linux, filtré sur `apps/android/**`
-  et `crates/**`), produit l'APK de debug.
+- CI : `.github/workflows/android.yml` (Linux, filtré sur `apps/android/**`,
+  `branding/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` et le workflow),
+  produit l'APK de debug.
 - **Pas de commentaires** (note 0072, comme l'extension, note 0066) : le
   pourquoi va dans une note de `docs/decisions/`, le quoi dans les noms et
   les tests, un raccourci dans une issue. `NoCommentsTest` (JVM) échoue sur
   tout commentaire de Kotlin, de `.kts`, de XML, de TOML, de `.properties`
-  ou de `.pro` sous `apps/android`, fichiers générés compris. Pour trier ce
-  qui reviendrait : `/delete-comment`.
+  ou de `.pro` sous `apps/android`, fichiers générés compris.

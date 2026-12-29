@@ -123,7 +123,7 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
                 }
                 scanning -> {
                     Text(
-                        "Visez le QR affiché par « ot pair join --qr --service » sur la machine du service.",
+                        "Visez le QR code affiché par « ot pair join --qr --service » sur la machine du service.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ot.colors.muted,
                     )
@@ -163,7 +163,7 @@ fun AddServiceScreen(hub: HubState, onBack: () -> Unit) {
                         color = Ot.colors.muted,
                     )
                     OtButton(
-                        "Scanner son QR",
+                        "Scanner son QR code",
                         { scanning = true },
                         Modifier.fillMaxWidth(),
                         enabled = service.isNotBlank(),

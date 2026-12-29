@@ -4,9 +4,10 @@ import { AdminComponent } from './admin';
 import { BackgroundService } from './background.service';
 import { BriefComponent } from './errors';
 import { HomeComponent } from './home';
-import { PairingComponent } from './pairing';
+import { PanelService } from './panel';
 import { SettingsComponent } from './settings';
-import { SetupComponent } from './setup';
+import { StartComponent } from './start';
+import { WelcomeComponent } from './welcome/welcome';
 
 @Component({
   selector: 'app-root',
@@ -15,9 +16,9 @@ import { SetupComponent } from './setup';
     AdminComponent,
     BriefComponent,
     HomeComponent,
-    PairingComponent,
     SettingsComponent,
-    SetupComponent,
+    StartComponent,
+    WelcomeComponent,
   ],
   template: `
     @if (admin) {
@@ -28,19 +29,20 @@ import { SetupComponent } from './setup';
       @if (bg.state()) {
         <app-settings />
       }
+    } @else if (welcome) {
+      @if (bg.state()) {
+        <app-welcome />
+      }
     } @else {
       @switch (phase()) {
-        @case ('unconfigured') {
-          <app-setup />
-        }
-        @case ('pairing') {
-          <app-pairing />
-        }
         @case ('ready') {
           <app-home />
         }
-        @default {
+        @case (undefined) {
           <p class="loading muted">Chargement…</p>
+        }
+        @default {
+          <app-start />
         }
       }
     }
@@ -56,10 +58,13 @@ export class App {
   protected readonly bg = inject(BackgroundService);
   protected readonly options = location.pathname.endsWith('options.html');
   protected readonly admin = location.pathname.endsWith('admin.html');
+  protected readonly welcome = location.pathname.endsWith('welcome.html');
   protected readonly phase = computed(() => this.bg.state()?.phase);
 
   constructor() {
-    if (!this.options && !this.admin) document.body.classList.add('popup');
+    if (this.welcome) document.body.classList.add('welcome');
+    else if (inject(PanelService).here) document.body.classList.add('panel');
+    else if (!this.options && !this.admin) document.body.classList.add('popup');
     this.bg.connect();
   }
 }

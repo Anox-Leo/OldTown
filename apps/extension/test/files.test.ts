@@ -131,6 +131,32 @@ describe('fichiers entre l’extension et la CLI', () => {
     ]);
   });
 
+  it('garde une copie chiffrée des photos envoyées, servie sans le relais', async () => {
+    const data = sample(200_000);
+    files.files.set('outgoing/q1', data);
+    files.files.set('outgoing/q2', sample(10_000));
+    await engine.sendPost(
+      '',
+      [
+        { path: 'outgoing/q1', name: 'mer.jpg', mime: 'image/jpeg', size: data.length },
+        { path: 'outgoing/q2', name: 'mer.pdf', mime: 'application/pdf', size: 10_000 },
+      ],
+      phoneId(),
+    );
+    expect([...files.files.keys()].filter((k) => k.startsWith('outgoing/'))).toEqual([]);
+    const item = (await engine.history()).find((i) => i.files?.[0]?.name === 'mer.jpg');
+    expect(item?.files?.map((f) => f.cached)).toEqual([true, undefined]);
+    const blobId = item?.files?.[0]?.blobId ?? '';
+    await engine.pruneCache();
+    const copies = [...files.files].filter(([k]) => k.startsWith(`cache/${blobId}/`));
+    expect(copies).toHaveLength(Math.ceil(data.length / TRANSFER.chunkSize));
+    const probe = Buffer.from(data.slice(1000, 1064));
+    for (const [, c] of copies) expect(Buffer.from(c).includes(probe)).toBe(false);
+    const res = await engine.fileResponse(blobId, { download: false, range: null });
+    expect(res.status).toBe(200);
+    expect(Buffer.compare(Buffer.from(await res.arrayBuffer()), data)).toBe(0);
+  });
+
   it('retire les vignettes en partant de la dernière', () => {
     expect(keepThumbs(['a', undefined, 'b', 'c'], 1)).toEqual([
       'a',
@@ -139,6 +165,24 @@ describe('fichiers entre l’extension et la CLI', () => {
       undefined,
     ]);
     expect(keepThumbs(['a', 'b'], 4)).toEqual(['a', 'b']);
+  });
+
+  it('sert un texte en annonçant son encodage', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-txt-'));
+    const src = path.join(dir, 'été.txt');
+    writeFileSync(src, 'Voilà, reçu : é è ç œ');
+    await phone.run('send', '--to', 'chrome', '--file', src);
+    const item = await eventually('texte copié', async () =>
+      (await engine.history()).find((i) => i.body === 'été.txt' && i.file?.cached),
+    );
+    expect(item.file?.mime).toBe('text/plain');
+    const res = await engine.fileResponse(item.file?.blobId ?? '', {
+      download: false,
+      range: null,
+    });
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(res.headers.get('content-security-policy')).toBe('sandbox');
+    expect(await res.text()).toBe('Voilà, reçu : é è ç œ');
   });
 
   it('reçoit un fichier : copie chiffrée d’office, servi en clair par son adresse', async () => {
@@ -246,6 +290,24 @@ describe('fichiers entre l’extension et la CLI', () => {
       range: null,
     });
     expect(Buffer.compare(Buffer.from(await res.arrayBuffer()), data)).toBe(0);
+  });
+
+  it('deux demandes du même fichier attendent la même réception', async () => {
+    relayAllowed = false;
+    await engine.refreshRelayAccess();
+    const src = path.join(mkdtempSync(path.join(tmpdir(), 'ot-ext-two-')), 'double.png');
+    writeFileSync(src, sample(300_000));
+    await phone.run('send', '--to', 'chrome', '--file', src);
+    const { msgId } = await eventually('fichier en attente d’accès', async () =>
+      (await engine.history()).find((i) => i.body === 'double.png' && i.file?.error),
+    );
+    relayAllowed = true;
+    const first = engine.cacheFile(msgId);
+    await engine.cacheFile(msgId);
+    const file = (await engine.item(msgId))?.file;
+    expect(file).toMatchObject({ cached: true });
+    expect(file?.error).toBeUndefined();
+    await first;
   });
 
   it('ni nom de fichier ni contenu en clair dans le profil', async () => {

@@ -99,7 +99,7 @@ type Action = 'url' | 'forget' | 'directory';
     }
 
     @if (unknown().length) {
-      <h2 class="label">Inconnus du groupe</h2>
+      <h2 class="label">Appareils inconnus</h2>
       <div class="group pad">
         @for (dev of unknown(); track dev.id) {
           <p class="line small">

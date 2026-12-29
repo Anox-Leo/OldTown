@@ -51,6 +51,14 @@ object Updater {
     fun unknownSourcesIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
 
+    fun openUnknownSources(context: Context): Boolean = try {
+        context.startActivity(unknownSourcesIntent(context))
+        true
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "mise à jour : réglage introuvable (${e.javaClass.simpleName})")
+        false
+    }
+
     fun confirm(context: Context, confirm: Intent): Boolean = try {
         context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

@@ -11,7 +11,8 @@ use ot_crypto::{
 };
 use ot_proto::{
     BlobId, Content, ContentKind, DeviceId, DeviceInfo, DeviceKind, DirectoryUser, Encoding,
-    Envelope, Feature, Frame, Known, LogEntry, MAX_RECIPIENTS, Payload, Role, SignedBlob, UserId,
+    Envelope, Feature, Frame, Known, LogEntry, MAX_RECIPIENTS, Payload, Role, SignedBlob, Ulid,
+    UserId,
 };
 use time::OffsetDateTime;
 
@@ -527,6 +528,11 @@ impl Secure {
         Ok(code)
     }
 
+    pub fn admin_name(&self) -> Option<String> {
+        let (_, admin) = self.directory.admin.as_ref()?;
+        UserCert::read_unverified(&admin.cert).ok().map(|c| c.name)
+    }
+
     pub fn invites_to_certify(&self) -> Vec<UserId> {
         self.invites.iter().filter(|r| r.guest.is_some()).map(|r| r.user.clone()).collect()
     }
@@ -603,7 +609,6 @@ impl Secure {
             user: r.user.clone(),
             name: r.name.clone(),
             device_name: g.name.clone(),
-            fingerprint: fingerprint(&g.sign_key),
         })])
     }
 
@@ -734,6 +739,7 @@ impl Secure {
             return;
         }
         let user = p.user.clone();
+        let inviter = self.reachable_admin();
         if self.keys.is_none() {
             let member = Member {
                 device_id: self.me.clone(),
@@ -754,7 +760,13 @@ impl Secure {
         }
         self.pending_invite = None;
         tracing::info!(user = %user, "invitation terminée : personne certifiée");
-        fx.push(Effect::Emit(Event::Joined { user }));
+        fx.push(Effect::Emit(Event::Joined { user, inviter }));
+    }
+
+    fn reachable_admin(&self) -> Option<UserId> {
+        let admin = self.directory.admin_id()?;
+        let person = self.people.iter().find(|p| &p.id == admin)?;
+        (!person.devices.is_empty()).then(|| admin.clone())
     }
 
     pub fn next_entry(&self, what: &Publish) -> Result<NextEntry, ClientError> {
@@ -1251,6 +1263,26 @@ impl Secure {
             self.keyring.save_uploads(&uploads).map_err(keyring_err)?;
         }
         Ok(())
+    }
+
+    pub fn keep_sent(&self, source_id: &str) -> Result<(), ClientError> {
+        let upload = self.uploads_of(source_id)?.into_iter().next().ok_or_else(|| {
+            ClientError::Invalid("aucun envoi en cours pour ce fichier".to_owned())
+        })?;
+        let now = OffsetDateTime::now_utc();
+        let Some(stored) = stored_from_body(
+            Ulid::generate(),
+            self.me.clone(),
+            now,
+            now,
+            upload.meta.body(),
+            Origin::default(),
+        ) else {
+            return Ok(());
+        };
+        let mut files = self.keyring.load_files().map_err(keyring_err)?;
+        add_offer(&mut files, stored, now);
+        self.keyring.save_files(&files).map_err(keyring_err)
     }
 
     pub fn sponsor(

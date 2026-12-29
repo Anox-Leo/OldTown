@@ -12,7 +12,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use ot_core::{
     BlobId, Client, ClientConfig, ContentKind, Dedup, DeviceId, Event, Events, FileInfo, GroupInfo,
-    Identity, Origin, OutgoingAttachment, OutgoingPost, Person, Received, ReceivedOtp, TlsRoots,
+    Identity, Keyring as _, Origin, OutgoingAttachment, OutgoingPost, Person, Received,
+    ReceivedOtp, TlsRoots,
 };
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
@@ -160,7 +161,7 @@ enum GroupCommand {
         #[arg(long)]
         force: bool,
     },
-    #[command(about = "Affiche l'époque, les membres et les empreintes de leurs clés")]
+    #[command(about = "Affiche l'époque, le réseau, les membres et les empreintes de leurs clés")]
     Show,
     #[command(about = "Tire une nouvelle clé de groupe et l'envoie aux membres restants")]
     Rotate {
@@ -257,7 +258,7 @@ enum OnOff {
 #[derive(Subcommand)]
 enum InviteCommand {
     #[command(
-        about = "Rejoint OldTown avec le code (`ot2-…`) ou le lien (`oldtown://invite?…`) reçu de l'admin, comme premier appareil de sa personne"
+        about = "Rejoint OldTown avec le code (`ot2-…`) ou le lien (`https://…/i/#…` ou `oldtown://invite?…`) reçu de l'admin, comme premier appareil de sa personne"
     )]
     Join {
         #[arg(help = "Code ou lien d'invitation")]
@@ -265,7 +266,7 @@ enum InviteCommand {
         #[arg(help = "Nom de cet appareil")]
         #[arg(long)]
         name: String,
-        #[arg(help = "URL du relais (déjà dans un lien `oldtown://invite?…`)")]
+        #[arg(help = "URL du relais (déjà dans un lien d'invitation)")]
         #[arg(long)]
         server: Option<String>,
         #[arg(help = "Repart de zéro si cet appareil est déjà enregistré")]
@@ -281,7 +282,7 @@ enum AdminCommand {
     )]
     Init,
     #[command(
-        about = "Invite une personne : affiche le code (et le QR), puis attend sa demande pour la certifier. Ctrl-C : l'invitation reste valable, un prochain `ot listen` ici la mènera à son terme"
+        about = "Invite une personne : affiche le lien (et son QR code), puis attend sa demande pour la certifier. Ctrl-C : l'invitation reste valable, un prochain `ot listen` ici la mènera à son terme"
     )]
     Invite {
         #[arg(help = "Nom de la personne")]
@@ -719,10 +720,10 @@ fn print_event(event: &Event, names: &Names, json: bool, offset: UtcOffset) -> R
         Event::KeysChanged { user } => {
             eprintln!("⚠ {} a de nouvelles clés (réinvitée ?)", names.user(user))
         }
-        Event::PersonJoined { name, device_name, fingerprint, .. } => {
-            eprintln!("« {name} » a rejoint OldTown ({device_name}, empreinte {fingerprint})")
+        Event::PersonJoined { name, device_name, .. } => {
+            eprintln!("« {name} » a rejoint OldTown ({device_name})")
         }
-        Event::Joined { user } => eprintln!("invitation acceptée : personne {user} certifiée"),
+        Event::Joined { user, .. } => eprintln!("invitation acceptée : personne {user} certifiée"),
         Event::InviteFailed { reason } => eprintln!("⚠ invitation : {reason}"),
         Event::Read { .. } | Event::Profile { .. } | Event::UpdateOffered { .. } => {}
         Event::Message(m) => {
@@ -1233,6 +1234,10 @@ fn group_show(home: &Home) -> Result<()> {
         "Époque {}  clé {}  roster v{}",
         group.epoch, group.key_fingerprint, group.roster_version
     );
+    if let Some(anchor) = home.keyring().load_directory()?.anchor {
+        let anchor: String = anchor.iter().map(|b| format!("{b:02x}")).collect();
+        println!("Réseau {anchor}");
+    }
     for m in &group.members {
         let this = if m.device_id == me { "  (cet appareil)" } else { "" };
         println!(
@@ -1414,7 +1419,7 @@ async fn group_received(events: &mut Events) -> Result<u32> {
 async fn service_received(events: &mut Events) -> Result<ot_core::UserId> {
     loop {
         match events.next().await {
-            Some(Event::Joined { user }) => return Ok(user),
+            Some(Event::Joined { user, .. }) => return Ok(user),
             Some(Event::InviteFailed { reason }) => {
                 bail!("bienvenue de l'admin refusée : {reason}")
             }

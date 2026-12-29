@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="342" height="238" viewBox="0 0 342 238">
+<style>
+  :root { --ciel: #161a2e; --loin: #1d2238; --papier: #faf7f2; --encre: #232841; }
+  @media (prefers-color-scheme: light) { :root { --ciel: #f3eee6; --loin: #e8e1d6; --papier: #ffffff; } }
+  text { font-family: 'DM Sans', system-ui, sans-serif; }
+</style>
+<rect x="0" y="0" width="342" height="238" rx="0" fill="var(--ciel)"/>
+<path d="M222 238V97.94A67.81 67.81 0 0 1 274 32A67.81 67.81 0 0 1 326 97.94V238Z" fill="var(--loin)"/>
+<circle cx="54" cy="176" r="24" fill="#c4534f"/>
+<circle cx="54" cy="171" r="6" fill="#ffffff"/>
+<path d="M42 189V187A7 7 0 0 1 49 180H59A7 7 0 0 1 66 187V189Z" fill="#ffffff"/>
+<path d="M98 178L84 200H116Z" fill="var(--papier)"/>
+<rect x="94" y="34" width="194" height="166" rx="22" fill="var(--papier)"/>
+<text x="191" y="70" font-size="18" fill="var(--encre)" text-anchor="middle" font-weight="600">Rejoins-moi !</text>
+<rect x="129" y="90" width="124" height="84.32" rx="12.4" fill="#d27443"/>
+<path d="M132.72 98.68Q137.68 90 143.88 90H238.12Q244.32 90 249.28 98.68L198.44 137.22Q191 143.96 183.56 137.22Z" fill="#b4552a"/>
+<circle cx="191" cy="137.22" r="21.08" fill="#161a2e"/>
+<path fill-rule="evenodd" fill="#e39c75" transform="translate(180.46 125.07) scale(0.23) translate(-18 -21.66)" d="M18 118V80A60 60 0 0 1 64 21.66A60 60 0 0 1 110 80V118zM26 118V80A52 52 0 0 1 64 29.92A52 52 0 0 1 102 80V118zM32 118V80A46 46 0 0 1 64 36.18A46 46 0 0 1 96 80V118zM40 110V86A21 21 0 0 1 50.5 67.81A21 21 0 0 1 61 86V110zM67 110V86A21 21 0 0 1 77.5 67.81A21 21 0 0 1 88 86V110z"/>
+</svg>

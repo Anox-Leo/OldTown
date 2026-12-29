@@ -3,8 +3,8 @@
 Cœur client réutilisé par la CLI et l'appli Android (via `ot-ffi`, étape 3),
 et, sans sa partie réseau, par l'extension Chrome (via `ot-wasm`, étape 4,
 note 0023) : identité, connexion au relais, authentification, reconnexion
-avec backoff, file d'envoi, dédoublonnage ; à partir de l'étape 2,
-chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
+avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
+(en s'appuyant sur `ot-crypto`).
 
 - **Fonction `net`** (par défaut) : `Client`, `redeem_pairing`, TLS, les
   transferts de fichiers (`transfer.rs`, `http.rs`, client `hyper`), et les
@@ -29,6 +29,16 @@ chiffrement, roster et appairage (en s'appuyant sur `ot-crypto`).
   0022) : `pair_offer` côté nouvel appareil, `sponsor` côté parrain (trame
   `pair_register`, réponse en schéma `0x04`). Formats texte des QR et
   classement texte/lien dans `uri.rs`.
+- Lien d'invitation (note 0092, `uri.rs`) : `InviteUri::link` (`https`, la
+  page `INVITE_PAGE`) et `encode` (`oldtown://invite`), même requête ;
+  `find` le cherche dans un message entier. Les prénoms ne sont pas signés
+  (`is_shown_name` : affichage seulement) ; `Event::Joined.inviter` vient
+  de l'annuaire vérifié. Cas partagés avec la page :
+  `apps/shared/invite-links.json`.
+- Réseaux connus (`uri.rs`) : `KNOWN_NETWORKS`, ancres acceptées par
+  l'appli, l'extension et la page (`apps/shared/known-networks.json`) ;
+  vide, toutes. Le cœur et la CLI ne filtrent pas : c'est aux ponts
+  (`ot-ffi`, `ot-wasm`) de le faire avec `is_known_network`.
 - Livraison au moins une fois : un message n'est acquitté qu'après avoir été
   remis à l'appli (ou rejeté définitivement, ou mis en quarantaine dans le
   `Keyring`), et `Dedup` écarte les doublons.

@@ -11,8 +11,9 @@ mod types;
 pub use client::OtClient;
 pub use files::{FileItem, FileSink, FileSource, PostAttachment, TransferListener};
 pub use local::{
-    clear_history, device_state, forget_device, group_snapshot, history, invite_pending, join,
-    join_invite, mark_opened, opened, profile_photos, set_file_uri, set_server_url, update_state,
+    clear_history, device_state, forget_device, group_snapshot, history, is_pending_invite, join,
+    join_invite, mark_opened, opened, pending_invite, profile_photos, set_file_uri, set_server_url,
+    update_state,
 };
 pub use types::*;
 
@@ -52,17 +53,35 @@ pub fn core_version() -> String {
 
 #[uniffi::export]
 pub fn classify_qr(text: String) -> QrKind {
-    if let Ok(uri) = ot_core::PairUri::parse(&text) {
+    match classify_any_network(&text) {
+        QrKind::Invite { code, .. } if !in_known_network(&code) => {
+            QrKind::Invalid { reason: "invitation d'un autre réseau".into() }
+        }
+        kind => kind,
+    }
+}
+
+pub(crate) fn in_known_network(code: &str) -> bool {
+    ot_core::crypto::InviteCode::parse(code).is_ok_and(|code| ot_core::is_known_network(&code))
+}
+
+fn classify_any_network(text: &str) -> QrKind {
+    if let Ok(uri) = ot_core::PairUri::parse(text) {
         return QrKind::Join { server_url: uri.server_url, code: uri.code };
     }
-    match ot_core::InviteUri::parse(&text) {
-        Ok(uri) => return QrKind::Invite { server_url: uri.server_url, code: uri.code },
-        Err(e) if text.trim().starts_with(ot_core::INVITE_URI_PREFIX) => {
-            return QrKind::Invalid { reason: e.to_string() };
+    match ot_core::InviteUri::find(text) {
+        Ok(Some(uri)) => {
+            return QrKind::Invite {
+                server_url: uri.server_url,
+                code: uri.code,
+                host: uri.host,
+                guest: uri.guest,
+            };
         }
-        Err(_) => {}
+        Ok(None) => {}
+        Err(e) => return QrKind::Invalid { reason: e.to_string() },
     }
-    match ot_core::PairingOffer::parse(&text) {
+    match ot_core::PairingOffer::parse(text) {
         Ok(offer) => QrKind::Sponsor { name: offer.name, device_id: offer.device_id.to_string() },
         Err(e) if text.trim().starts_with(ot_core::OFFER_PREFIX) => {
             QrKind::Invalid { reason: e.to_string() }
@@ -72,6 +91,12 @@ pub fn classify_qr(text: String) -> QrKind {
         }
         Err(_) => QrKind::Unknown,
     }
+}
+
+#[uniffi::export]
+pub fn invite_page_host() -> String {
+    let page = ot_core::INVITE_PAGE;
+    page.split('/').nth(2).unwrap_or_default().to_owned()
 }
 
 #[uniffi::export]

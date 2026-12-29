@@ -29,11 +29,13 @@
     <string name="transfer_down">Réception de %1$s</string>
     <string name="transfer_up_failed">Envoi de %1$s interrompu</string>
     <string name="transfer_down_failed">Réception de %1$s interrompue</string>
-    <string name="transfer_retry_hint">Touchez pour réessayer.</string>
+    <string name="transfer_retry_hint">Cliquez pour réessayer.</string>
     <string name="action_retry">Réessayer</string>
     <string name="action_cancel">Annuler</string>
     <string name="channel_people">Autres personnes</string>
     <string name="channel_people_desc">Messages des autres personnes et des services, et arrivées des personnes invitées.</string>
     <string name="person_joined_title">%1$s a rejoint OldTown</string>
-    <string name="person_joined_text">Depuis %1$s. Empreinte à comparer de vive voix : %2$s</string>
+    <string name="person_joined_text">Depuis %1$s</string>
+    <string name="welcomed_title">%1$s vous a accueilli</string>
+    <string name="welcomed_title_unknown">Vous avez rejoint OldTown</string>
 </resources>

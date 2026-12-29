@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="524" viewBox="0 0 390 524">
+<style>
+  :root { --ciel: #161a2e; --loin: #1d2238; --sol: #232841; --mur: #2a2f4f; --eteint: #0f1120; --trace: #8a90ab; --papier: #faf7f2; --fg: #eeecf3; --allume: #d27443; --encre: #232841; }
+  @media (prefers-color-scheme: light) { :root { --ciel: #f3eee6; --loin: #e8e1d6; --sol: #dcd3c6; --mur: #232841; --eteint: #0f1120; --trace: #6b6577; --papier: #ffffff; --fg: #232841; } }
+  text { font-family: 'DM Sans', system-ui, sans-serif; }
+</style>
+<rect x="0" y="0" width="390" height="524" rx="0" fill="var(--ciel)"/>
+<path d="M192 490V290.72A52.16 52.16 0 0 1 232 240A52.16 52.16 0 0 1 272 290.72V490Z" fill="var(--loin)"/>
+<path d="M211.6 358V323.64A17.6 17.6 0 0 1 220.4 308.4A17.6 17.6 0 0 1 229.2 323.64V358Z" fill="var(--eteint)"/>
+<path d="M234.8 358V323.64A17.6 17.6 0 0 1 243.6 308.4A17.6 17.6 0 0 1 252.4 323.64V358Z" fill="var(--eteint)"/>
+<path d="M280 490V258.33A59.98 59.98 0 0 1 326 200A59.98 59.98 0 0 1 372 258.33V490Z" fill="var(--loin)"/>
+<path d="M302.54 318V278.49A20.24 20.24 0 0 1 312.66 260.96A20.24 20.24 0 0 1 322.78 278.49V318Z" fill="var(--eteint)"/>
+<path d="M329.22 318V278.49A20.24 20.24 0 0 1 339.34 260.96A20.24 20.24 0 0 1 349.46 278.49V318Z" fill="var(--eteint)"/>
+<path d="M376 490V330.72A52.16 52.16 0 0 1 416 280A52.16 52.16 0 0 1 456 330.72V490Z" fill="var(--loin)"/>
+<path d="M395.6 398V363.64A17.6 17.6 0 0 1 404.4 348.4A17.6 17.6 0 0 1 413.2 363.64V398Z" fill="var(--eteint)"/>
+<path d="M418.8 398V363.64A17.6 17.6 0 0 1 427.6 348.4A17.6 17.6 0 0 1 436.4 363.64V398Z" fill="var(--eteint)"/>
+<path d="M0 256H176V524H0Z" fill="var(--sol)"/>
+<rect x="0" y="490" width="390" height="34" rx="0" fill="var(--sol)"/>
+<path d="M22 256V155.94A67.81 67.81 0 0 1 74 90A67.81 67.81 0 0 1 126 155.94V256Z" fill="var(--mur)"/>
+<path d="M47.48 228V183.33A22.88 22.88 0 0 1 58.92 163.52A22.88 22.88 0 0 1 70.36 183.33V228Z" fill="var(--allume)"/>
+<path d="M77.64 228V183.33A22.88 22.88 0 0 1 89.08 163.52A22.88 22.88 0 0 1 100.52 183.33V228Z" fill="var(--allume)"/>
+<path d="M116 200C196 172 306 196 326 330" fill="none" stroke="var(--trace)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 12"/>
+<path d="M126 84L112 102H138Z" fill="var(--papier)"/>
+<rect x="122" y="52" width="212" height="50" rx="14" fill="var(--papier)"/>
+<text x="228" y="82.95" font-size="17" fill="var(--encre)" text-anchor="middle" font-weight="600">On déjeune dimanche ?</text>
+<rect x="204" y="160" width="112" height="76.16" rx="11.2" fill="#d27443"/>
+<path d="M207.36 167.84Q211.84 160 217.44 160H302.56Q308.16 160 312.64 167.84L266.72 202.65Q260 208.74 253.28 202.65Z" fill="#b4552a"/>
+<circle cx="260" cy="202.65" r="19.04" fill="#161a2e"/>
+<path fill-rule="evenodd" fill="#e39c75" transform="translate(250.48 191.67) scale(0.21) translate(-18 -21.66)" d="M18 118V80A60 60 0 0 1 64 21.66A60 60 0 0 1 110 80V118zM26 118V80A52 52 0 0 1 64 29.92A52 52 0 0 1 102 80V118zM32 118V80A46 46 0 0 1 64 36.18A46 46 0 0 1 96 80V118zM40 110V86A21 21 0 0 1 50.5 67.81A21 21 0 0 1 61 86V110zM67 110V86A21 21 0 0 1 77.5 67.81A21 21 0 0 1 88 86V110z"/>
+<path d="M270 490V389.94A67.81 67.81 0 0 1 322 324A67.81 67.81 0 0 1 374 389.94V490Z" fill="var(--mur)"/>
+<path d="M295.48 462V417.33A22.88 22.88 0 0 1 306.92 397.52A22.88 22.88 0 0 1 318.36 417.33V462Z" fill="var(--allume)"/>
+<path d="M325.64 462V417.33A22.88 22.88 0 0 1 337.08 397.52A22.88 22.88 0 0 1 348.52 417.33V462Z" fill="var(--allume)"/>
+<path d="M236 384L250 402H224Z" fill="var(--papier)"/>
+<rect x="28" y="352" width="212" height="50" rx="14" fill="var(--papier)"/>
+<text x="134" y="382.95" font-size="17" fill="var(--encre)" text-anchor="middle" font-weight="600">On déjeune dimanche ?</text>
+<text x="74" y="286" font-size="17" fill="var(--fg)" text-anchor="middle" font-weight="600">Vous</text>
+<text x="322" y="513" font-size="17" fill="var(--fg)" text-anchor="middle" font-weight="600">Alice</text>
+</svg>

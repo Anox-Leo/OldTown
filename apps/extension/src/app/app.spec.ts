@@ -10,10 +10,13 @@ import {
   RequestError,
   type StateView,
 } from '../shared/api';
+import { platform } from '../platform';
 import { detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
 import { BackgroundService, type Place } from './background.service';
+import { Drafts } from './draft';
+import { PanelService } from './panel';
 
 class FakeBackground {
   readonly state = signal<StateView | undefined>(undefined);
@@ -93,13 +96,16 @@ describe('App (popup)', () => {
     expect(render().textContent).toContain('Chargement');
   });
 
-  it('premier lancement : réglage du relais', () => {
+  it('premier lancement : seulement [Commencer]', () => {
     const el = render({ phase: 'unconfigured' });
-    expect(el.querySelector('#url')).toBeTruthy();
-    expect(el.textContent).toContain('Afficher un QR');
+    expect(el.textContent).toContain('Bienvenue dans OldTown');
+    expect([...el.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Commencer',
+    ]);
+    expect(el.querySelector('input')).toBeNull();
   });
 
-  it('QR inversé affiché pendant l’appairage', () => {
+  it('entrée commencée : renvoie à l’onglet, sans QR code dans la fenêtre', () => {
     const el = render({
       phase: 'pairing',
       device: { id: 'dev_x', name: 'Chrome Mac', serverUrl: 'wss://relais' },
@@ -110,8 +116,8 @@ describe('App (popup)', () => {
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       },
     });
-    expect(el.querySelector('app-qr svg')).toBeTruthy();
-    expect(el.textContent).toContain('Ajouter un appareil');
+    expect(el.querySelector('app-qr')).toBeNull();
+    expect(el.querySelector('button')?.textContent).toContain('Continuer');
   });
 
   it('dans le groupe : accueil, liste des conversations', () => {
@@ -688,6 +694,342 @@ const labels = (el: Element | null | undefined) =>
     .filter((b) => b.getAttribute('aria-label') !== 'Fermer')
     .map((b) => b.textContent?.trim());
 
+describe('volet de Firefox', () => {
+  let focus: (window: number) => void;
+
+  beforeEach(() => {
+    document.body.className = '';
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: (l: typeof focus) => (focus = l) },
+      },
+    });
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    vi.unstubAllGlobals();
+  });
+
+  const read = (bg: FakeBackground) => bg.sent.filter((r) => r.type === 'mark-read').length;
+
+  it('dit à l’arrière-plan, par son adresse, quelle conversation il montre', async () => {
+    const { fixture, el } = mount({});
+    expect(document.body.className).toBe('panel');
+    openChat(fixture, 'Bob');
+    expect(location.hash).toBe(`#${encodeURIComponent('user:usr_bob')}`);
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    expect(location.hash).toBe('');
+  });
+
+  it('un message n’est lu que si la fenêtre est devant', async () => {
+    const { bg, fixture } = mount({});
+    await settle(fixture);
+    focus(-1);
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(read(bg)).toBe(0);
+    focus(2);
+    await settle(fixture);
+    expect(read(bg)).toBe(0);
+    focus(1);
+    await settle(fixture);
+    expect(read(bg)).toBe(1);
+  });
+
+  it('zone de dépôt : affichée sur demande, retirée au retour ou à la fermeture', async () => {
+    const { bg, fixture, el } = mount({});
+    const panel = TestBed.inject(PanelService);
+    const zone = () => el.querySelector('.attach');
+    const show = () => {
+      bg.openChat.set('user:usr_bob');
+      panel.attaching.set(true);
+      fixture.detectChanges();
+    };
+    show();
+    expect(el.querySelector('header .name')?.textContent?.trim()).toBe('Bob');
+    expect(zone()?.textContent).toContain('Déposez un fichier ici');
+    expect(labels(zone())).toEqual(['Choisir un fichier']);
+    el.querySelector<HTMLButtonElement>('[aria-label="Fermer"]')?.click();
+    fixture.detectChanges();
+    expect(zone()).toBeNull();
+    show();
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    expect(zone()).toBeNull();
+  });
+});
+
+describe('brouillons', () => {
+  const field = (el: HTMLElement) => el.querySelector<HTMLTextAreaElement>('.composer textarea');
+  const back = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('[aria-label="Retour"]')?.click();
+  const phone = {
+    device_id: 'dev_tel',
+    name: 'Téléphone',
+    sign_fingerprint: '',
+    exchange_fingerprint: '',
+    added_epoch: 1,
+  };
+  const group = { epoch: 1, key_fingerprint: '', roster_version: 1, members: [phone] };
+
+  async function write(fixture: Parameters<typeof settle>[0], el: HTMLElement, text: string) {
+    await settle(fixture);
+    const area = field(el);
+    if (!area) throw new Error('champ absent');
+    area.value = text;
+    area.dispatchEvent(new Event('input'));
+    await settle(fixture);
+  }
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    vi.unstubAllGlobals();
+  });
+
+  it('volet : chaque conversation garde le sien, même quand on en change dehors', async () => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+    const { bg, fixture, el } = mount({ group });
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    TestBed.inject(Drafts)
+      .of('user:usr_bob')
+      .add([new File(['x'], 'plan.pdf')]);
+    bg.openChat.set('dev_tel');
+    fixture.detectChanges();
+    await settle(fixture);
+    expect(el.querySelector('header .name')?.textContent?.trim()).toBe('Téléphone');
+    expect(field(el)?.value).toBe('');
+    expect(el.querySelector('.pend')).toBeNull();
+    back(el);
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(field(el)?.value).toBe('pour Bob');
+    expect(el.querySelectorAll('.pend').length).toBe(1);
+  });
+
+  it('popup : revenir à la liste efface le brouillon, comme avant', async () => {
+    const { fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    back(el);
+    fixture.detectChanges();
+    openChat(fixture, 'Bob');
+    await settle(fixture);
+    expect(field(el)?.value).toBe('');
+  });
+
+  it('volet : l’appareil oublié, il ne montre plus aucune conversation', async () => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+    const { bg, fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    await write(fixture, el, 'pour Bob');
+    expect(location.hash).toBe(`#${encodeURIComponent('user:usr_bob')}`);
+    bg.state.update((s) => s && { ...s, phase: 'unconfigured' });
+    fixture.detectChanges();
+    expect(location.hash).toBe('');
+    expect(TestBed.inject(Drafts).of('user:usr_bob').text()).toBe('');
+  });
+
+  it('le trombone ouvre le sélecteur de fichiers', () => {
+    const { fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    const picked = vi.fn();
+    el.querySelector('input[type="file"]')?.addEventListener('click', picked);
+    el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]')?.click();
+    expect(picked).toHaveBeenCalledOnce();
+  });
+});
+
+describe('envoi d’un brouillon', () => {
+  const BOB = 'user:usr_bob';
+  const phone = {
+    device_id: 'dev_tel',
+    name: 'Téléphone',
+    sign_fingerprint: '',
+    exchange_fingerprint: '',
+    added_epoch: 1,
+  };
+  const group = { epoch: 1, key_fingerprint: '', roster_version: 1, members: [phone] };
+  const refused = new RequestError('refusé', 'not_linked');
+  const names = (channel: string) =>
+    TestBed.inject(Drafts)
+      .of(channel)
+      .files()
+      .map((f) => f.file.name);
+  const textOf = (channel: string) => TestBed.inject(Drafts).of(channel).text();
+  const posts = (bg: FakeBackground) => bg.sent.filter((r) => r.type === 'send-post');
+
+  function slowDisk() {
+    let release = (): void => undefined;
+    const written = new Promise<void>((resolve) => (release = resolve));
+    const write = () => written;
+    const createWritable = async () => ({
+      write,
+      close: async () => undefined,
+      abort: async () => undefined,
+    });
+    const getFileHandle = async () => ({ createWritable });
+    const directory = { getFileHandle, getDirectoryHandle: async () => directory };
+    const storage = { getDirectory: async () => directory };
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: storage });
+    return release;
+  }
+
+  async function preparing(fail: FakeBackground['fail'] = {}) {
+    const release = slowDisk();
+    const app = mount({ group });
+    app.bg.fail = fail;
+    openChat(app.fixture, 'Bob');
+    const draft = TestBed.inject(Drafts).of(BOB);
+    draft.text.set('le toit');
+    draft.add([new File(['x'], 'a.pdf')]);
+    await settle(app.fixture);
+    enter(app.el);
+    await settle(app.fixture);
+    expect(draft.busy()).toBe(true);
+    const done = async () => {
+      release();
+      await vi.waitFor(() => expect(draft.busy()).toBe(false));
+      await settle(app.fixture);
+    };
+    const show = async (channel: string) => {
+      app.bg.openChat.set(channel);
+      await settle(app.fixture);
+    };
+    return { ...app, draft, done, show };
+  }
+
+  const enter = (el: HTMLElement) =>
+    el
+      .querySelector('.composer textarea')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+
+  beforeEach(() => {
+    history.replaceState(null, '', '/panel.html');
+    vi.stubGlobal('chrome', {
+      windows: {
+        getCurrent: async () => ({ id: 1, focused: true }),
+        onFocusChanged: { addListener: () => undefined },
+      },
+    });
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    history.replaceState(null, '', '/');
+    document.body.className = '';
+    Reflect.deleteProperty(navigator, 'storage');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('changer de conversation pendant la préparation ne change pas le destinataire', async () => {
+    const { bg, done, show } = await preparing();
+    await show('dev_tel');
+    TestBed.inject(Drafts).of('dev_tel').text.set('autre chose');
+    await done();
+    expect(posts(bg)).toMatchObject([{ to: BOB, text: 'le toit', files: [{ name: 'a.pdf' }] }]);
+    expect([textOf(BOB), names(BOB)]).toEqual(['', []]);
+    expect(textOf('dev_tel')).toBe('autre chose');
+  });
+
+  it('refusé après un changement de conversation, tout revient à la sienne', async () => {
+    const { el, done, show } = await preparing({ 'send-post': refused });
+    await show('dev_tel');
+    await done();
+    expect([textOf('dev_tel'), names('dev_tel')]).toEqual(['', []]);
+    expect(el.querySelector('.composer app-error-state')).toBeNull();
+    await show(BOB);
+    expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf']]);
+    expect(el.querySelector('.composer app-error-state')).not.toBeNull();
+  });
+
+  it('refusé, l’envoi revient devant ce qui s’est ajouté pendant la préparation', async () => {
+    const { draft, done } = await preparing({ 'send-post': refused });
+    draft.add([new File(['x'], 'b.pdf')]);
+    await done();
+    expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf', 'b.pdf']]);
+  });
+
+  it('un texte remis par la popup pendant la préparation attend le prochain envoi', async () => {
+    const { bg, draft, done } = await preparing();
+    draft.append('la cave');
+    draft.add([new File(['x'], 'b.pdf')]);
+    await done();
+    expect(posts(bg)).toMatchObject([{ text: 'le toit', files: [{ name: 'a.pdf' }] }]);
+    expect([textOf(BOB), names(BOB)]).toEqual(['la cave', ['b.pdf']]);
+  });
+
+  it('Entrée deux fois : un seul envoi', async () => {
+    const { bg, fixture, el, done } = await preparing();
+    enter(el);
+    await settle(fixture);
+    await done();
+    expect(posts(bg)).toHaveLength(1);
+  });
+
+  it('trombone cliqué deux fois dans la popup : une seule remise', async () => {
+    let given = (): void => undefined;
+    const give = vi.fn(() => new Promise<void>((resolve) => (given = resolve)));
+    vi.spyOn(platform, 'filePanel').mockReturnValue(give);
+    const { bg, fixture, el } = mount({});
+    openChat(fixture, 'Bob');
+    TestBed.inject(Drafts).of(BOB).text.set('le toit');
+    const clip = el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]');
+    clip?.click();
+    clip?.click();
+    enter(el);
+    expect(give.mock.calls).toEqual([[{ channel: BOB, text: 'le toit', files: [] }]]);
+    expect(bg.sent.filter((r) => r.type === 'send')).toEqual([]);
+    given();
+    await vi.waitFor(() => expect(TestBed.inject(Drafts).of(BOB).busy()).toBe(false));
+  });
+});
+
+describe('collage dans la conversation', () => {
+  function paste(files: File[], text = '') {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(event, { clipboardData: { files, getData: () => text } });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('une image est jointe, du texte se colle comme avant', () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x' }));
+    const { fixture, el } = mount({});
+    const image = new File(['x'], 'image.png', { type: 'image/png' });
+    expect(paste([image])).toBe(false);
+    openChat(fixture, 'Bob');
+    expect(paste([], 'bonjour')).toBe(false);
+    expect(paste([image], 'A1\tB1')).toBe(false);
+    expect(el.querySelector('.pend')).toBeNull();
+    expect(paste([image])).toBe(true);
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.pend').length).toBe(1);
+  });
+});
+
 describe('erreurs de la popup (J4)', () => {
   it('coupure courte : rien ; longue : une bannière avec Réessayer, sans Tailscale', () => {
     const short = mount({ connection: 'offline', connectionError: 'connexion : délai dépassé' });
@@ -822,5 +1164,110 @@ describe('erreurs de la popup (J4)', () => {
       blobId: 'blob_a.jpg',
     });
     expect(bg.sent).toContainEqual({ type: 'retry-upload', path: 'outgoing/x' });
+  });
+
+  it('photo pas encore copiée ici : un bouton au centre récupère l’original sur place', () => {
+    const file = {
+      blobId: 'blob_loin',
+      name: 'loin.jpg',
+      mime: 'image/jpeg',
+      size: 1_000,
+      thumb: 'UklGRg==',
+    };
+    const post: Item = {
+      msgId: 'recu',
+      from: 'dev_bob',
+      fromName: 'Téléphone de Bob',
+      fromUser: 'usr_bob',
+      createdAt: new Date().toISOString(),
+      kind: 'post',
+      body: '',
+      to: ['dev_me'],
+      files: [file],
+    };
+    const { bg, fixture, el } = mount({}, [post]);
+    openChat(fixture, 'Bob');
+    const list = el.querySelector('.messages') as HTMLElement;
+    list.scrollTop = 7;
+    const button = el.querySelector<HTMLButtonElement>('.tile') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Télécharger loin.jpg');
+    expect(button.querySelector('.fetch app-icon')).not.toBeNull();
+    button.click();
+    button.click();
+    fixture.detectChanges();
+    expect(button.querySelector('.fetch')?.textContent?.trim()).toBe('0 %');
+    expect(bg.sent.filter((r) => r.type === 'retry-download')).toEqual([
+      { type: 'retry-download', msgId: 'recu', blobId: 'blob_loin' },
+    ]);
+    bg.items.set([{ ...post, files: [{ ...file, cached: true }] }]);
+    fixture.detectChanges();
+    expect(button.querySelector('.fetch')).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('loin.jpg');
+    expect(button.querySelector('.original')).not.toBeNull();
+    expect(list.scrollTop).toBe(7);
+  });
+
+  it('photos : l’original dès qu’il est copié ici, sinon la vignette', async () => {
+    const thumb = 'UklGRg==';
+    const photo = (name: string, over: Partial<NonNullable<Item['file']>> = {}) => ({
+      blobId: `blob_${name}`,
+      name,
+      mime: 'image/jpeg',
+      size: 1_000,
+      thumb,
+      ...over,
+    });
+    const post = (msgId: string, over: Partial<Item>): Item => ({
+      msgId,
+      from: 'dev_bob',
+      fromName: 'Téléphone de Bob',
+      fromUser: 'usr_bob',
+      createdAt: new Date().toISOString(),
+      kind: 'post',
+      body: '',
+      to: ['dev_me'],
+      ...over,
+    });
+    const { fixture, el } = mount({}, [
+      post('recu', {
+        files: [
+          photo('ici.jpg', { cached: true }),
+          photo('loin.jpg'),
+          photo('a.heic', { cached: true, mime: 'image/heic' }),
+        ],
+      }),
+      post('envoye', {
+        from: 'dev_me',
+        fromUser: undefined,
+        toUser: 'usr_bob',
+        outgoing: true,
+        files: [photo('gardee.jpg', { cached: true }), photo('ancienne.jpg')],
+      }),
+    ]);
+    openChat(fixture, 'Bob');
+    const tile = (name: string) =>
+      el.querySelector<HTMLButtonElement>(`.tile[aria-label="${name}"]`) as HTMLButtonElement;
+    const sources = (name: string) =>
+      [...tile(name).querySelectorAll('img')].map((i) => i.getAttribute('src'));
+    const small = `data:image/webp;base64,${thumb}`;
+    expect(sources('ici.jpg')).toEqual([small, 'f/blob_ici.jpg/ici.jpg']);
+    expect(sources('Télécharger loin.jpg')).toEqual([small]);
+    expect(sources('a.heic')).toEqual([small]);
+    expect(sources('gardee.jpg')).toEqual([small, 'f/blob_gardee.jpg/gardee.jpg']);
+    expect(tile('gardee.jpg').disabled).toBe(false);
+    expect(tile('ancienne.jpg').disabled).toBe(true);
+
+    const original = tile('ici.jpg').querySelector('.original') as HTMLImageElement;
+    let decoded = () => undefined as void;
+    original.decode = () => new Promise((resolve) => (decoded = resolve));
+    original.dispatchEvent(new Event('load'));
+    tile('gardee.jpg').querySelector('.original')?.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(sources('ici.jpg')).toEqual([small, 'f/blob_ici.jpg/ici.jpg']);
+    decoded();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(sources('ici.jpg')).toEqual(['f/blob_ici.jpg/ici.jpg']);
+    expect(sources('gardee.jpg')).toEqual([small]);
   });
 });

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.SectionLabel
 import dev.oldtown.android.ui.components.TopBar
+import dev.oldtown.android.ui.components.icon
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtShapes
 import dev.oldtown.core.OtException
@@ -108,8 +111,33 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
         }
     }
 
-    fun renameFailed(device: PersonDevice, name: String, failed: UserError) = RowError(device.deviceId, failed) {
-        act(device, ErrorPlace.DEVICE) { RelayHub.client(context).renameDevice(device.deviceId, name) }
+    fun save(device: PersonDevice, edit: DeviceEdit, onTaken: () -> Unit) {
+        var left = edit
+        val send: suspend () -> Unit = {
+            val client = RelayHub.client(context)
+            saveEdit(
+                left,
+                rename = { client.renameDevice(device.deviceId, it) },
+                categorize = { client.updateDevice(device.deviceId, it.wire, null, null) },
+                onLeft = { left = it },
+            )
+        }
+        busy = true
+        error = null
+        scope.launch {
+            var taken = false
+            val failed = attempt(ErrorContext(ErrorPlace.DEVICE, admin = hub.isAdmin, name = device.name)) {
+                try {
+                    send()
+                    RelayHub.refreshPeople(context)
+                } catch (_: OtException.NameTaken) {
+                    taken = true
+                }
+            }
+            if (taken) onTaken() else pending = null
+            error = failed?.let { RowError(device.deviceId, it) { act(device, ErrorPlace.DEVICE, send) } }
+            busy = false
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -147,10 +175,10 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
                     }
                 }
                 if (strangers.isNotEmpty()) {
-                    SectionLabel("Inconnus du groupe")
+                    SectionLabel("Appareils inconnus")
                     Column(Modifier.fillMaxWidth().clip(OtShapes.card).background(Ot.colors.groupedCard)) {
                         for (d in strangers) {
-                            PlainRow(d.name, "Sur le relais, hors du groupe", DeviceKind.UNKNOWN, d.deviceId) {}
+                            PlainRow(d.name, "Pas dans vos appareils", DeviceKind.UNKNOWN, d.deviceId) {}
                         }
                     }
                 }
@@ -182,27 +210,13 @@ fun MyDevicesScreen(hub: HubState, onBack: () -> Unit, open: (Screen) -> Unit) {
             pending = null
             act(p.device, ErrorPlace.REMOVE_DEVICE) { RelayHub.client(context).removeDevice(p.device.deviceId) }
         }
-        is Pending.Rename -> RenameDialog(p.device, devices, onDismiss = { pending = null }) { name, taken ->
-            scope.launch {
-                try {
-                    RelayHub.client(context).renameDevice(p.device.deviceId, name)
-                    RelayHub.refreshPeople(context)
-                    pending = null
-                } catch (_: OtException.NameTaken) {
-                    taken()
-                } catch (e: OtException) {
-                    pending = null
-                    error = renameFailed(p.device, name, userError(e, ErrorContext(ErrorPlace.DEVICE, admin = hub.isAdmin)))
-                } catch (e: TimeoutCancellationException) {
-                    pending = null
-                    error = renameFailed(
-                        p.device,
-                        name,
-                        userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.DEVICE, admin = hub.isAdmin), e.message),
-                    )
-                }
-            }
-        }
+        is Pending.Rename -> RenameDialog(
+            p.device,
+            devices,
+            categories = hub.me != null,
+            busy = busy,
+            onDismiss = { if (!busy) pending = null },
+        ) { edit, taken -> save(p.device, edit, taken) }
     }
 }
 
@@ -365,25 +379,29 @@ internal fun Confirm(
 private fun RenameDialog(
     device: PersonDevice,
     devices: List<PersonDevice>,
+    categories: Boolean,
+    busy: Boolean,
     onDismiss: () -> Unit,
-    onRename: (name: String, taken: () -> Unit) -> Unit,
+    onSave: (edit: DeviceEdit, taken: () -> Unit) -> Unit,
 ) {
     val c = Ot.colors
     var field by remember { mutableStateOf(TextFieldValue(device.name, TextRange(0, device.name.length))) }
+    var category by remember { mutableStateOf(categoryOf(device)) }
     var takenByRelay by remember { mutableStateOf<String?>(null) }
     val name = field.text
-    val taken = nameTaken(name, devices, device.deviceId) || takenByRelay == name.trim()
+    val edit = deviceEdit(device, name, category)
+    val taken = edit?.name != null && (nameTaken(name, devices, device.deviceId) || takenByRelay == edit.name)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Confirm(
         title = "Renommer l'appareil",
         text = null,
-        confirm = "Renommer",
+        confirm = "Enregistrer",
         danger = false,
         onDismiss = onDismiss,
-        enabled = validDeviceName(name, device.name) && !taken,
+        enabled = edit != null && !taken && !busy,
         body = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicTextField(
                     value = field,
                     onValueChange = { field = it },
@@ -407,7 +425,32 @@ private fun RenameDialog(
                 if (taken) {
                     Text("Un autre de vos appareils porte déjà ce nom.", style = MaterialTheme.typography.bodySmall, color = c.dangerForeground)
                 }
+                if (categories) CategoryChoice(category) { category = it }
             }
         },
-    ) { onRename(name.trim()) { takenByRelay = name.trim() } }
+    ) { edit?.let { onSave(it) { takenByRelay = it.name } } }
+}
+
+@Composable
+private fun CategoryChoice(selected: Category?, onSelect: (Category) -> Unit) {
+    val c = Ot.colors
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        for (category in Category.entries) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(OtShapes.control)
+                    .selectable(selected = category == selected, role = Role.RadioButton, onClick = { onSelect(category) })
+                    .testTag("category-${category.wire}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Radio(category == selected)
+                Spacer(Modifier.width(12.dp))
+                Icon(category.kind.icon(), null, tint = c.muted, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(category.label, style = MaterialTheme.typography.bodyMedium, color = c.foreground)
+            }
+        }
+    }
 }

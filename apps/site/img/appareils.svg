@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="342" height="210" viewBox="0 0 342 210">
+<style>
+  :root { --ciel: #161a2e; --loin: #1d2238; --sol: #232841; --appareil: #2a2f4f; --verre: #0f1120; --trace: #8a90ab; --os: #2a2f4f; --allume: #d27443; }
+  @media (prefers-color-scheme: light) { :root { --ciel: #f3eee6; --loin: #e8e1d6; --sol: #dcd3c6; --appareil: #232841; --verre: #0f1120; --trace: #6b6577; --os: #8a90ab; } }
+</style>
+<rect x="0" y="0" width="342" height="210" rx="0" fill="var(--ciel)"/>
+<path d="M16 210V113.26A54.77 54.77 0 0 1 58 60A54.77 54.77 0 0 1 100 113.26V210Z" fill="var(--loin)"/>
+<path d="M118 210V92.33A59.98 59.98 0 0 1 164 34A59.98 59.98 0 0 1 210 92.33V210Z" fill="var(--loin)"/>
+<path d="M236 210V107.06A58.68 58.68 0 0 1 281 50A58.68 58.68 0 0 1 326 107.06V210Z" fill="var(--loin)"/>
+<rect x="0" y="188" width="342" height="22" rx="0" fill="var(--sol)"/>
+<rect x="48" y="66" width="170" height="108.8" rx="7.65" fill="var(--appareil)"/>
+<rect x="53.95" y="71.95" width="158.1" height="96.9" rx="3.4" fill="var(--verre)"/>
+<path fill-rule="evenodd" fill="var(--allume)" transform="translate(110.9 97.11) scale(0.48) translate(-18 -21.66)" d="M18 118V80A60 60 0 0 1 64 21.66A60 60 0 0 1 110 80V118zM26 118V80A52 52 0 0 1 64 29.92A52 52 0 0 1 102 80V118zM32 118V80A46 46 0 0 1 64 36.18A46 46 0 0 1 96 80V118zM40 110V86A21 21 0 0 1 50.5 67.81A21 21 0 0 1 61 86V110zM67 110V86A21 21 0 0 1 77.5 67.81A21 21 0 0 1 88 86V110z"/>
+<path d="M31 178.8H235V183.05Q235 188.15 228.2 188.15H37.8Q31 188.15 31 183.05Z" fill="var(--os)"/>
+<rect x="250" y="64" width="66" height="132" rx="10.56" fill="var(--appareil)"/>
+<rect x="255" y="69" width="56" height="122" rx="7.06" fill="var(--verre)"/>
+<path fill-rule="evenodd" fill="var(--allume)" transform="translate(266.5 112.18) scale(0.36) translate(-18 -21.66)" d="M18 118V80A60 60 0 0 1 64 21.66A60 60 0 0 1 110 80V118zM26 118V80A52 52 0 0 1 64 29.92A52 52 0 0 1 102 80V118zM32 118V80A46 46 0 0 1 64 36.18A46 46 0 0 1 96 80V118zM40 110V86A21 21 0 0 1 50.5 67.81A21 21 0 0 1 61 86V110zM67 110V86A21 21 0 0 1 77.5 67.81A21 21 0 0 1 88 86V110z"/>
+<path d="M134 56C150 16 262 10 282 54" fill="none" stroke="var(--trace)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 12"/>
+<rect x="178" y="8" width="56" height="38.08" rx="5.6" fill="#d27443"/>
+<path d="M179.68 11.92Q181.92 8 184.72 8H227.28Q230.08 8 232.32 11.92L209.36 29.32Q206 32.37 202.64 29.32Z" fill="#b4552a"/>
+<circle cx="206" cy="29.32" r="9.52" fill="#161a2e"/>
+<path fill-rule="evenodd" fill="#e39c75" transform="translate(201.24 23.84) scale(0.1) translate(-18 -21.66)" d="M18 118V80A60 60 0 0 1 64 21.66A60 60 0 0 1 110 80V118zM26 118V80A52 52 0 0 1 64 29.92A52 52 0 0 1 102 80V118zM32 118V80A46 46 0 0 1 64 36.18A46 46 0 0 1 96 80V118zM40 110V86A21 21 0 0 1 50.5 67.81A21 21 0 0 1 61 86V110zM67 110V86A21 21 0 0 1 77.5 67.81A21 21 0 0 1 88 86V110z"/>
+</svg>
