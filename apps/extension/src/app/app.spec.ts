@@ -1144,6 +1144,7 @@ describe('répondre et supprimer dans la conversation', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     still = calm;
     const { row, click, fixture } = chat();
+    row('m1').getBoundingClientRect = () => new DOMRect(0, -80, 300, 40);
     click(row('m2').querySelector('app-quote button'));
     expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior });
     expect(scrolled.mock.contexts[0]).toBe(row('m1'));
@@ -1152,6 +1153,13 @@ describe('répondre et supprimer dans la conversation', () => {
     vi.advanceTimersByTime(FOUND_MS);
     fixture.detectChanges();
     expect(row('m1').classList).not.toContain('found');
+  });
+
+  it('un message cité déjà visible se teinte sans que la liste bouge', () => {
+    const { row, click } = chat();
+    click(row('m2').querySelector('app-quote button'));
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(row('m1').classList).toContain('found');
   });
 
   it('en mode sélection, cliquer sur une citation coche sa ligne', () => {

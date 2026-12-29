@@ -199,7 +199,7 @@ describe(`sélection, ${family}`, () => {
     const title = 'Supprimer ce message ?';
     expect(await choices('Bob', mine)).toEqual({
       title,
-      choices: ['Annuler', 'Pour tous', 'Pour moi'],
+      choices: ['Annuler', 'Pour moi', 'Pour tous'],
     });
     expect(await choices('Bob', link)).toEqual({ title, choices: ['Annuler', 'Pour moi'] });
     const own = await sentTo(telephone, 'entre mes appareils');

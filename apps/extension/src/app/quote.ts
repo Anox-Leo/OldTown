@@ -59,7 +59,7 @@ export function quoteAuthor(
   },
   template: `
     @if (linked()) {
-      <button type="button" class="quote" title="Voir le message cité" (click)="jump.emit()">
+      <button type="button" class="quote" title="Voir le message" (click)="jump.emit()">
         <span class="author">{{ author() }}</span>
         <span class="excerpt">{{ text() }}</span>
       </button>
@@ -83,18 +83,19 @@ export function quoteAuthor(
       padding: 6px 9px;
       border: none;
       border-radius: var(--radius-control);
-      background: color-mix(in srgb, var(--fg) 8%, transparent);
-      color: var(--fg);
+      background: color-mix(in srgb, var(--screen) 60%, transparent);
+      color: var(--muted);
       font-size: var(--text-small);
       line-height: 1.35;
       text-align: left;
     }
     button.quote:hover {
-      background-color: color-mix(in srgb, var(--fg) 14%, transparent);
+      background-color: color-mix(in srgb, var(--screen) 85%, transparent);
     }
     .author {
       display: block;
       overflow: hidden;
+      color: var(--primary-text);
       font-weight: 600;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -137,12 +138,13 @@ export class QuoteComponent {
   styles: `
     :host {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       gap: 4px;
       min-width: 0;
-      padding: 4px 4px 4px 12px;
-      border-radius: var(--radius-control);
+      padding: 4px 4px 4px 14px;
+      border-radius: var(--radius-card);
       background: var(--grouped);
+      color: var(--muted);
       font-size: var(--text-small);
       line-height: 1.35;
     }
@@ -152,18 +154,15 @@ export class QuoteComponent {
       padding: 4px 0;
     }
     .author {
+      color: var(--primary-text);
+      font-weight: 600;
+    }
+    .author,
+    .excerpt {
       display: block;
       overflow: hidden;
-      font-weight: 600;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-    .excerpt {
-      display: -webkit-box;
-      overflow: hidden;
-      overflow-wrap: anywhere;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
     }
     button {
       display: inline-flex;

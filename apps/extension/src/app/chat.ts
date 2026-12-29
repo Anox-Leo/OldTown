@@ -83,7 +83,7 @@ import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
 import { preview } from './thumb';
 
-export const FOUND_MS = 1_500;
+export const FOUND_MS = 1_650;
 
 @Component({
   selector: 'app-chat',
@@ -582,12 +582,12 @@ export const FOUND_MS = 1_500;
     @media (prefers-reduced-motion: no-preference) {
       .msg.found:not(.picked) {
         background: none;
-        animation: found 1.5s;
+        animation: found 1.65s;
       }
     }
     @keyframes found {
-      0%,
-      50% {
+      9%,
+      64% {
         background: color-mix(in srgb, var(--primary) 22%, transparent);
       }
     }
@@ -1183,13 +1183,20 @@ export class ChatComponent {
   }
 
   protected jumpTo({ msgId }: Quote): void {
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.rows()
-      .row(msgId)
-      ?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    const row = this.rows().row(msgId);
+    if (row && !this.isWhole(row)) {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    }
     this.found.set(msgId);
     clearTimeout(this.foundTimer);
     this.foundTimer = setTimeout(() => this.found.set(undefined), FOUND_MS);
+  }
+
+  private isWhole(row: HTMLElement): boolean {
+    const list = this.list()?.nativeElement.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    return !!list && top >= list.top && bottom <= list.bottom;
   }
 
   protected isLeaving(item: Item): boolean {

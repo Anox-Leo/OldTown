@@ -99,7 +99,7 @@ const ICONS = {
     'M16 3.13a4 4 0 0 1 0 7.75',
   ],
   reply: ['M20 18v-2a4 4 0 0 0-4-4H4', 'm9 17-5-5 5-5'],
-  forward: ['m15 17 5-5-5-5', 'M4 18v-2a4 4 0 0 1 4-4h12'],
+  forward: ['m12 17 5-5-5-5', 'M2 18v-2a4 4 0 0 1 4-4h11', 'm17 17 5-5-5-5'],
 } as const;
 
 export type IconName = keyof typeof ICONS;

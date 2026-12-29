@@ -518,7 +518,7 @@ describe('sélection dans la conversation', () => {
     s.click(s.box('b1'));
     s.click(s.icon('Supprimer'));
     expect(s.find('dialog h2')?.textContent).toBe('Supprimer ce message ?');
-    expect(s.choices()).toEqual(['Annuler', 'Pour tous', 'Pour moi']);
+    expect(s.choices()).toEqual(['Annuler', 'Pour moi', 'Pour tous']);
     s.choose('Annuler');
     expect(s.find('dialog')).toBeNull();
     expect(s.count()).toBe('1');

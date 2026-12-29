@@ -108,7 +108,7 @@ export function forwardTargets(
                 [color]="t.color"
                 [initials]="initialsOf(t.name)"
                 [photo]="photoOfTarget(t.channel)"
-                [size]="40"
+                [size]="36"
               />
               <span class="name">{{ t.name }}</span>
               <span class="mark">
@@ -185,7 +185,7 @@ export function forwardTargets(
     h2 {
       margin: 10px 8px 4px;
       font-size: var(--text-small);
-      font-weight: 600;
+      font-weight: 500;
       color: var(--muted);
     }
     .target {
@@ -193,7 +193,7 @@ export function forwardTargets(
       align-items: center;
       gap: 12px;
       width: 100%;
-      padding: 8px;
+      padding: 10px 8px;
       border: none;
       border-radius: var(--radius-card);
       background: none;
@@ -212,7 +212,6 @@ export function forwardTargets(
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-weight: 600;
     }
     .mark {
       flex: none;

@@ -215,7 +215,7 @@ describe('composants des citations', () => {
     const button = find('app-quote button');
     expect(button?.textContent).toContain('Bob');
     expect(button?.textContent).toContain('On part à 8 h ?');
-    expect(button?.title).toBe('Voir le message cité');
+    expect(button?.title).toBe('Voir le message');
     button?.dispatchEvent(enter());
     button?.click();
     expect(host.jumped).toHaveBeenCalledOnce();

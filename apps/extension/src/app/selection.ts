@@ -255,10 +255,10 @@ export class SelectionBarComponent {
           @if (onlyHere()) {
             <button type="button" class="danger" (click)="choose(false)">Supprimer</button>
           } @else {
+            <button type="button" class="danger" (click)="choose(false)">Pour moi</button>
             @if (everyone()) {
               <button type="button" class="danger" (click)="choose(true)">Pour tous</button>
             }
-            <button type="button" class="danger" (click)="choose(false)">Pour moi</button>
           }
         </div>
       </div>
