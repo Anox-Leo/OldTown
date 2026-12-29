@@ -100,6 +100,7 @@ enum class ErrorPlace(val wire: String) {
     OPEN_FILE("open_file"),
     RECEIVE("receive"),
     PHOTO("photo"),
+    DELETE("delete"),
 }
 
 enum class ThisDevice(val wire: String) { PHONE("phone"), TABLET("tablet"), COMPUTER("computer") }
@@ -239,6 +240,7 @@ private fun failed(context: ErrorContext, cls: ErrorClass = ErrorClass.RETRY): U
         ErrorPlace.OPEN_FILE ->
             UserError(cls, ErrorDisplay.BRIEF, "Aucune application pour ouvrir ce fichier.", listOf(ErrorAction.SHARE))
         ErrorPlace.PHOTO -> onObject(cls, "Photo non enregistrée.", ErrorAction.RETRY)
+        ErrorPlace.DELETE -> UserError(cls, ErrorDisplay.BRIEF, "Suppression impossible : réessayez.")
         ErrorPlace.CONNECTION, ErrorPlace.RECEIVE -> NOTHING
     }
 }
@@ -287,6 +289,7 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
         ErrorKind.UNAVAILABLE -> when {
             isSend(place) || isTransfer(place) || place == ErrorPlace.CONNECTION -> waiting(context)
             place == ErrorPlace.AUTO_DOWNLOAD || place == ErrorPlace.RECEIVE -> NOTHING
+            place == ErrorPlace.DELETE -> failed(context)
             else -> onObject(ErrorClass.RETRY, "OldTown ne répond pas : réessayez.", ErrorAction.RETRY)
         }
         ErrorKind.DEVICE_REVOKED -> gesture("${capitalized(here)} n'a plus accès à OldTown.", listOf(ErrorAction.REINSTALL))
@@ -294,10 +297,10 @@ private fun shown(kind: ErrorKind, context: ErrorContext): UserError {
             UserError(ErrorClass.SILENT, ErrorDisplay.BANNER, "Votre accès à OldTown a été retiré.")
         ErrorKind.NOT_PAIRED -> gesture("OldTown n'est pas encore prêt sur $here.", listOf(ErrorAction.OPEN_APP))
         ErrorKind.UNKNOWN_PERSON -> told(context, "${someone(context)} ne fait plus partie de vos contacts.")
-        ErrorKind.RECIPIENT_OUTDATED -> if (place == ErrorPlace.DEVICE) {
-            gesture("Mettez OldTown à jour sur cet appareil.", emptyList(), ErrorDisplay.ON_OBJECT)
-        } else {
-            told(context, "${someone(context)} doit mettre OldTown à jour pour recevoir vos messages.")
+        ErrorKind.RECIPIENT_OUTDATED -> when (place) {
+            ErrorPlace.DEVICE -> gesture("Mettez OldTown à jour sur cet appareil.", emptyList(), ErrorDisplay.ON_OBJECT)
+            ErrorPlace.DELETE -> told(context, "${someone(context)} doit d'abord mettre OldTown à jour.")
+            else -> told(context, "${someone(context)} doit mettre OldTown à jour pour recevoir vos messages.")
         }
         ErrorKind.NOT_LINKED -> told(context, "${someone(context)} ne peut pas recevoir vos messages.")
         ErrorKind.QUOTA -> when (place) {

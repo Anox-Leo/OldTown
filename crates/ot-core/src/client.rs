@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use ot_crypto::{Otp, PairingCode, PairingOffer};
+use ot_crypto::{Otp, PairingCode, PairingOffer, Quote};
 use ot_proto::{
     BlobId, Content, DeviceId, DeviceInfo, DeviceKind, Envelope, ErrorCode, Frame, MAX_FRAME_BYTES,
     SignedBlob, Ulid, UserId, WS_PATH,
@@ -274,6 +274,60 @@ impl Client {
         }
     }
 
+    pub async fn seal_reply(
+        &self,
+        target: Target,
+        text: &str,
+        quote: &Quote,
+    ) -> Result<Vec<Envelope>, ClientError> {
+        let (text, quote) = (text.to_owned(), quote.clone());
+        match target {
+            Target::MyDevices(to) => {
+                self.with_secure(move |s| s.seal_reply(&text, &quote, to, false)).await
+            }
+            Target::Person { user } => {
+                self.with_fresh(move |s| {
+                    let to = s.recipients(&user)?;
+                    s.seal_reply(&text, &quote, to, true)
+                })
+                .await
+            }
+        }
+    }
+
+    pub async fn send_delete(
+        &self,
+        messages: &[Ulid],
+        everyone: Option<&UserId>,
+    ) -> Result<Option<Accepted>, ClientError> {
+        let (messages, everyone) = (messages.to_vec(), everyone.cloned());
+        let envs = self.with_fresh(move |s| s.seal_delete(&messages, everyone.as_ref())).await?;
+        self.send_envelopes(envs).await
+    }
+
+    pub async fn send_envelopes(
+        &self,
+        envs: Vec<Envelope>,
+    ) -> Result<Option<Accepted>, ClientError> {
+        let mut first = None;
+        for env in envs {
+            let accepted = self.send_envelope(env).await?;
+            first.get_or_insert(accepted);
+        }
+        Ok(first)
+    }
+
+    pub async fn delete_on_my_devices(&self, messages: &[Ulid]) {
+        if let Err(e) = self.send_delete(messages, None).await {
+            tracing::warn!("suppression pas transmise à mes appareils : {e}");
+        }
+    }
+
+    pub async fn forget_messages(&self, messages: &[Ulid]) -> Result<(), ClientError> {
+        let messages = messages.to_vec();
+        self.with_secure(move |s| s.forget_messages(&messages)).await
+    }
+
     pub async fn set_profile(&self, photo: Option<Vec<u8>>) -> Result<(), ClientError> {
         let envs =
             self.with_fresh(move |s| s.seal_profile(photo, OffsetDateTime::now_utc())).await?;
@@ -469,9 +523,11 @@ impl Client {
             .ok_or_else(|| ClientError::TooLarge(format!("{} : fichier trop gros", a.name)))?;
             drafts.push(Attachment { meta, thumb: a.thumb.clone(), duration_ms: a.duration_ms });
         }
-        let (t, d, dest) = (text.clone(), drafts, to.clone());
+        let (t, d, dest, r) = (text.clone(), drafts, to.clone(), post.reply.clone());
         let kept = self
-            .with_secure(move |s| s.post_thumbs_that_fit(t.as_deref(), &d, &dest, to_user))
+            .with_secure(move |s| {
+                s.post_thumbs_that_fit(t.as_deref(), &d, r.as_ref(), &dest, to_user)
+            })
             .await?;
         let mut thumbs = 0;
         let mut attachments = Vec::with_capacity(post.files.len());
@@ -494,14 +550,11 @@ impl Client {
             ));
         }
         let metas: Vec<Attachment> = attachments.iter().map(|(_, a)| a.clone()).collect();
-        let (t, m, dest) = (text.clone(), metas.clone(), to.clone());
-        let envs = self.with_secure(move |s| s.seal_post(t.as_deref(), &m, dest, to_user)).await?;
-        let mut first = None;
-        for env in envs {
-            let accepted = self.send_envelope(env).await?;
-            first.get_or_insert(accepted);
-        }
-        let accepted = first.ok_or_else(|| ClientError::Invalid("aucun destinataire".into()))?;
+        let (t, m, dest, r) = (text.clone(), metas.clone(), to.clone(), post.reply.clone());
+        let envs = self
+            .with_secure(move |s| s.seal_post(t.as_deref(), &m, r.as_ref(), dest, to_user))
+            .await?;
+        let accepted = self.send_envelopes(envs).await?.ok_or_else(no_recipient)?;
         for (sid, _) in attachments {
             self.with_secure(move |s| s.forget_upload(&sid)).await?;
         }
@@ -525,7 +578,14 @@ impl Client {
                 duration_ms: a.duration_ms,
             })
             .collect();
-        let info = PostInfo { msg_id: accepted.msg_id, created_at, text, files: items, origin };
+        let info = PostInfo {
+            msg_id: accepted.msg_id,
+            created_at,
+            text,
+            files: items,
+            reply: post.reply,
+            origin,
+        };
         Ok((accepted, info))
     }
 
@@ -1733,6 +1793,10 @@ async fn recv_frame(ws: &mut Ws) -> Result<Frame, End> {
             return Ok(frame);
         }
     }
+}
+
+fn no_recipient() -> ClientError {
+    ClientError::Invalid("aucun destinataire".into())
 }
 
 fn ends_session(code: ErrorCode) -> bool {

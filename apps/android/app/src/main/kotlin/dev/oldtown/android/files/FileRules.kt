@@ -30,3 +30,24 @@ fun humanSize(bytes: Long): String {
 
 fun sharedUris(uris: List<String>): List<String> =
     uris.filter { it.startsWith("content://", ignoreCase = true) }
+
+data class HeldAccess(val uri: String, val takenAtMs: Long)
+
+const val MAX_KEPT_ACCESS = 500
+
+const val DRAFT_ACCESS_MS: Long = 24L * 60 * 60 * 1000
+
+fun accessToRelease(
+    held: List<HeldAccess>,
+    sending: Set<String>,
+    inHistory: Set<String>,
+    nowMs: Long,
+    room: Int = MAX_KEPT_ACCESS,
+): List<String> {
+    val oldestFirst = held.sortedBy { it.takenAtMs }
+    val (unused, rest) = oldestFirst.partition {
+        it.uri !in sending && it.uri !in inHistory && nowMs - it.takenAtMs >= DRAFT_ACCESS_MS
+    }
+    val excess = (rest.size - room).coerceAtLeast(0)
+    return (unused + rest.filter { it.uri !in sending }.take(excess)).map { it.uri }
+}

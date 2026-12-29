@@ -16,7 +16,10 @@ partout, note 0079 : `sealRead`, événement `read`, capacités passées à
 `serviceRenameEntry` ; envoi groupé, note 0081 : `postThumbsThatFit`,
 `sealPost` depuis les dépôts en cours, événement `post` ; `keepSent` :
 garde la clé d'un fichier envoyé, comme celle d'un fichier reçu ; photo de profil,
-note 0082 : `sealProfile`, `profilePhotos`, événement `profile`), `Hasher`
+note 0082 : `sealProfile`, `profilePhotos`, événement `profile` ; répondre et supprimer, notes 0099 et 0100 :
+`sealReply`, `reply` dans `sealPost` et `postThumbsThatFit`, `sealDelete`,
+`forgetMessages` pour les fichiers de mes propres suppressions, événement
+`deleted`, dont l'historique applique lui-même la règle d'autorité), `Hasher`
 (SHA-256 en flux), `fileGeometry`, `decodeFrame`, `parseJoin`,
 `parseInvite` (dans un message entier ; `known` : réseau connu), `inviteLink`, `qrCode`, `decodeQr` (`qr_decode.rs`, `rqrr` : une image en
 niveaux de gris, `None` si aucun QR code n'est lisible).

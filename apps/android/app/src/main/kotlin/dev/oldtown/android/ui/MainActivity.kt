@@ -27,7 +27,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +40,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.oldtown.android.files.ForwardItem
+import dev.oldtown.android.files.forwardFromString
+import dev.oldtown.android.files.forwardToString
+import dev.oldtown.android.files.forwardedText
 import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.Notice
@@ -137,18 +146,67 @@ sealed interface Screen {
     data class Person(val userId: String) : Screen
     data object AddService : Screen
     data object Updates : Screen
+    data class Forward(val items: List<ForwardItem>) : Screen
 }
+
+private val FIXED_SCREENS = mapOf(
+    "settings" to Screen.Settings,
+    "add_device" to Screen.AddDevice,
+    "my_devices" to Screen.MyDevices,
+    "admin" to Screen.Admin,
+    "invite" to Screen.Invite,
+    "add_service" to Screen.AddService,
+    "updates" to Screen.Updates,
+)
+
+private const val CONVERSATION = "conversation"
+private const val PERSON = "person"
+private const val FORWARD = "forward"
+
+fun screenToStrings(screen: Screen): List<String> = when (screen) {
+    is Screen.Conversation -> listOf(CONVERSATION, screen.channel, screen.draft)
+    is Screen.Person -> listOf(PERSON, screen.userId)
+    is Screen.Forward -> listOf(FORWARD) + screen.items.map(::forwardToString)
+    else -> FIXED_SCREENS.filterValues { it == screen }.keys.toList()
+}
+
+fun screenFromStrings(saved: List<String>): Screen? = when (saved.firstOrNull()) {
+    CONVERSATION -> Screen.Conversation(saved[1], saved[2])
+    PERSON -> Screen.Person(saved[1])
+    FORWARD -> Screen.Forward(saved.drop(1).map(::forwardFromString))
+    else -> FIXED_SCREENS[saved.firstOrNull()]
+}
+
+private val StackSaver = Saver<SnapshotStateList<Screen>, ArrayList<ArrayList<String>>>(
+    save = { stack -> stack.mapTo(ArrayList()) { ArrayList(screenToStrings(it)) } },
+    restore = { saved -> saved.mapNotNull(::screenFromStrings).toMutableStateList() },
+)
+
+private fun conversationKey(screen: Screen.Conversation): String = screenToStrings(screen).joinToString("\n")
+
+private fun conversationKeys(stack: List<Screen>): Set<String> =
+    stack.filterIsInstance<Screen.Conversation>().map(::conversationKey).toSet()
+
+private val COMPOSER = 72.dp
 
 @Composable
 private fun App() {
     val context = LocalContext.current
     val hub by RelayHub.state.collectAsStateWithLifecycle()
-    val stack = remember { mutableStateListOf<Screen>() }
+    val stack = rememberSaveable(saver = StackSaver) { mutableStateListOf() }
+    val conversations = rememberSaveableStateHolder()
     val briefs = rememberBriefState()
     val invite by MainActivity.openInvite.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(Unit) {
+        var open = conversationKeys(stack)
+        snapshotFlow { conversationKeys(stack) }.collect { now ->
+            (open - now).forEach(conversations::removeState)
+            open = now
+        }
+    }
     LaunchedEffect(Unit) {
         RelayHub.reload(context)
         RelayHub.ensureStarted(context)
@@ -158,6 +216,7 @@ private fun App() {
             when (n) {
                 is Notice.PairingCompleted -> briefs.say("${n.name} fait partie de vos appareils.")
                 is Notice.PersonJoined -> briefs.say("${n.name} a rejoint OldTown.")
+                is Notice.Forwarded -> briefs.say(forwardedText(n.names))
                 is Notice.Joined -> {
                     stack.clear()
                     if (n.inviter != null) {
@@ -316,17 +375,29 @@ private fun App() {
                     "home" -> HomeScreen(hub, open = { stack.add(it) })
                     Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                     Screen.AddDevice -> AddDeviceScreen(hub.isAdmin, onBack = pop)
-                    is Screen.Conversation -> ConversationScreen(hub, screen.channel, draft = screen.draft, onBack = pop, onOpened = { channel ->
-                        Notifications.clearRead(context, channel)
-                        val now = RelayHub.state.value
-                        val until = readUntil(now.history, channel, now.device?.deviceId)
-                        if (until != null) {
-                            when (val target = parseChannel(channel)) {
-                                is ChannelTarget.Person -> RelayHub.markRead(context, target.user, until)
-                                is ChannelTarget.Mine -> RelayHub.markOpenedHere(context, target.device, until)
-                            }
-                        }
-                    })
+                    is Screen.Conversation -> conversations.SaveableStateProvider(conversationKey(screen)) {
+                        val person = (parseChannel(screen.channel) as? ChannelTarget.Person)?.user
+                        ConversationScreen(
+                            hub,
+                            screen.channel,
+                            draft = screen.draft,
+                            onBack = pop,
+                            onForward = { stack.add(Screen.Forward(it)) },
+                            onDelete = { ids, forEveryone -> RelayHub.deleteMessages(context, ids, person.takeIf { forEveryone }) },
+                            onOpened = { channel ->
+                                Notifications.clearRead(context, channel)
+                                val now = RelayHub.state.value
+                                val until = readUntil(now.history, channel, now.device?.deviceId)
+                                if (until != null) {
+                                    when (val target = parseChannel(channel)) {
+                                        is ChannelTarget.Person -> RelayHub.markRead(context, target.user, until)
+                                        is ChannelTarget.Mine -> RelayHub.markOpenedHere(context, target.device, until)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    is Screen.Forward -> ForwardScreen(hub, screen.items, onBack = pop, onSent = pop)
                     Screen.MyDevices -> MyDevicesScreen(hub, onBack = pop, open = { stack.add(it) })
                     Screen.Admin -> AdminScreen(hub, onBack = pop, open = { stack.add(it) })
                     Screen.Invite -> InviteScreen(hub, onBack = pop)
@@ -336,6 +407,7 @@ private fun App() {
                 }
             }
         }
-        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        val above = if (current is Screen.Conversation) COMPOSER else 0.dp
+        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = above))
     }
 }

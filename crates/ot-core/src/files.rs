@@ -1,5 +1,6 @@
 use ot_crypto::{
-    Body, CHUNK_TAG_LEN, FILE_NONCE_LEN, FileCipher, FileKey, chunk_count, sanitize_file_name,
+    Body, CHUNK_TAG_LEN, FILE_NONCE_LEN, FileCipher, FileKey, Quote, chunk_count,
+    sanitize_file_name,
 };
 use ot_proto::http::{HEADER_DEVICE, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIME, HTTP_NONCE_LEN};
 use ot_proto::{BlobId, DeviceId, Ulid, UserId, b64};
@@ -41,6 +42,7 @@ pub struct ReceivedPost {
     pub created_at: OffsetDateTime,
     pub text: Option<String>,
     pub files: Vec<PostItem>,
+    pub reply: Option<Quote>,
     pub origin: Origin,
 }
 
@@ -50,6 +52,7 @@ pub struct PostInfo {
     pub created_at: OffsetDateTime,
     pub text: Option<String>,
     pub files: Vec<PostItem>,
+    pub reply: Option<Quote>,
     pub origin: Origin,
 }
 

@@ -1,5 +1,6 @@
 package dev.oldtown.android.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.statusBars
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +27,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,8 +51,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,12 +70,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.oldtown.android.files.FileTransfers
-import dev.oldtown.android.files.humanSize
-import dev.oldtown.android.files.isExpired
-import dev.oldtown.android.relay.Connection
+import dev.oldtown.android.files.ForwardItem
+import dev.oldtown.android.relay.Failure
 import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.relay.RelayHub
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.relay.failure
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.BriefHost
 import dev.oldtown.android.ui.components.ErrorState
@@ -84,9 +89,14 @@ import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.ContentKind
 import dev.oldtown.core.OtException
+import dev.oldtown.core.Quote
 import dev.oldtown.core.Received
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private data class Header(
     val name: String,
@@ -127,6 +137,7 @@ private fun headerOf(hub: HubState, channel: String): Header = when (val t = par
 private val SWIPE_BACK = 96.dp
 private const val KEYBOARD_SETTLE_MS = 400L
 private const val KEYBOARD_WAIT_MS = 600L
+private const val POINTED_MS = 900L
 
 @Composable
 fun ConversationScreen(
@@ -137,6 +148,8 @@ fun ConversationScreen(
     initialAttachments: List<PendingFile> = emptyList(),
     initialGallery: GalleryStop = GalleryStop.HIDDEN,
     draft: String = "",
+    onForward: (List<ForwardItem>) -> Unit = {},
+    onDelete: suspend (ids: List<String>, forEveryone: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -149,7 +162,8 @@ fun ConversationScreen(
     }
     val uploads = hub.transfers.filter { it.upload && conversationOf(it.channel) == conversationOf(channel) }
     var selected by remember { mutableStateOf<Received?>(null) }
-    var viewer by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var viewer by rememberSaveable(channel, stateSaver = OpenPhotoSaver) { mutableStateOf<OpenPhoto?>(null) }
+    val viewed = viewer?.let { open -> visible.firstOrNull { it.msgId == open.msgId } }
     val download: (Received, List<FileView>) -> Unit = { item, views ->
         RelayHub.download(context, item.msgId, if (item.files.isEmpty()) emptyList() else views.map { it.file.blobId })
     }
@@ -163,7 +177,7 @@ fun ConversationScreen(
     val openView: (Received, FileView) -> Unit = { item, view ->
         val saved = view.file.savedUri
         when {
-            view.file.isPhoto() -> viewer = item.msgId to viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId }
+            view.file.isPhoto() -> viewer = OpenPhoto(item.msgId, viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId })
             saved != null && (!item.outgoing || isReadable(context, saved)) ->
                 if (!openFile(context, saved, view.file.mime)) noApp(saved, view.file.mime)
             canDownload(view) -> download(item, listOf(view))
@@ -178,6 +192,7 @@ fun ConversationScreen(
         }
     }
     val list = rememberLazyListState()
+    val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
     LaunchedEffect(visible.firstOrNull()?.msgId, uploads.size) { list.scrollToItem(0) }
     LaunchedEffect(channel, visible.firstOrNull()?.msgId) {
         try {
@@ -232,82 +247,174 @@ fun ConversationScreen(
     }
     BackHandler(galleryOpen, closeGallery)
 
-    val screenPx = (LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density) - nav.getBottom(density))
+    var reply by rememberSaveable(channel, stateSaver = QuoteSaver) { mutableStateOf<Quote?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(writing) {
+        if (!writing) return@LaunchedEffect
+        withTimeoutOrNull(KEYBOARD_WAIT_MS) { snapshotFlow { window.isWindowFocused }.first { it } }
+        focus.requestFocus()
+        keyboard?.show()
+        writing = false
+    }
+
+    val screenPx = (window.containerSize.height - WindowInsets.statusBars.getTop(density) - nav.getBottom(density))
         .coerceAtLeast(0).toFloat()
     val heights = remember(screenPx, keyboardPx) { sheetHeights(screenPx, keyboardPx.takeIf { it > 0 }?.toFloat()) }
 
+    var selection by rememberSaveable(channel, stateSaver = SelectionSaver) { mutableStateOf(emptySet()) }
+    var deleting by rememberSaveable(channel, stateSaver = SelectionSaver) { mutableStateOf(emptySet()) }
+    val chosen = selectedIn(visible, selection)
+    val selecting = chosen.isNotEmpty()
+    val unreadable by produceState(emptySet<String>(), chosen) { value = unreadableOf(context, chosen) }
+    val forwardable = canForward(chosen, hub.transfers, System.currentTimeMillis()) { it !in unreadable }
+    val endSelection: () -> Unit = { selection = emptySet() }
+    val select: (Received) -> Unit = {
+        haptic.perform(Haptic.CLICK)
+        selection = if (selecting) selection + it.msgId else setOf(it.msgId)
+    }
+    val scope = rememberCoroutineScope()
+    fun answer(item: Received) {
+        reply = quoteOf(item)
+        if (galleryOpen) {
+            reserved = heights.low
+            galleryOpen = false
+        }
+        writing = true
+    }
+    fun forward(items: List<Received>, handed: List<ForwardItem>, wanted: () -> Boolean, leave: () -> Unit) {
+        scope.launch {
+            val gone = unreadableOf(context, items)
+            if (!wanted()) return@launch
+            if (canForward(items, hub.transfers, System.currentTimeMillis()) { it !in gone }) {
+                leave()
+                onForward(handed)
+            } else {
+                briefs.say(FILE_GONE)
+            }
+        }
+    }
+    var pointedAt by remember { mutableStateOf<String?>(null) }
+    var pointing by remember { mutableStateOf<Job?>(null) }
+    fun showOriginal(msgId: String) {
+        val line = lineOf(msgId, visible, days.keys, uploads.size) ?: return
+        pointing?.cancel()
+        pointedAt = null
+        pointing = scope.launch {
+            val shown = list.layoutInfo
+            val whole = shown.visibleItemsInfo.any {
+                it.key == msgId && it.offset >= shown.viewportStartOffset && it.offset + it.size <= shown.viewportEndOffset
+            }
+            if (!whole) list.animateScrollToItem(line, -(shown.viewportEndOffset - shown.viewportStartOffset) / 3)
+            pointedAt = msgId
+            delay(POINTED_MS)
+            pointedAt = null
+        }
+    }
+    val quoteOn: (Quote?) -> (@Composable (Modifier) -> Unit)? = { quote ->
+        quote?.let {
+            { modifier ->
+                QuoteBlock(
+                    quoteAuthor(it, channel, visible, me, hub.people, hub.group?.members.orEmpty()),
+                    quoteText(it, visible),
+                    onClick = if (quoted(it, visible) == null) null else ({ showOriginal(it.msgId) }),
+                    modifier = modifier,
+                )
+            }
+        }
+    }
+    fun delete(ids: List<String>, forEveryone: Boolean) {
+        scope.launch {
+            val failure = try {
+                onDelete(ids, forEveryone)
+                return@launch
+            } catch (e: OtException) {
+                e.failure()
+            } catch (e: TimeoutCancellationException) {
+                Failure(ErrorKind.UNAVAILABLE, e.message)
+            }
+            briefs.show(
+                userError(failure.kind, ErrorContext(ErrorPlace.DELETE, admin = hub.isAdmin, name = header.name), failure.detail),
+            )
+        }
+    }
+    val leave by rememberUpdatedState(if (selecting) endSelection else onBack)
+    BackHandler(selecting, endSelection)
+
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().pointerInput(onBack) {
+            Modifier.fillMaxSize().pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragged = 0f },
-                    onDragEnd = { if (dragged > swipe) onBack() },
+                    onDragEnd = { if (dragged > swipe) leave() },
                     onDragCancel = { dragged = 0f },
                 ) { _, amount -> dragged += amount }
             },
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OtTokens.Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GhostIcon(OtIcons.Back, "Retour", onBack)
-                Spacer(Modifier.width(OtTokens.Space.xs))
-                Avatar(header.kind, header.color, size = 36.dp, initials = header.initials, photo = header.photo)
-                Spacer(Modifier.width(OtTokens.Space.sm))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        header.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Ot.colors.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("conversation-title"),
-                    )
-                    if (online != null) {
-                        Text(
-                            presenceLabel(online),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (online) Ot.colors.success else Ot.colors.muted,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("conversation-presence"),
-                        )
-                    }
-                }
+            if (selecting) {
+                SelectionBar(
+                    count = chosen.size,
+                    canReply = canReply(chosen, header.readOnly),
+                    canForward = forwardable,
+                    onClose = endSelection,
+                    onReply = {
+                        endSelection()
+                        answer(chosen.first())
+                    },
+                    onForward = {
+                        forward(chosen, chosen.map { ForwardItem(it.msgId) }, wanted = { selection.isNotEmpty() }, leave = endSelection)
+                    },
+                    onDelete = { deleting = chosen.mapTo(mutableSetOf()) { it.msgId } },
+                )
+            } else {
+                ConversationHeader(header, online, onBack)
             }
             ConnectionBanner(hub, Modifier.padding(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.xs))
 
-            val days = remember(visible) { dayBreaks(visible.map { it.createdAtMs }) }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().testTag("messages"),
                 state = list,
                 reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = OtTokens.Space.md, vertical = OtTokens.Space.sm),
-                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+                contentPadding = PaddingValues(vertical = 5.dp),
+                verticalArrangement = Arrangement.Bottom,
             ) {
                 items(uploads, key = { "up:" + it.id }) { t ->
-                    UploadBubble(
-                        t,
-                        uploadError(t, hub.isAdmin, header.name),
-                        onDismiss = { RelayHub.cancelTransfer(context, t.id) },
-                    ) { action ->
-                        when (action) {
-                            ErrorAction.RETRY -> RelayHub.retryTransfer(context, t.id)
-                            ErrorAction.CANCEL -> RelayHub.cancelTransfer(context, t.id)
-                            else -> Unit
+                    Box(Modifier.padding(LINE_PADDING)) {
+                        UploadBubble(
+                            t,
+                            uploadError(t, hub.isAdmin, header.name),
+                            onDismiss = { RelayHub.cancelTransfer(context, t.id) },
+                            quote = quoteOn(t.reply),
+                        ) { action ->
+                            when (action) {
+                                ErrorAction.RETRY -> RelayHub.retryTransfer(context, t.id)
+                                ErrorAction.CANCEL -> RelayHub.cancelTransfer(context, t.id)
+                                else -> Unit
+                            }
                         }
                     }
                 }
                 visible.forEachIndexed { i, item ->
                     item(key = item.msgId) {
-                        MessageBubble(
+                        SelectableLine(
                             item,
-                            transfers = hub.transfers,
-                            admin = hub.isAdmin,
-                            onOpen = { selected = item },
-                            onFile = { view -> openView(item, view) },
-                            onDownload = { views -> download(item, views) },
-                            onFailed = { action -> onFailed(item, action) },
-                        )
+                            selecting = selecting,
+                            selected = selecting && item.msgId in selection,
+                            onToggle = { selection = toggle(selection, item.msgId) },
+                            pointedAt = item.msgId == pointedAt,
+                        ) {
+                            MessageBubble(
+                                item,
+                                transfers = hub.transfers,
+                                admin = hub.isAdmin,
+                                onOpen = { selected = item },
+                                onFile = { view -> openView(item, view) },
+                                onDownload = { views -> download(item, views) },
+                                onFailed = { action -> onFailed(item, action) },
+                                onSelect = if (selectable(item)) ({ select(item) }) else null,
+                                quote = quoteOn(item.reply),
+                            )
+                        }
                     }
                     days[i]?.let { label -> item(key = "day:" + item.msgId) { DayLabel(label) } }
                 }
@@ -317,7 +424,7 @@ fun ConversationScreen(
                             "Aucun message avec ${header.name}.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Ot.colors.muted,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = OtTokens.Space.md, vertical = 32.dp),
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -347,6 +454,8 @@ fun ConversationScreen(
                     onClip = { if (galleryOpen) closeGallery() else openGallery() },
                     focus = focus,
                     initialText = draft,
+                    reply = reply,
+                    onReplyDone = { reply = null },
                 )
                 Spacer(
                     Modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -377,16 +486,89 @@ fun ConversationScreen(
                 onClose = closeGallery,
             )
         }
-        BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+        if (viewed == null) BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }, onNoApp = noApp) }
-    viewer?.let { (msgId, index) ->
-        val item = visible.firstOrNull { it.msgId == msgId }
-        if (item == null) {
-            viewer = null
-        } else {
+    LaunchedEffect(viewed == null, hub.loaded) { if (viewed == null && hub.loaded) viewer = null }
+    viewer?.let { open ->
+        viewed?.let { item ->
             val photos = viewsOf(item, hub.transfers, System.currentTimeMillis()).filter { it.file.isPhoto() }
-            PhotoViewer(photos, index, onDownload = { download(item, listOf(it)) }, onDismiss = { viewer = null })
+            PhotoViewer(
+                photos,
+                open.index,
+                onDownload = { download(item, listOf(it)) },
+                onDismiss = { viewer = null },
+                onPage = { viewer = viewer?.copy(index = it) },
+                overlay = { BriefHost(briefs, Modifier.align(Alignment.BottomCenter)) },
+            ) { view ->
+                val shown = remember(item, view.file.blobId) { listOf(withOnlyFile(item, view.file.blobId)) }
+                val lost by produceState(emptySet<String>(), shown) { value = unreadableOf(context, shown) }
+                MessageActions(
+                    canReply = canReply(shown, header.readOnly),
+                    canForward = canForward(shown, hub.transfers, System.currentTimeMillis()) { it !in lost },
+                    onReply = {
+                        viewer = null
+                        answer(item)
+                    },
+                    onForward = {
+                        val photo = ForwardItem(item.msgId, listOf(view.file.blobId))
+                        forward(shown, listOf(photo), wanted = { viewer != null }, leave = { viewer = null })
+                    },
+                    onDelete = { deleting = setOf(item.msgId) },
+                )
+            }
+        }
+    }
+    val condemned = selectedIn(visible, deleting)
+    if (condemned.isNotEmpty()) {
+        DeleteDialog(
+            condemned,
+            everyone = canDeleteForEveryone(condemned, channel),
+            onlyHere = header.kind != DeviceKind.PERSON,
+            onDelete = { forEveryone ->
+                deleting = emptySet()
+                endSelection()
+                delete(condemned.map { it.msgId }, forEveryone)
+            },
+            onDismiss = { deleting = emptySet() },
+        )
+    }
+}
+
+private suspend fun unreadableOf(context: Context, items: List<Received>): Set<String> {
+    val uris = items.flatMap(::filesOf).mapNotNull { it.savedUri }
+    if (uris.isEmpty()) return emptySet()
+    return withContext(Dispatchers.IO) { uris.filterNotTo(mutableSetOf()) { isReadable(context, it) } }
+}
+
+@Composable
+private fun ConversationHeader(header: Header, online: Boolean?, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OtTokens.Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GhostIcon(OtIcons.Back, "Retour", onBack)
+        Spacer(Modifier.width(OtTokens.Space.xs))
+        Avatar(header.kind, header.color, size = 36.dp, initials = header.initials, photo = header.photo)
+        Spacer(Modifier.width(OtTokens.Space.sm))
+        Column(Modifier.weight(1f)) {
+            Text(
+                header.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Ot.colors.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("conversation-title"),
+            )
+            if (online != null) {
+                Text(
+                    presenceLabel(online),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (online) Ot.colors.success else Ot.colors.muted,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("conversation-presence"),
+                )
+            }
         }
     }
 }
@@ -398,7 +580,7 @@ private fun DayLabel(label: String) {
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
         color = Ot.colors.muted,
         textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(vertical = OtTokens.Space.sm),
+        modifier = Modifier.fillMaxWidth().padding(LINE_PADDING).padding(vertical = OtTokens.Space.sm),
     )
 }
 
@@ -451,7 +633,11 @@ private fun MessageBubble(
     onFile: (FileView) -> Unit,
     onDownload: (List<FileView>) -> Unit,
     onFailed: (ErrorAction) -> Unit,
+    onSelect: (() -> Unit)?,
+    quote: (@Composable (Modifier) -> Unit)?,
 ) {
+    val select by rememberUpdatedState(onSelect)
+    val hold = if (onSelect == null) Modifier else Modifier.onLongPress { select?.invoke() }
     val out = item.outgoing
     val c = Ot.colors
     val shape = bubbleShape(out)
@@ -467,11 +653,15 @@ private fun MessageBubble(
                 Modifier
                     .clip(shape)
                     .background(if (out) c.bubbleOut else c.groupedCard)
+                    .then(hold)
                     .clickable(onClick = onOpen)
+                    .selectAction(onSelect)
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                    .then(if (quote == null) Modifier else Modifier.width(IntrinsicSize.Max))
                     .testTag("bubble"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                quote?.let { Box(Modifier.padding(bottom = 4.dp)) { it(Modifier.selectAction(onSelect)) } }
                 Text(text, style = textStyle, color = if (link) c.primaryText else c.foreground, maxLines = 12, overflow = TextOverflow.Ellipsis)
                 BubbleTime(time, Modifier.align(Alignment.End), pending = item.pending)
             }
@@ -483,12 +673,20 @@ private fun MessageBubble(
             Modifier
                 .clip(shape)
                 .background(if (out) c.bubbleOut else c.groupedCard)
+                .then(hold)
                 .padding(OtTokens.Space.xs)
                 .width(POST_WIDTH)
                 .testTag("bubble"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            PostContent(views, onFile, onDownload = { onDownload(listOf(it)) }, timeOver = if (over) ({ TimeOver(time) }) else null)
+            quote?.let { Box(Modifier.padding(bottom = 2.dp)) { it(Modifier.selectAction(onSelect)) } }
+            PostContent(
+                views,
+                onFile,
+                onDownload = { onDownload(listOf(it)) },
+                timeOver = if (over) ({ TimeOver(time) }) else null,
+                onSelect = onSelect,
+            )
             failedViews(views).firstOrNull()?.let { view ->
                 val failure = view.failure ?: return@let
                 ErrorState(
@@ -511,6 +709,7 @@ private fun MessageBubble(
                     modifier = Modifier
                         .clip(RoundedCornerShape(OtTokens.Radius.control))
                         .clickable(onClick = onOpen)
+                        .selectAction(onSelect)
                         .padding(start = OtTokens.Space.sm, end = OtTokens.Space.sm, top = 4.dp),
                 )
             }
@@ -527,7 +726,13 @@ fun uploadError(t: Transfer, admin: Boolean, name: String): UserError? {
 }
 
 @Composable
-private fun UploadBubble(t: Transfer, error: UserError?, onDismiss: () -> Unit, onAction: (ErrorAction) -> Unit) {
+private fun UploadBubble(
+    t: Transfer,
+    error: UserError?,
+    onDismiss: () -> Unit,
+    quote: (@Composable (Modifier) -> Unit)?,
+    onAction: (ErrorAction) -> Unit,
+) {
     val c = Ot.colors
     BubbleRow(out = true) {
         Column(
@@ -538,9 +743,12 @@ private fun UploadBubble(t: Transfer, error: UserError?, onDismiss: () -> Unit, 
                 .testTag("upload"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            quote?.invoke(Modifier)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                if (t.uris.isNotEmpty() || t.blobIds.isNotEmpty()) {
+                    Icon(OtIcons.Paperclip, null, tint = c.foreground, modifier = Modifier.size(16.dp).testTag("clip-mark"))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(t.name, style = MaterialTheme.typography.bodyMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             t.text?.takeIf { it.isNotBlank() }?.let {

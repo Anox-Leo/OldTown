@@ -435,7 +435,15 @@ async fn files_both_ways() {
         vec![Arc::new(MemSource(photo.clone())), Arc::new(MemSource(b"notes".to_vec()))];
     let to = vec![pc_device.to_string()];
     let msg = a
-        .send_post(Some("deux pièces".into()), sources, attachments, to, None, Arc::new(Quiet))
+        .send_post(
+            Some("deux pièces".into()),
+            sources,
+            attachments,
+            to,
+            None,
+            Arc::new(Quiet),
+            None,
+        )
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -664,6 +672,151 @@ fn qr_helpers() {
     assert!(!core_version().is_empty());
 }
 
+fn stored(msg_id: &str, from_user: Option<&str>, reply_to: Option<&str>) -> Received {
+    Received {
+        msg_id: msg_id.into(),
+        from_id: "dev".into(),
+        from_name: "mac".into(),
+        created_at_ms: 1,
+        kind: ContentKind::Text,
+        body: "x".into(),
+        file: None,
+        to: vec![],
+        outgoing: from_user.is_none(),
+        pending: false,
+        from_user: from_user.map(str::to_owned),
+        from_service: false,
+        to_user: None,
+        to_device: None,
+        auto_fill: false,
+        files: Vec::new(),
+        reply: reply_to.map(|id| Quote {
+            msg_id: id.into(),
+            from_id: "dev".into(),
+            excerpt: "bonjour".into(),
+        }),
+    }
+}
+
+#[test]
+fn history_deletes_only_what_the_sender_may_and_empties_quotes() {
+    let store = Arc::new(TestStore::default());
+    let local = Local::new(store.clone());
+    let ids: Vec<ot_core::Ulid> = (1..=4).map(|i: u128| ot_core::Ulid::from(i)).collect();
+    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let bob = ot_core::UserId::generate();
+    let carol = ot_core::UserId::generate();
+    local.push_history(stored(&text[0], None, None)).unwrap();
+    local.push_history(stored(&text[1], Some(bob.as_str()), Some(&text[0]))).unwrap();
+    local.push_history(stored(&text[2], None, Some(&text[1]))).unwrap();
+    let raw = String::from_utf8(store.0.lock().unwrap()["history.json"].clone()).unwrap();
+    assert_eq!(raw.matches("\"reply\"").count(), 2, "absent de l'historique sans citation");
+
+    let by =
+        |u: &ot_core::UserId| ot_core::Origin { from_user: Some(u.clone()), ..Default::default() };
+    assert!(local.delete_history(&ids[..3], &by(&carol), &[]).unwrap().is_empty());
+    assert_eq!(local.history().unwrap().len(), 3, "rien n'est à Carol");
+
+    assert_eq!(local.delete_history(&ids, &by(&bob), &[]).unwrap(), text[1..2]);
+    let left = local.history().unwrap();
+    assert_eq!(left.len(), 2);
+    assert_eq!(left[0].reply.as_ref().unwrap().excerpt, "", "extrait du message retiré");
+
+    assert_eq!(
+        local.delete_history(&ids[..1], &ot_core::Origin::default(), &[]).unwrap(),
+        text[..1]
+    );
+    assert_eq!(local.history().unwrap().len(), 1);
+}
+
+#[test]
+fn another_person_empties_only_the_quotes_of_their_own_messages() {
+    let local = Local::new(Arc::new(TestStore::default()));
+    let ids: Vec<ot_core::Ulid> = (1..=3).map(|i: u128| ot_core::Ulid::from(i)).collect();
+    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let bob = ot_core::UserId::generate();
+    local.push_history(stored(&text[2], Some(bob.as_str()), Some(&text[0]))).unwrap();
+    let by = ot_core::Origin { from_user: Some(bob), ..Default::default() };
+    let excerpt = || local.history().unwrap()[0].reply.clone().unwrap().excerpt;
+
+    let gone = local.delete_history(&ids[..2], &by, &["autre".into()]).unwrap();
+    assert!(gone.is_empty(), "l'original sorti de l'historique n'est pas de lui");
+    assert_eq!(excerpt(), "bonjour");
+
+    assert_eq!(local.delete_history(&ids[..2], &by, &["dev".into()]).unwrap(), text[..1]);
+    assert_eq!(excerpt(), "");
+}
+
+#[tokio::test]
+async fn reply_and_delete_between_my_phones() {
+    let (url, relay_store) = relay().await;
+    let a_store = phone(&url, &relay_store).await;
+    let features = || vec!["reply-v1".to_owned(), "delete-v1".to_owned()];
+    let a = OtClient::start(a_store.clone(), features()).unwrap();
+    next(&a, connected).await;
+    a.admin_root(true).await.unwrap();
+    let invitation = a.pair_new().await.unwrap();
+    let QrKind::Join { server_url, code } = classify_qr(invitation.uri) else {
+        panic!("QR « rejoindre » attendu");
+    };
+    let b_store = Arc::new(TestStore::default());
+    let device = join(b_store.clone(), server_url, code, "pixel".into(), None).await.unwrap();
+    let b = OtClient::start(b_store.clone(), features()).unwrap();
+    next(&b, |e| matches!(e, Event::GroupChanged { .. })).await;
+    next(&a, |e| matches!(e, Event::PairingCompleted { .. })).await;
+
+    let first = b.send_text("On part à 8 h ?".into(), vec![]).await.unwrap();
+    next(&a, |e| matches!(e, Event::Message { .. })).await;
+    let quote = Quote {
+        msg_id: first.clone(),
+        from_id: device.device_id.clone(),
+        excerpt: "On part à 8 h ?".into(),
+    };
+    let to = vec![device.device_id.clone()];
+    let (reply, received) = within(async {
+        loop {
+            let id = a.send_reply("Oui !".into(), to.clone(), None, quote.clone()).await.unwrap();
+            let ev = next(&b, |e| matches!(e, Event::Message { .. })).await;
+            let Event::Message { received } = ev else { unreachable!() };
+            if received.reply.is_some() {
+                return (id, received);
+            }
+            a.refresh_directory();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert_eq!((received.msg_id.as_str(), received.body.as_str()), (reply.as_str(), "Oui !"));
+    assert_eq!(received.reply.as_ref(), Some(&quote));
+    let sent = &history(a_store.clone()).unwrap()[0];
+    assert_eq!((sent.reply.as_ref(), sent.pending, &sent.to), (Some(&quote), false, &to));
+
+    a.delete_messages(vec![first.clone()], None).await.unwrap();
+    for (client, store) in [(&a, &a_store), (&b, &b_store)] {
+        let ev = next(client, |e| matches!(e, Event::Deleted { .. })).await;
+        assert_eq!(ev, Event::Deleted { msg_ids: vec![first.clone()] });
+        let items = history(store.clone()).unwrap();
+        assert!(items.iter().all(|i| i.msg_id != first));
+        let kept = items.iter().find(|i| i.msg_id == reply).unwrap();
+        assert_eq!(kept.reply.as_ref().unwrap().excerpt, "");
+    }
+
+    assert!(a.delete_messages(vec![], None).await.is_ok(), "rien à retirer");
+    let (_, elsewhere) = relay().await;
+    let lone_store = phone("ws://127.0.0.1:1", &elsewhere).await;
+    let lone = OtClient::start(lone_store.clone(), features()).unwrap();
+    let old = ot_core::Ulid::generate().to_string();
+    Local::new(lone_store.clone()).push_history(stored(&old, None, None)).unwrap();
+    within(lone.delete_messages(vec![old], None)).await.unwrap();
+    assert!(history(lone_store).unwrap().is_empty(), "effacé ici sans attendre le relais");
+    assert!(a.delete_messages(vec!["x".into()], None).await.is_err());
+    let nobody = ot_core::UserId::generate().to_string();
+    assert!(a.delete_messages(vec![reply.clone()], Some(nobody)).await.is_err());
+    assert!(history(a_store.clone()).unwrap().iter().any(|i| i.msg_id == reply), "rien d'effacé");
+    let blank = a.send_reply(" ".into(), to, None, quote).await;
+    assert!(matches!(blank, Err(OtError::Internal { .. })));
+}
+
 #[test]
 fn history_keeps_the_last_hundred() {
     let local = Local::new(Arc::new(TestStore::default()));
@@ -685,6 +838,7 @@ fn history_keeps_the_last_hundred() {
             to_device: None,
             auto_fill: false,
             files: Vec::new(),
+            reply: None,
         };
         local.push_history(item).unwrap();
     }

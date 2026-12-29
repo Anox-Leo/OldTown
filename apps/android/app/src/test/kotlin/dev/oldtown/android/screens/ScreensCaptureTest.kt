@@ -7,15 +7,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.oldtown.android.relay.HubState
 import dev.oldtown.android.ui.AddDeviceScreen
 import dev.oldtown.android.files.LocalMediaLibrary
+import dev.oldtown.android.ui.Composer
 import dev.oldtown.android.ui.ConversationScreen
+import dev.oldtown.android.ui.components.rememberBriefState
+import dev.oldtown.android.ui.quoteOf
+import dev.oldtown.android.ui.LocalPhotoDecoder
 import dev.oldtown.android.ui.LocalPostThumbs
 import dev.oldtown.android.ui.PhotoViewer
 import dev.oldtown.android.ui.viewsOf
@@ -32,6 +48,7 @@ import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.ErrorPlace
 import dev.oldtown.android.ui.MyPhoto
 import dev.oldtown.android.ui.PhotoCrop
+import dev.oldtown.android.ui.PhotoDecoder
 import dev.oldtown.android.ui.userError
 import dev.oldtown.android.ui.admin.UpdateStep
 import dev.oldtown.android.ui.admin.UpdatesContent
@@ -224,6 +241,109 @@ class ScreensCaptureTest(private val theme: String) {
             PhotoViewer(viewsOf(item, emptyList(), System.currentTimeMillis()), start = 1, onDownload = {}, onDismiss = {})
         }
     }
+
+    @Test
+    fun photoViewerWithItsActions() = captureSelection("visionneuse-actions", Sample.mosaics, Sample.davidChannel) {
+        compose.onNodeWithContentDescription("IMG_3012.jpg").performClick()
+    }
+
+    @Test
+    fun photoViewerWithAPhotoThatIsGone() = captureSelection("visionneuse-indisponible", Sample.mosaics, Sample.davidChannel) {
+        compose.onNodeWithContentDescription("IMG_304.jpg").performClick()
+        compose.onNodeWithContentDescription("Transférer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("brief").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun photoViewerDeleting() = captureSelection("visionneuse-supprimer", Sample.mosaics, Sample.davidChannel) {
+        compose.onNodeWithContentDescription("IMG_3012.jpg").performClick()
+        compose.onNodeWithContentDescription("Supprimer").performClick()
+    }
+
+    @Test
+    fun conversationWithQuotes() = captureSelection("citations", Sample.quotes, Sample.davidChannel)
+
+    @Test
+    fun quotedMessageShown() = captureSelection("citation-montree", Sample.quotes, Sample.davidChannel) {
+        compose.onAllNodesWithTag("quote")[0].performClick()
+    }
+
+    @Test
+    fun replyToAMessage() = captureSelection("repondre", Sample.quotes, Sample.davidChannel, "Oui") {
+        compose.onNodeWithContentDescription("Répondre").performClick()
+        compose.onNodeWithTag("message-field").performTextInput("Et pour le retour ?")
+    }
+
+    @Test
+    fun replyWithAttachments() = capture("repondre-pieces") {
+        CompositionLocalProvider(LocalThumbnails provides FakeThumbnails) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Composer(
+                    Sample.hub,
+                    Sample.bobChannel,
+                    name = "Bob Martin",
+                    briefs = rememberBriefState(),
+                    attached = Sample.attachments,
+                    onAttached = {},
+                    galleryOpen = false,
+                    onClip = {},
+                    focus = remember { FocusRequester() },
+                    reply = quoteOf(Sample.history.first { it.msgId == "b1" }),
+                )
+            }
+        }
+    }
+
+    private fun captureSelection(screen: String, hub: HubState, channel: String, first: String? = null, vararg then: String, last: () -> Unit = {}) {
+        compose.setContent {
+            OldTownTheme(dark = theme == NIGHT) {
+                CompositionLocalProvider(
+                    LocalPresence provides { null },
+                    LocalPostThumbs provides FakePostThumbs,
+                    LocalPhotoDecoder provides PhotoDecoder { _, _, _ -> null },
+                    LocalThumbnails provides FakeThumbnails,
+                ) {
+                    Box(Modifier.fillMaxSize().background(Ot.colors.screen)) {
+                        ConversationScreen(hub, channel, onBack = {}, onOpened = {})
+                    }
+                }
+            }
+        }
+        if (first != null) compose.onNodeWithText(first).performTouchInput { longClick() }
+        for (id in then) compose.onNodeWithTag("line:$id").performClick()
+        last()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/$screen-$theme.png")
+    }
+
+    @Test
+    fun selectionOfOneMessage() = captureSelection("selection", Sample.hub, Sample.bobChannel, "Parfait, merci !")
+
+    @Test
+    fun selectionOfSeveralMessages() =
+        captureSelection("selection-plusieurs", Sample.hub, Sample.bobChannel, "Parfait, merci !", "b5", "p1", "b3")
+
+    @Test
+    fun selectionOfAFileThatIsGone() = captureSelection("selection-indisponible", Sample.mosaics, Sample.davidChannel, "Les voilà !") {
+        compose.onNodeWithContentDescription("Transférer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("brief").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun deleteMyMessage() = captureSelection("supprimer", Sample.hub, Sample.bobChannel, "Parfait, merci !") {
+        compose.onNodeWithContentDescription("Supprimer").performClick()
+    }
+
+    @Test
+    fun deleteAPost() = captureSelection("supprimer-envoi", Sample.mosaics, Sample.davidChannel, "Les photos du chantier") {
+        compose.onNodeWithContentDescription("Supprimer").performClick()
+    }
+
+    @Test
+    fun deleteBetweenMyDevices() =
+        captureSelection("supprimer-appareil", Sample.hub, Sample.LAPTOP, "Liste de courses : pain, œufs, café", "m1") {
+            compose.onNodeWithContentDescription("Supprimer").performClick()
+        }
 
     @Test
     fun conversationBetweenMyDevices() = capture("conversation-portable") {

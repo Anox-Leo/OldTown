@@ -56,8 +56,16 @@ import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.android.ui.theme.OtTokens
 import dev.oldtown.core.OtException
+import dev.oldtown.core.Quote
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+
+private data class Unsent(val text: String, val reply: Quote?)
+
+private val UnsentSaver = Saver<Unsent?, ArrayList<String>>(
+    save = { unsent -> ArrayList(unsent?.let { listOf(it.text) + it.reply?.let(::quoteToStrings).orEmpty() }.orEmpty()) },
+    restore = { saved -> saved.firstOrNull()?.let { Unsent(it, quoteFromStrings(saved.drop(1))) } },
+)
 
 private val FIELD_MIN = 56.dp
 private val SEND = 44.dp
@@ -74,18 +82,33 @@ fun Composer(
     onClip: () -> Unit,
     focus: FocusRequester,
     initialText: String = "",
+    reply: Quote? = null,
+    onReplyDone: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable(channel) { mutableStateOf(initialText) }
     var error by remember { mutableStateOf<UserError?>(null) }
-    var waiting by rememberSaveable(channel) { mutableStateOf<String?>(null) }
+    var waiting by rememberSaveable(channel, stateSaver = UnsentSaver) { mutableStateOf<Unsent?>(null) }
+    var refused by rememberSaveable(channel, stateSaver = QuoteSaver) { mutableStateOf<Quote?>(null) }
+    val quote = liveQuote(reply ?: refused, hub.history, hub.loaded)
+    val endReply: () -> Unit = {
+        refused = null
+        if (reply != null) onReplyDone()
+    }
+    val gone = quote == null && (reply != null || refused != null)
+    LaunchedEffect(gone) { if (gone) endReply() }
     val ready = hub.group != null
     val connected = hub.connection is Connection.Connected
-    fun sendText(body: String) {
+    fun putBack(unsent: Unsent) {
+        if (text.isNotEmpty()) return
+        text = unsent.text
+        refused = unsent.reply
+    }
+    fun sendText(unsent: Unsent) {
         scope.launch {
             val failure = try {
-                RelayHub.send(context, body, channel)
+                RelayHub.send(context, unsent.text, channel, unsent.reply)
                 null
             } catch (e: OtException) {
                 e.failure()
@@ -96,30 +119,31 @@ fun Composer(
             if (failure == null) return@launch
             val shown = userError(failure.kind, ErrorContext(ErrorPlace.SEND, admin = hub.isAdmin, name = name), failure.detail)
             when {
-                shown.errorClass == ErrorClass.PASSING -> waiting = body
+                shown.errorClass == ErrorClass.PASSING -> waiting = unsent
                 shown.display == ErrorDisplay.BRIEF -> briefs.show(shown)
                 shown.display == ErrorDisplay.NONE -> Unit
                 else -> {
                     error = shown
-                    if (text.isEmpty()) text = body
+                    putBack(unsent)
                 }
             }
         }
     }
     LaunchedEffect(waiting, connected) {
-        val body = waiting ?: return@LaunchedEffect
-        if (connected) sendText(body)
+        val unsent = waiting ?: return@LaunchedEffect
+        if (connected) sendText(unsent.copy(reply = liveQuote(unsent.reply, hub.history, hub.loaded)))
     }
     val send: () -> Unit = {
-        val body = text
+        val unsent = Unsent(text, quote)
         val files = attached
         text = ""
+        endReply()
         error = null
         onAttached(emptyList())
         if (files.isEmpty()) {
-            sendText(body)
+            sendText(unsent)
         } else {
-            RelayHub.sendPost(context, body, files.map { it.uri.toUri() }, channel)
+            RelayHub.sendPost(context, unsent.text, files.map { it.uri.toUri() }, channel, reply = unsent.reply)
         }
     }
 
@@ -127,10 +151,10 @@ fun Composer(
         Modifier.fillMaxWidth().padding(start = OtTokens.Space.md, end = OtTokens.Space.md, top = OtTokens.Space.xs, bottom = OtTokens.Space.sm),
         verticalArrangement = Arrangement.spacedBy(OtTokens.Space.md),
     ) {
-        waiting?.let { body ->
+        waiting?.let { unsent ->
             Column(Modifier.padding(start = OtTokens.Space.sm).testTag("send-waiting")) {
                 Text(
-                    preview(body, 60),
+                    preview(unsent.text, 60),
                     style = MaterialTheme.typography.bodySmall,
                     color = Ot.colors.muted,
                     maxLines = 1,
@@ -140,7 +164,7 @@ fun Composer(
                     userError(ErrorKind.UNAVAILABLE, ErrorContext(ErrorPlace.SEND, admin = false)),
                     onAction = {},
                     onDismiss = {
-                        if (text.isEmpty()) text = body
+                        putBack(unsent)
                         waiting = null
                     },
                 )
@@ -155,6 +179,13 @@ fun Composer(
                 },
                 onDismiss = { error = null },
                 modifier = Modifier.padding(start = OtTokens.Space.sm).testTag("send-error"),
+            )
+        }
+        if (quote != null) {
+            ReplyBar(
+                quoteAuthor(quote, channel, hub.history, hub.device?.deviceId, hub.people, hub.group?.members.orEmpty()),
+                quoteText(quote, hub.history),
+                onCancel = endReply,
             )
         }
         if (attached.isNotEmpty()) {
