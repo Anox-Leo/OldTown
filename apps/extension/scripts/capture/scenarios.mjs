@@ -800,3 +800,68 @@ scenarios.push({
     await page.waitForTimeout(100);
   },
 });
+
+const selecting = {
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: [
+    ...items,
+    { ...posts[1], msgId: 'sel1', createdAt: at(18), body: 'Les voilà !' },
+    { ...posts[2], msgId: 'sel2', createdAt: at(10), body: '' },
+    { ...items.find((i) => i.msgId === 'm3'), msgId: 'sel3', createdAt: at(1), body: 'Parfait !' },
+  ],
+};
+const select = async (page, ...ids) => {
+  await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+  await page.waitForSelector('app-chat .mosaic');
+  for (const id of ids) await page.click(`[data-row="${id}"] [role="checkbox"]`);
+};
+const sameLine = (a, b) =>
+  a.split(' ')[1] === b.split(' ')[1] && a.split(' ')[3] === b.split(' ')[3];
+const boxes = (page) =>
+  page.evaluate(() =>
+    ['header, app-selection-bar', '.messages', '.composer', '.bubble', '.time'].map((selector) => {
+      const { x, y, width, height } = document
+        .querySelector(`app-chat :is(${selector})`)
+        .getBoundingClientRect();
+      return [x, y, width, height].join(' ');
+    }),
+  );
+const staysAt = async (page, before) => {
+  const after = await boxes(page);
+  if (before.slice(1).join() !== after.slice(1).join() || !sameLine(before[0], after[0]))
+    throw new Error(`la conversation a bougé : ${before} puis ${after}`);
+};
+
+scenarios.push(
+  {
+    name: 'selection',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      const before = await boxes(page);
+      await select(page, 'sel2', 'sel3');
+      await staysAt(page, before);
+      await page.hover('[data-row="m2"]');
+    },
+  },
+  {
+    name: 'selection-survol',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      await page.hover('[data-row="m2"]');
+    },
+  },
+  {
+    name: 'selection-supprimer',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      const before = await boxes(page);
+      await select(page, 'sel3');
+      await page.click('[aria-label="Supprimer"]');
+      await page.waitForSelector('dialog[open]');
+      await staysAt(page, before);
+    },
+  },
+);

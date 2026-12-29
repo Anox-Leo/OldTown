@@ -7,6 +7,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -40,14 +41,32 @@ import {
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { type Attached, type Draft, Drafts } from './draft';
-import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
+import {
+  avatarColor,
+  channelOnline,
+  deviceKind,
+  initial,
+  lastLine,
+  presenceLabel,
+} from './devices';
 import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
 import { PanelService } from './panel';
 import { pastedFiles } from './paste';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
-import { ErrorBannerComponent, ErrorStateComponent } from './errors';
+import { BriefMessages, ErrorBannerComponent, ErrorStateComponent } from './errors';
+import {
+  DeleteDialogComponent,
+  FILE_GONE,
+  SelectRowsDirective,
+  SelectionBarComponent,
+  canDeleteForEveryone,
+  canReply,
+  selectable,
+  selectedIn,
+  toggle,
+} from './selection';
 import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
 import { preview } from './thumb';
@@ -61,45 +80,77 @@ import { preview } from './thumb';
     '(dragleave)': 'dropping.set(false)',
     '(drop)': 'onDrop($event)',
     '(document:paste)': 'onPaste($event)',
+    '(document:keydown.escape)': 'onEscape($event)',
   },
   imports: [
     AvatarComponent,
     ConnectionBannerComponent,
+    DeleteDialogComponent,
     ErrorBannerComponent,
     ErrorStateComponent,
     FileSrcDirective,
     FormsModule,
     IconComponent,
+    SelectRowsDirective,
+    SelectionBarComponent,
   ],
   template: `
     @let s = state();
-    <header class="row">
-      <button class="icon ghost" (click)="back.emit()" title="Retour" aria-label="Retour">
-        <app-icon name="arrow-left" />
-      </button>
-      <app-avatar
-        [kind]="kind()"
-        [color]="color()"
-        [initials]="avatarInitials()"
-        [photo]="avatarPhoto()"
-        [size]="36"
+    @if (selecting()) {
+      <app-selection-bar
+        [count]="chosen().length"
+        [canReply]="canReply()"
+        [canForward]="canForward()"
+        (close)="endSelection()"
+        (reply)="replyToChosen()"
+        (forward)="forwardChosen()"
+        (remove)="deleting.set(true)"
       />
-      <div class="grow title">
-        <strong class="name">{{ channelName() }}</strong>
-        @if (subtitle(); as sub) {
-          <span class="small presence" [class.ok]="sub.online">{{ sub.text }}</span>
-        }
-      </div>
-    </header>
+    } @else {
+      <header class="row">
+        <button #leave class="icon ghost" (click)="back.emit()" title="Retour" aria-label="Retour">
+          <app-icon name="arrow-left" />
+        </button>
+        <app-avatar
+          [kind]="kind()"
+          [color]="color()"
+          [initials]="avatarInitials()"
+          [photo]="avatarPhoto()"
+          [size]="36"
+        />
+        <div class="grow title">
+          <strong class="name">{{ channelName() }}</strong>
+          @if (subtitle(); as sub) {
+            <span class="small presence" [class.ok]="sub.online">{{ sub.text }}</span>
+          }
+        </div>
+      </header>
+    }
     <app-connection-banner class="slot" />
     @if (!s.relayAccess) {
       <app-error-banner class="slot" [error]="relayAccess()" (act)="grantRelay()" />
     }
 
-    <ol class="messages" #list aria-live="polite">
+    <ol
+      class="messages"
+      #list
+      aria-live="polite"
+      [class.selecting]="selecting()"
+      [appSelectRows]="visible()"
+      [selecting]="selecting()"
+      (held)="mark($event)"
+      (picked)="mark($event)"
+    >
       @for (item of visible(); track item.msgId) {
-        <li class="msg" [class.out]="item.outgoing" [class.in]="!item.outgoing">
-          <div class="line">
+        @let picked = isPicked(item);
+        <li
+          class="msg"
+          [class.out]="item.outgoing"
+          [class.in]="!item.outgoing"
+          [class.picked]="picked"
+          [attr.data-row]="item.msgId"
+        >
+          <div class="line" [attr.inert]="selecting() ? '' : null">
             <div
               class="bubble"
               [class.media]="!!item.files"
@@ -274,6 +325,18 @@ import { preview } from './thumb';
               </button>
             }
           </div>
+          @if (selectable(item)) {
+            <button
+              type="button"
+              class="pick"
+              role="checkbox"
+              [attr.aria-checked]="picked"
+              [attr.aria-label]="summaryOf(item)"
+              title="Sélectionner"
+            >
+              <span class="mark"><app-icon name="check" [size]="14" /></span>
+            </button>
+          }
           <span class="time small">
             @if (!item.outgoing && person()) {
               {{ item.fromName }} ·
@@ -371,6 +434,7 @@ import { preview } from './thumb';
             <app-icon name="paperclip" />
           </button>
           <textarea
+            #field
             class="grow"
             rows="1"
             [(ngModel)]="draft().text"
@@ -391,6 +455,15 @@ import { preview } from './thumb';
         </div>
       </footer>
     }
+    @if (deleting()) {
+      <app-delete-dialog
+        [items]="chosen()"
+        [everyone]="forEveryone()"
+        [onlyHere]="onlyHere()"
+        (remove)="removeChosen($event)"
+        (dismiss)="deleting.set(false)"
+      />
+    }
   `,
   styles: `
     :host {
@@ -404,6 +477,9 @@ import { preview } from './thumb';
       flex: none;
       gap: 6px;
       margin: 0 0 0 -6px;
+    }
+    app-selection-bar {
+      margin: 0 -6px;
     }
     .slot {
       display: block;
@@ -446,30 +522,85 @@ import { preview } from './thumb';
       min-height: 0;
       overflow-y: auto;
       list-style: none;
-      margin: 0;
-      padding: 4px 2px;
+      margin: 0 -12px;
+      padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 8px;
     }
     .msg {
+      position: relative;
       display: flex;
       flex-direction: column;
-      max-width: 86%;
+      padding: 4px 14px;
     }
     .msg.in {
-      align-self: flex-start;
       align-items: flex-start;
     }
     .msg.out {
-      align-self: flex-end;
       align-items: flex-end;
+    }
+    .msg.picked {
+      background: color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    .selecting {
+      user-select: none;
+    }
+    .selecting .msg:has(.pick) {
+      cursor: pointer;
+    }
+    .selecting .side {
+      visibility: hidden;
+    }
+    .pick {
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      transform: translateY(-50%);
+      display: flex;
+      padding: 6px;
+      border: none;
+      border-radius: var(--radius-pill);
+      background: none;
+      opacity: 0;
+    }
+    .msg.out .pick {
+      right: auto;
+      left: 8px;
+    }
+    .pick:hover:not(:disabled) {
+      background: none;
+    }
+    .msg:hover .pick,
+    .pick:focus-visible,
+    .picked .pick {
+      opacity: 1;
+    }
+    .mark {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background: color-mix(in srgb, var(--fg) 16%, transparent);
+      color: transparent;
+    }
+    .pick:hover .mark {
+      color: var(--muted);
+    }
+    .picked .mark,
+    .picked .pick:hover .mark {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .line,
+    .time {
+      max-width: 86%;
     }
     .line {
       display: flex;
       align-items: center;
       gap: 2px;
-      max-width: 100%;
     }
     .msg.out .line {
       flex-direction: row-reverse;
@@ -659,8 +790,11 @@ import { preview } from './thumb';
       background-color: color-mix(in srgb, var(--screen) 60%, transparent);
     }
     .tile:disabled,
+    .doc:disabled {
+      pointer-events: none;
+    }
+    .tile:disabled,
     .doc:disabled:not(.gone) {
-      cursor: default;
       opacity: 1;
     }
     .expired {
@@ -810,6 +944,9 @@ export class ChatComponent {
   readonly channel = input.required<string>();
   readonly presence = input<ReadonlyMap<string, boolean>>();
   readonly back = output();
+  readonly reply = output<Item>();
+  readonly forward = output<{ msgId: string }[]>();
+  readonly remove = output<{ ids: string[]; everyone: boolean }>();
 
   private readonly drafts = inject(Drafts);
   private readonly toPanel = platform.filePanel();
@@ -882,7 +1019,35 @@ export class ChatComponent {
   private readonly fetching = signal<ReadonlySet<string>>(new Set());
   private readonly showAll = signal<string | undefined>(undefined);
 
+  private readonly briefs = inject(BriefMessages);
+  private readonly selection = linkedSignal<
+    { channel: string; items: Item[] },
+    ReadonlySet<string>
+  >({
+    source: () => ({ channel: this.channel(), items: this.visible() }),
+    computation: ({ channel, items }, before) =>
+      before?.source.channel === channel
+        ? new Set(selectedIn(items, before.value).map((i) => i.msgId))
+        : new Set(),
+  });
+  protected readonly chosen = computed(() => selectedIn(this.visible(), this.selection()));
+  protected readonly selecting = computed(() => this.chosen().length > 0);
+  protected readonly deleting = linkedSignal({ source: this.selecting, computation: () => false });
+  private readonly service = computed(() => this.person()?.role === 'service');
+  protected readonly canReply = computed(() => canReply(this.chosen(), this.service()));
+  protected readonly canForward = computed<boolean>(() => true);
+  protected readonly forEveryone = computed(() =>
+    canDeleteForEveryone(this.chosen(), this.channel()),
+  );
+  protected readonly onlyHere = computed(() => this.target().user === undefined || this.service());
+  protected readonly selectable = selectable;
+  private lastPicked?: string;
+  private wasSelecting = false;
+
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
+  private readonly rows = viewChild.required(SelectRowsDirective);
+  private readonly field = viewChild<ElementRef<HTMLElement>>('field');
+  private readonly leave = viewChild<ElementRef<HTMLElement>>('leave');
 
   constructor() {
     effect(() => {
@@ -896,6 +1061,65 @@ export class ChatComponent {
       const el = this.list()?.nativeElement;
       if (el) el.scrollTop = el.scrollHeight;
     });
+    afterRenderEffect(() => {
+      const selecting = this.selecting();
+      const ended = this.wasSelecting && !selecting;
+      this.wasSelecting = selecting;
+      if (ended) untracked(() => this.refocus());
+    });
+  }
+
+  private refocus(): void {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (this.lastPicked !== undefined && this.rows().focus(this.lastPicked)) return;
+    (this.field() ?? this.leave())?.nativeElement.focus();
+  }
+
+  protected isPicked(item: Item): boolean {
+    return this.selection().has(item.msgId);
+  }
+
+  protected summaryOf(item: Item): string {
+    return lastLine(item).text;
+  }
+
+  protected mark(id: string): void {
+    this.selection.set(toggle(this.selection(), id));
+    this.lastPicked = id;
+    this.rows().focus(id);
+  }
+
+  protected endSelection(): void {
+    this.selection.set(new Set());
+  }
+
+  protected onEscape(event: Event): void {
+    if (event.defaultPrevented || !this.selecting() || this.deleting()) return;
+    event.preventDefault();
+    this.endSelection();
+  }
+
+  protected replyToChosen(): void {
+    const [item] = this.chosen();
+    if (!item) return;
+    this.lastPicked = undefined;
+    this.reply.emit(item);
+    this.endSelection();
+  }
+
+  protected forwardChosen(): void {
+    if (!this.canForward()) {
+      this.briefs.show(FILE_GONE);
+      return;
+    }
+    this.forward.emit(this.chosen().map(({ msgId }) => ({ msgId })));
+    this.endSelection();
+  }
+
+  protected removeChosen(everyone: boolean): void {
+    this.lastPicked = undefined;
+    this.remove.emit({ ids: this.chosen().map((i) => i.msgId), everyone });
+    this.endSelection();
   }
 
   protected time(iso: string): string {
