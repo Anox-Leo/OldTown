@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import android.net.Uri
 import dev.oldtown.android.OldTownApp
 import dev.oldtown.android.files.FileTransfers
+import dev.oldtown.android.files.forwardFrom
 import dev.oldtown.android.notify.Foreground
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.notify.alertsOnArrival
@@ -81,6 +82,9 @@ class RelayService : LifecycleService() {
                 val text = intent.getStringExtra(EXTRA_TEXT)
                 val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
                 lifecycleScope.launch(Dispatchers.IO) { sendPost(text, uris, channel, id) }
+            }
+            ACTION_FORWARD -> lifecycleScope.launch(Dispatchers.IO) {
+                forwardFrom(intent, this@RelayService) { RelayHub.client(this@RelayService) }
             }
             ACTION_INSTALL_UPDATE -> RelayHub.state.value.update?.let { offer ->
                 lifecycleScope.launch(Dispatchers.IO) { Updater.install(this@RelayService, offer) }
@@ -162,6 +166,7 @@ class RelayService : LifecycleService() {
             return
         }
         if (!RelayHub.state.value.loaded) RelayHub.reload(this)
+        FileTransfers.releaseUnusedAccess(this)
         client = started
         RelayHub.setDevice(started.device())
         RelayHub.setGroup(started.group())
@@ -342,6 +347,9 @@ class RelayService : LifecycleService() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_TRANSFER_ID = "transfer_id"
         const val EXTRA_AUTO = "auto"
+        const val ACTION_FORWARD = "dev.oldtown.android.action.FORWARD"
+        const val EXTRA_FORWARD_ITEMS = "forward_items"
+        const val EXTRA_CHANNELS = "channels"
         @Volatile
         internal var closing: Job? = null
             private set

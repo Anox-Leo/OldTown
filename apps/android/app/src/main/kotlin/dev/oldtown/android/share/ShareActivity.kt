@@ -60,10 +60,10 @@ import dev.oldtown.android.ui.channelPhoto
 import dev.oldtown.android.ui.initial
 import dev.oldtown.android.ui.mePerson
 import dev.oldtown.android.ui.shareTargets
-import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.OtCard
 import dev.oldtown.android.ui.components.OtIcons
 import dev.oldtown.android.ui.components.OtTextField
+import dev.oldtown.android.ui.components.RecipientRow
 import dev.oldtown.android.ui.theme.AppearanceStore
 import dev.oldtown.android.ui.theme.OldTownAppTheme
 import dev.oldtown.android.ui.theme.Ot
@@ -343,7 +343,7 @@ private fun Recipients(
     if (others.isNotEmpty()) {
         OtCard(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
             others.forEach { t ->
-                RecipientRow(t.name, null, t.kind, t.color, Modifier.testTag("recipient")) { onPick(t.channel, t.name) }
+                RecipientRow(t.name, t.kind, t.color, Modifier.testTag("recipient").clickable { onPick(t.channel, t.name) }) { Chevron() }
             }
         }
     }
@@ -353,44 +353,20 @@ private fun Recipients(
             persons.forEach { t ->
                 RecipientRow(
                     t.name,
-                    "ses appareils par défaut",
                     t.kind,
                     t.color,
-                    Modifier.testTag("recipient-person"),
+                    Modifier.testTag("recipient-person").clickable { onPick(t.channel, t.name) },
+                    subtitle = "ses appareils par défaut",
                     initials = initial(t.name),
                     photo = channelPhoto(photos, t.channel, mePerson(people, me)?.userId),
-                ) { onPick(t.channel, t.name) }
+                ) { Chevron() }
             }
         }
     }
 }
 
 @Composable
-private fun RecipientRow(
-    name: String,
-    subtitle: String?,
-    kind: DeviceKind,
-    color: Long,
-    modifier: Modifier = Modifier,
-    initials: String = "",
-    photo: ByteArray? = null,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(kind, color, size = 36.dp, initials = initials, photo = photo)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, color = Ot.colors.foreground)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Ot.colors.muted)
-            }
-        }
-        Icon(OtIcons.ChevronRight, null, tint = Ot.colors.muted, modifier = Modifier.size(18.dp))
-    }
-}
+private fun Chevron() = Icon(OtIcons.ChevronRight, null, tint = Ot.colors.muted, modifier = Modifier.size(18.dp))
 
 @Composable
 private fun Status(text: String, done: Boolean) {
