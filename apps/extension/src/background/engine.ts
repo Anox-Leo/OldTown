@@ -33,11 +33,14 @@ import type {
   PhotosView,
   PostFileRequest,
   Push,
+  Quote,
   RelayDevice,
   StateView,
+  Target,
   TransferView,
 } from '../shared/api';
-import { openedKey, readUntil } from '../app/devices';
+import { isMine, openedKey, readUntil } from '../app/devices';
+import { type DeletedBy, deletedIds, unquoted, withoutMessages } from '../shared/deletion';
 import { OtFailure, failedWith, storedKind } from '../shared/failure';
 import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
@@ -49,7 +52,9 @@ import {
   RelayClient,
   RelayError,
   type Timing,
+  type WireQuote,
 } from './client';
+import { ANSWER_MS, type Deletion, Deletions } from './deletions';
 import { type AdminUser, type ServerFrame, checkServerUrl, decode, wsUrl } from './frames';
 import { fromBase64 } from './bytes';
 import {
@@ -82,6 +87,7 @@ const OUTGOING = 'outgoing.json';
 const OPENED = 'opened.json';
 const LOST = 'lost.json';
 const FORWARDS = 'forwards.json';
+const DELETIONS = 'deletions.json';
 const MAX_ALERTS = 20;
 const REDEEM_TIMEOUT = 10_000;
 export { AUTO_CACHE_MAX };
@@ -130,13 +136,21 @@ interface Outgoing {
   mime: string;
   size: number;
   to: string;
-  post?: { id: string; text: string; index: number; thumb?: string; durationMs?: number };
+  post?: {
+    id: string;
+    text: string;
+    index: number;
+    thumb?: string;
+    durationMs?: number;
+    reply?: Quote;
+  };
 }
 
 interface PostParts {
   text: string;
   to: string;
   parts: Outgoing[];
+  reply?: Quote | undefined;
 }
 
 interface PostUpload {
@@ -144,7 +158,9 @@ interface PostUpload {
   around(part: Outgoing, upload: () => Promise<void>): Promise<void>;
 }
 
-type SentContent = Pick<Item, 'kind' | 'body' | 'file' | 'files'>;
+type SentContent = Pick<Item, 'kind' | 'body' | 'file' | 'files' | 'reply'>;
+
+type Envelopes = [string, ...string[]];
 
 type Pending = { kind: 'offer'; qr: string; expires_at: string } | { kind: 'join' };
 
@@ -192,6 +208,9 @@ export class Engine {
   private writes: Promise<void> = Promise.resolve();
   private readonly people: People;
   private readonly forwarding: Forwarding;
+  private readonly deletions: Deletions;
+  private readonly erased = new Set<string>();
+  private readonly erasedBlobs = new Set<string>();
   private alerts: DirectoryAlert[] = [];
   private lostItems = 0;
   private opened: Record<string, string> = {};
@@ -229,6 +248,17 @@ export class Engine {
       stayAwake: () => this.deps.stayAwake?.(),
       log: (m, e) => this.log(m, e),
     });
+    this.deletions = new Deletions({
+      write: (task) => this.serialWrite(task),
+      save: (list) => this.saveDeletions(list),
+      queued: () => new KvClientStorage(this.deps.kv).loadOutbox(),
+      queue: async (env) => this.client?.queue(env),
+      erase: (ids) => this.erase(ids),
+      refused: ({ user }, e) =>
+        this.push({ type: 'delete-refused', user, error: message(e), kind: kindOf(e) }),
+      changed: () => this.changed(),
+      log: (m, e) => this.log(m, e),
+    });
   }
 
   static async open(deps: EngineDeps): Promise<Engine> {
@@ -250,6 +280,7 @@ export class Engine {
         if (name === OPENED) this.opened = parseOpened(value);
         else if (name === LOST) this.lostItems = parseCount(value);
         else if (name === FORWARDS) this.forwarding.load(parsePlan(value));
+        else if (name === DELETIONS) this.deletions.load(parseDeletions(value));
         else if (name !== HISTORY && name !== OUTGOING) this.vault.load(name, value);
         value.fill(0);
       }
@@ -353,6 +384,7 @@ export class Engine {
       lostItems: this.lostItems,
       opened: this.opened,
       inviteError: this.inviteError,
+      deleting: this.deletions.waiting(),
     };
   }
 
@@ -409,14 +441,20 @@ export class Engine {
     }
   }
 
-  private addToHistory(item: Item): Promise<void> {
-    return this.serialWrite(async () => {
-      const items = (await this.readHistory()).filter((i) => i.msgId !== item.msgId);
-      items.unshift(item);
-      const bytes = new TextEncoder().encode(JSON.stringify(items.slice(0, HISTORY_LEN)));
-      await this.secrets.put(HISTORY, bytes);
-      bytes.fill(0);
+  private async writeHistory(items: readonly Item[]): Promise<void> {
+    const bytes = new TextEncoder().encode(JSON.stringify(items));
+    await this.secrets.put(HISTORY, bytes);
+    bytes.fill(0);
+  }
+
+  private async keep(received: Item): Promise<void> {
+    let item = received;
+    await this.serialWrite(async () => {
+      if (received.reply) item = { ...received, reply: unquoted(received.reply, this.erased) };
+      const others = (await this.readHistory()).filter((i) => i.msgId !== item.msgId);
+      await this.writeHistory([item, ...others].slice(0, HISTORY_LEN));
     });
+    this.push({ type: 'item', item });
   }
 
   clearHistory(): Promise<void> {
@@ -584,12 +622,16 @@ export class Engine {
         this.people.onConnected();
         this.resumeForwards();
         if (this.awaitsPeople) void this.resumeOutgoing();
+        void this.deletions
+          .resume()
+          .catch((err: unknown) => this.log('reprise d’une suppression', err));
         break;
       case 'disconnected':
         this.connection = 'offline';
         this.connectionError = e.reason;
         this.connectionKind = 'offline';
         this.offlineSince ??= Date.now();
+        this.deletions.interrupted();
         break;
       case 'auth_failed':
         this.connection = 'auth_failed';
@@ -606,10 +648,10 @@ export class Engine {
           kind: e.kind,
           body: e.body,
           to: e.to ?? [],
+          ...quoted(e.reply),
           ...origin(e),
         };
-        await this.addToHistory(item);
-        this.push({ type: 'item', item });
+        await this.keep(item);
         return;
       }
       case 'file': {
@@ -624,8 +666,7 @@ export class Engine {
           to: e.to ?? [],
           ...origin(e),
         };
-        await this.addToHistory(item);
-        this.push({ type: 'item', item });
+        await this.keep(item);
         this.pruneSoon();
         await this.autoCache(item);
         return;
@@ -647,10 +688,10 @@ export class Engine {
             ...(f.duration_ms !== undefined ? { durationMs: f.duration_ms } : {}),
           })),
           to: e.to ?? [],
+          ...quoted(e.reply),
           ...origin(e),
         };
-        await this.addToHistory(item);
-        this.push({ type: 'item', item });
+        await this.keep(item);
         this.pruneSoon();
         await this.autoCache(item);
         return;
@@ -674,10 +715,12 @@ export class Engine {
           ...origin(e),
           autoFill: e.auto_fill,
         };
-        await this.addToHistory(item);
-        this.push({ type: 'item', item });
+        await this.keep(item);
         return;
       }
+      case 'deleted':
+        await this.erase(e.messages, { fromUser: e.from_user, fromService: e.from_service });
+        break;
       case 'rejected':
         this.log(`message de ${this.nameOf(e.from)} rejeté : ${e.reason}`);
         return;
@@ -689,12 +732,14 @@ export class Engine {
         this.waiters.get(e.msg_id)?.reject(new RelayError(e.code, e.message));
         this.waiters.delete(e.msg_id);
         await this.forwarding.refused(e.msg_id, new RelayError(e.code, e.message));
+        await this.deletions.refused(e.msg_id, new RelayError(e.code, e.message));
         break;
       case 'accepted':
         this.waiters.get(e.msg_id)?.resolve();
         this.waiters.delete(e.msg_id);
         await this.updateItem(e.msg_id, { pending: false }, (i) => i.pending === true);
         await this.forwarding.accepted(e.msg_id);
+        await this.deletions.accepted(e.msg_id);
         break;
       case 'group_changed':
         this.people.onGroupChanged();
@@ -784,6 +829,9 @@ export class Engine {
 
   private async resetDevice(): Promise<void> {
     await this.forwarding.reset();
+    this.deletions.reset();
+    this.erased.clear();
+    this.erasedBlobs.clear();
     this.client?.stop();
     this.client = undefined;
     this.core?.free();
@@ -1006,40 +1054,62 @@ export class Engine {
     return this.state();
   }
 
-  async send(text: string, to: string): Promise<string> {
+  async send(text: string, to: string, reply?: Quote): Promise<string> {
     const client = this.client;
     if (!client) throw notInGroup();
-    const { env, content } = await this.sealText(text, to);
-    await this.recordSent(env, content, to);
-    const msgId = await client.queue(env);
+    const { envs, content } = await this.sealText(text, to, reply);
+    await this.recordSent(envs[0], content, to);
+    const [msgId] = await this.queueAll(client, envs);
     this.changed();
-    return msgId;
+    return msgId ?? '';
   }
 
-  private async sealText(text: string, to: string): Promise<{ env: string; content: SentContent }> {
+  private async queueAll(client: RelayClient, envs: readonly string[]): Promise<string[]> {
+    const ids: string[] = [];
+    for (const env of envs) ids.push(await client.queue(env));
+    return ids;
+  }
+
+  private async recipients({ user, device }: Target): Promise<string[]> {
+    if (user === undefined) return device ? [device] : [];
+    await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
+    return JSON.parse((this.core as Core).recipients(user)) as string[];
+  }
+
+  private async sealText(
+    text: string,
+    to: string,
+    reply?: Quote,
+  ): Promise<{ envs: Envelopes; content: SentContent }> {
     const core = this.core;
     if (!core || !this.group()) throw notInGroup();
     if (!to) throw new OtFailure('internal', NO_RECIPIENT);
     const target = parseChannel(to);
-    let env: string;
-    if (target.user !== undefined) {
-      await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
-      env = core.sealTextTo(text, target.user);
-    } else {
-      env = core.sealText(text, target.device ? [target.device] : []);
-    }
+    const devices = await this.recipients(target);
     const trimmed = text.trim();
     const kind = /^https?:\/\/\S+$/i.test(trimmed) ? 'link' : 'text';
-    return { env, content: { kind, body: kind === 'link' ? trimmed : text } };
+    const content = { kind, body: kind === 'link' ? trimmed : text } as const;
+    if (reply) {
+      const quote = unquoted(reply, this.erased);
+      const envs = envelopes(
+        core.sealReply(
+          JSON.stringify({
+            text,
+            to: devices,
+            ...(target.user !== undefined ? { to_user: target.user } : {}),
+            reply: wireQuote(quote),
+          }),
+        ),
+      );
+      return { envs, content: { ...content, reply: quote } };
+    }
+    const env =
+      target.user !== undefined ? core.sealTextTo(text, target.user) : core.sealText(text, devices);
+    return { envs: [env], content };
   }
 
   private async recordSent(env: string, content: SentContent, to: string): Promise<void> {
-    if (this.device) await this.addSent(this.sentItem(env, content, to));
-  }
-
-  private async addSent(item: Item): Promise<void> {
-    await this.addToHistory(item);
-    this.push({ type: 'item', item });
+    if (this.device) await this.keep(this.sentItem(env, content, to));
   }
 
   private sentItem(env: string, content: SentContent, to: string): Item {
@@ -1103,16 +1173,17 @@ export class Engine {
   }
 
   private editOutgoing(edit: (list: Outgoing[]) => Outgoing[]): Promise<void> {
-    return this.serialWrite(async () => {
-      const list = edit(await this.readOutgoing());
-      if (list.length === 0) {
-        await this.secrets.delete(OUTGOING);
-        return;
-      }
-      const bytes = new TextEncoder().encode(JSON.stringify(list));
-      await this.secrets.put(OUTGOING, bytes);
-      bytes.fill(0);
-    });
+    return this.serialWrite(async () => this.writeOutgoing(edit(await this.readOutgoing())));
+  }
+
+  private async writeOutgoing(list: readonly Outgoing[]): Promise<void> {
+    if (list.length === 0) {
+      await this.secrets.delete(OUTGOING);
+      return;
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(list));
+    await this.secrets.put(OUTGOING, bytes);
+    bytes.fill(0);
   }
 
   private async runUpload(file: Outgoing): Promise<string> {
@@ -1131,11 +1202,7 @@ export class Engine {
     try {
       const source = await files.source(file.path);
       const target = parseChannel(file.to);
-      let to: string[] = target.device ? [target.device] : [];
-      if (target.user !== undefined) {
-        await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
-        to = JSON.parse((this.core as Core).recipients(target.user)) as string[];
-      }
+      const to = await this.recipients(target);
       const { env, blobId } = await transfers.upload(
         { sourceId: file.path, name: file.name, mime: file.mime, to, toUser: target.user },
         source,
@@ -1208,7 +1275,12 @@ export class Engine {
     }
   }
 
-  async sendPost(text: string, parts: PostFileRequest[], to: string): Promise<string> {
+  async sendPost(
+    text: string,
+    parts: PostFileRequest[],
+    to: string,
+    reply?: Quote,
+  ): Promise<string> {
     this.ready();
     if (!to) throw new OtFailure('internal', NO_RECIPIENT);
     if (parts.length === 0) throw new OtFailure('internal', 'aucun fichier');
@@ -1226,6 +1298,7 @@ export class Engine {
         index,
         ...(p.thumb ? { thumb: p.thumb } : {}),
         ...(p.durationMs !== undefined ? { durationMs: p.durationMs } : {}),
+        ...(reply ? { reply: unquoted(reply, this.erased) } : {}),
       },
     }));
     await this.editOutgoing((list) => [...list, ...added]);
@@ -1252,7 +1325,7 @@ export class Engine {
         channel: p.to,
         ...failedWith(error),
       });
-      const post = { text: first.post.text, to: first.to, parts };
+      const post = { text: first.post.text, to: first.to, parts, reply: first.post.reply };
       const { envs, content } = await this.sealPost(post, kept, {
         progress: (p, done) => this.setProgress(view(p, done), p.path),
         around: async (p, upload) => {
@@ -1266,11 +1339,7 @@ export class Engine {
       });
       await this.recordSent(envs[0], content, first.to);
       this.pruneSoon();
-      let msgId = '';
-      for (const env of envs) {
-        const queued = await client.queue(env);
-        msgId ||= queued;
-      }
+      const [msgId] = await this.queueAll(client, envs);
       for (const p of parts) {
         await transfers.uploadSent(p.path);
         await files.remove(p.path);
@@ -1278,7 +1347,7 @@ export class Engine {
       }
       const done = new Set(parts.map((p) => p.path));
       await this.editOutgoing((list) => list.filter((o) => !done.has(o.path)));
-      return msgId;
+      return msgId ?? '';
     } finally {
       this.releaseKept(kept);
       this.running.delete(id);
@@ -1289,17 +1358,13 @@ export class Engine {
     post: PostParts,
     kept: string[],
     { progress, around }: PostUpload,
-  ): Promise<{ envs: [string, ...string[]]; content: SentContent }> {
+  ): Promise<{ envs: Envelopes; content: SentContent }> {
     const { transfers, files } = this.ready();
     const { parts } = post;
     const text = post.text.trim();
     const core = this.core as Core;
     const target = parseChannel(post.to);
-    let to: string[] = target.device ? [target.device] : [];
-    if (target.user !== undefined) {
-      await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
-      to = JSON.parse(core.recipients(target.user)) as string[];
-    }
+    const to = await this.recipients(target);
     const thumbs = keepThumbs(
       parts.map((p) => p.post?.thumb),
       core.postThumbsThatFit(
@@ -1307,6 +1372,7 @@ export class Engine {
           ...(text ? { text } : {}),
           to,
           ...(target.user !== undefined ? { to_user: target.user } : {}),
+          ...(post.reply ? { reply: wireQuote(post.reply) } : {}),
           files: parts.map((p) => ({
             name: p.name,
             mime: p.mime,
@@ -1340,22 +1406,24 @@ export class Engine {
         });
       });
     }
-    const [head, ...others] = (
-      JSON.parse(
-        core.sealPost(
-          JSON.stringify({
-            ...(text ? { text } : {}),
-            files: parts.map((p, i) => ({
-              source_id: p.path,
-              ...(thumbs[i] ? { thumb: thumbs[i] } : {}),
-              ...(p.post?.durationMs !== undefined ? { duration_ms: p.post.durationMs } : {}),
-            })),
-          }),
-        ),
-      ) as unknown[]
-    ).map((env) => JSON.stringify(env));
-    if (!head) throw new OtFailure('internal', 'envoi vide');
-    return { envs: [head, ...others], content: { kind: 'post', body: text, files: views } };
+    const reply = post.reply && unquoted(post.reply, this.erased);
+    const envs = envelopes(
+      core.sealPost(
+        JSON.stringify({
+          ...(text ? { text } : {}),
+          ...(reply ? { reply: wireQuote(reply) } : {}),
+          files: parts.map((p, i) => ({
+            source_id: p.path,
+            ...(thumbs[i] ? { thumb: thumbs[i] } : {}),
+            ...(p.post?.durationMs !== undefined ? { duration_ms: p.post.durationMs } : {}),
+          })),
+        }),
+      ),
+    );
+    return {
+      envs,
+      content: { kind: 'post', body: text, files: views, ...(reply ? { reply } : {}) },
+    };
   }
 
   async forward(items: readonly ForwardItem[], to: readonly string[], note: string): Promise<void> {
@@ -1363,6 +1431,116 @@ export class Engine {
     if (to.length === 0 || to.includes('')) throw new OtFailure('internal', NO_RECIPIENT);
     if (items.length === 0) throw new OtFailure('nothing_to_send', 'aucun message à transférer');
     await this.forwarding.add(items, to, note);
+  }
+
+  async deleteMessages(ids: readonly string[], everyone: boolean, channel: string): Promise<void> {
+    if (ids.length === 0) return;
+    if (everyone) await this.deleteForEveryone(ids, parseChannel(channel).user);
+    else await this.deleteForMe(ids);
+  }
+
+  private async deleteForMe(ids: readonly string[]): Promise<void> {
+    await this.erase(ids);
+    try {
+      const { core, client } = this;
+      if (!core || !client || !this.group()) return;
+      const envs = JSON.parse(core.sealDelete(JSON.stringify(ids))) as unknown[];
+      await this.queueAll(
+        client,
+        envs.map((env) => JSON.stringify(env)),
+      );
+    } catch (e) {
+      this.log('mes autres appareils ne sont pas prévenus d’une suppression', e);
+    }
+  }
+
+  private async deleteForEveryone(ids: readonly string[], user: string | undefined): Promise<void> {
+    const core = this.core;
+    if (!core || !this.group()) throw notInGroup();
+    const asked = (await this.history()).filter((i) => ids.includes(i.msgId));
+    if (user === undefined || !asked.every((i) => isMine(i) && i.toUser === user)) {
+      throw new OtFailure('internal', 'seuls mes messages à une personne se suppriment pour tous');
+    }
+    this.ensureOnline();
+    await this.answered(this.people.fresh());
+    this.ensureOnline();
+    const envs = JSON.parse(core.sealDelete(JSON.stringify(ids), user)) as unknown[];
+    await Promise.all(
+      envs.map((env) => this.deletions.send({ env: JSON.stringify(env), ids: [...ids], user })),
+    );
+  }
+
+  private ensureOnline(): void {
+    if (!this.client?.online) throw new OtFailure('offline', 'hors ligne');
+  }
+
+  private async answered(read: Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new OtFailure('offline', 'pas de réponse du relais')),
+        ANSWER_MS,
+      );
+    });
+    try {
+      await Promise.race([
+        read.catch((e: unknown) => this.log('relecture de l’annuaire', e)),
+        late,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  wasErased(msgId: string): boolean {
+    return this.erased.has(msgId);
+  }
+
+  private async erase(ids: readonly string[], by: DeletedBy = {}): Promise<void> {
+    const gone = deletedIds(ids, await this.history(), by);
+    if (gone.size === 0) return;
+    for (const id of gone) this.erased.add(id);
+    try {
+      await this.forwarding.forget(gone);
+      await this.serialWrite(async () => {
+        await this.unquoteOutgoing(gone);
+        const items = await this.readHistory();
+        const left = withoutMessages(items, gone);
+        await this.writeHistory(left);
+        const used = new Set(left.flatMap((i) => filesOf(i).map((f) => f.blobId)));
+        for (const f of items.filter((i) => gone.has(i.msgId)).flatMap(filesOf)) {
+          if (!used.has(f.blobId)) this.erasedBlobs.add(f.blobId);
+        }
+      });
+    } catch (e) {
+      for (const id of gone) this.erased.delete(id);
+      throw e;
+    }
+    this.push({ type: 'deleted', ids: [...gone] });
+    try {
+      await this.forwarding.forget(gone);
+      this.core?.forgetMessages(JSON.stringify([...gone]));
+      await this.persistVault();
+      await this.pruneCache();
+    } catch (e) {
+      this.log('fichiers d’un message supprimé', e);
+    }
+  }
+
+  private async unquoteOutgoing(gone: ReadonlySet<string>): Promise<void> {
+    const list = await this.readOutgoing();
+    if (!list.some((o) => o.post?.reply && gone.has(o.post.reply.msgId))) return;
+    await this.writeOutgoing(
+      list.map((o) =>
+        o.post?.reply ? { ...o, post: { ...o.post, reply: unquoted(o.post.reply, gone) } } : o,
+      ),
+    );
+  }
+
+  private saveDeletions(list: readonly Deletion[]): Promise<void> {
+    if (list.length === 0) return this.secrets.delete(DELETIONS);
+    const bytes = new TextEncoder().encode(JSON.stringify(list));
+    return this.secrets.put(DELETIONS, bytes).finally(() => bytes.fill(0));
   }
 
   private saveForwards(plan: ForwardPlan | undefined): Promise<void> {
@@ -1385,8 +1563,8 @@ export class Engine {
   ): Promise<SealedForward> {
     if (message.files.length === 0) {
       if (!message.text) throw new OtFailure('file_unreadable', 'message sorti de l’historique');
-      const { env, content } = await this.sealText(message.text, step.to);
-      return { item: this.sentItem(env, content, step.to), envs: [env] };
+      const { envs, content } = await this.sealText(message.text, step.to);
+      return { item: this.sentItem(envs[0], content, step.to), envs };
     }
     if (!(await this.refreshRelayAccess())) throw new OtFailure('relay_access', NO_RELAY_ACCESS);
     const sources = new Map<string, { file: ForwardFile; before: number }>();
@@ -1464,7 +1642,7 @@ export class Engine {
 
   private async commitForward(sealed: SealedForward, paths: readonly string[]): Promise<void> {
     const { client, transfers } = this.ready();
-    if (!(await this.item(sealed.item.msgId))) await this.addSent(sealed.item);
+    if (!(await this.item(sealed.item.msgId))) await this.keep(sealed.item);
     this.pruneSoon();
     const waiting = new Set(
       (await new KvClientStorage(this.deps.kv).loadOutbox()).map((env) => envelopeId(env)),
@@ -1477,14 +1655,10 @@ export class Engine {
   }
 
   private async withdraw(item: Item): Promise<void> {
-    await this.serialWrite(async () => {
-      const items = (await this.readHistory()).filter((i) => i.msgId !== item.msgId);
-      const bytes = new TextEncoder().encode(JSON.stringify(items));
-      await this.secrets.put(HISTORY, bytes);
-      bytes.fill(0);
-    });
-    const nowhere = { ...item, to: [], toUser: undefined, toDevice: undefined };
-    this.push({ type: 'item', item: nowhere });
+    await this.serialWrite(async () =>
+      this.writeHistory((await this.readHistory()).filter((i) => i.msgId !== item.msgId)),
+    );
+    this.push({ type: 'deleted', ids: [item.msgId] });
   }
 
   private async abandonUpload(path: string, size: number): Promise<void> {
@@ -1555,9 +1729,7 @@ export class Engine {
       Object.assign(item, change);
       edit?.(item);
       updated = item;
-      const bytes = new TextEncoder().encode(JSON.stringify(items));
-      await this.secrets.put(HISTORY, bytes);
-      bytes.fill(0);
+      await this.writeHistory(items);
     });
     if (updated) this.push({ type: 'item', item: updated });
     return updated;
@@ -1571,14 +1743,22 @@ export class Engine {
 
   private async sealedChunk(blobId: string, index: number): Promise<Uint8Array> {
     const { transfers, files } = this.ready();
+    this.ensureKept(blobId);
     const cached = await files.getChunk(blobId, index);
     if (cached) return cached;
     if (!this.relayAccess && !(await this.refreshRelayAccess())) {
       throw new OtFailure('relay_access', NO_RELAY_ACCESS);
     }
     const sealed = await transfers.chunk(blobId, index);
+    this.ensureKept(blobId);
     await files.putChunk(blobId, index, sealed);
+    if (this.erasedBlobs.has(blobId)) await files.removeCache(blobId);
+    this.ensureKept(blobId);
     return sealed;
+  }
+
+  private ensureKept(blobId: string): void {
+    if (this.erasedBlobs.has(blobId)) throw new OtFailure('file_expired', 'message supprimé');
   }
 
   private async *plainChunks(blobId: string, from: number, to: number): AsyncGenerator<Uint8Array> {
@@ -1879,6 +2059,7 @@ export class Engine {
 
   close(): void {
     this.forwarding.close();
+    this.deletions.interrupted();
     this.people.stop();
     this.client?.stop();
     this.client = undefined;
@@ -1928,6 +2109,30 @@ function parsePlan(bytes: Uint8Array): ForwardPlan {
   } catch {
     return { messages: {}, steps: [] };
   }
+}
+
+function parseDeletions(bytes: Uint8Array): Deletion[] {
+  try {
+    const list = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return Array.isArray(list) ? (list as Deletion[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function wireQuote({ msgId, from, excerpt }: Quote): WireQuote {
+  return { msg_id: msgId, from, excerpt };
+}
+
+function quoted(reply: WireQuote | undefined): Pick<Item, 'reply'> {
+  if (!reply) return {};
+  return { reply: { msgId: reply.msg_id, from: reply.from, excerpt: reply.excerpt } };
+}
+
+function envelopes(json: string): Envelopes {
+  const [head, ...others] = (JSON.parse(json) as unknown[]).map((env) => JSON.stringify(env));
+  if (!head) throw new OtFailure('internal', 'envoi vide');
+  return [head, ...others];
 }
 
 function parseOpened(bytes: Uint8Array): Record<string, string> {

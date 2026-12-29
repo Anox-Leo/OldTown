@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterRenderEffect,
   computed,
@@ -20,6 +21,7 @@ import {
   type FileView,
   type Item,
   type PostFileRequest,
+  type Quote,
   type StateView,
   type TransferView,
   inChannel,
@@ -54,6 +56,14 @@ import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
 import { PanelService } from './panel';
 import { pastedFiles } from './paste';
+import {
+  QuoteComponent,
+  ReplyBarComponent,
+  excerptOf,
+  quoteAuthor,
+  quoteText,
+  quotedItem,
+} from './quote';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
 import { BriefMessages, ErrorBannerComponent, ErrorStateComponent } from './errors';
@@ -71,6 +81,8 @@ import {
 import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
 import { preview } from './thumb';
+
+export const FOUND_MS = 1_500;
 
 @Component({
   selector: 'app-chat',
@@ -92,6 +104,8 @@ import { preview } from './thumb';
     FileSrcDirective,
     FormsModule,
     IconComponent,
+    QuoteComponent,
+    ReplyBarComponent,
     SelectRowsDirective,
     SelectionBarComponent,
   ],
@@ -149,6 +163,7 @@ import { preview } from './thumb';
           [class.out]="item.outgoing"
           [class.in]="!item.outgoing"
           [class.picked]="picked"
+          [class.found]="found() === item.msgId"
           [attr.data-row]="item.msgId"
         >
           <div class="line" [attr.inert]="selecting() ? '' : null">
@@ -162,6 +177,14 @@ import { preview } from './thumb';
               (click)="activate(item)"
               (keydown.enter)="activate(item)"
             >
+              @if (item.reply; as quote) {
+                <app-quote
+                  [author]="authorOf(quote)"
+                  [text]="excerptIn(quote)"
+                  [linked]="isHere(quote)"
+                  (jump)="jumpTo(quote)"
+                />
+              }
               @if (item.files; as files) {
                 @let m = mosaicOf(files);
                 @if (m.tiles.length) {
@@ -345,6 +368,8 @@ import { preview } from './thumb';
             {{ time(item.createdAt) }}
             @if (item.pending) {
               · <app-icon name="clock" [size]="11" /> en attente
+            } @else if (isLeaving(item)) {
+              · <app-icon name="clock" [size]="11" /> suppression en attente
             }
           </span>
         </li>
@@ -403,6 +428,13 @@ import { preview } from './thumb';
             <p>Déposez un fichier ici</p>
             <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
           </div>
+        }
+        @if (draft().reply(); as quote) {
+          <app-reply-bar
+            [author]="authorOf(quote)"
+            [text]="excerptIn(quote)"
+            (cancel)="cancelReply()"
+          />
         }
         @if (draft().files().length) {
           <div class="pending" aria-label="Pièces jointes">
@@ -542,6 +574,21 @@ import { preview } from './thumb';
     }
     .msg.picked {
       background: color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    .msg.found:not(.picked) {
+      background: color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .msg.found:not(.picked) {
+        background: none;
+        animation: found 1.5s;
+      }
+    }
+    @keyframes found {
+      0%,
+      50% {
+        background: color-mix(in srgb, var(--primary) 22%, transparent);
+      }
     }
     .selecting {
       user-select: none;
@@ -945,7 +992,6 @@ export class ChatComponent {
   readonly channel = input.required<string>();
   readonly presence = input<ReadonlyMap<string, boolean>>();
   readonly back = output();
-  readonly reply = output<Item>();
   readonly forward = output<{ msgId: string }[]>();
   readonly remove = output<{ ids: string[]; everyone: boolean }>();
 
@@ -1042,6 +1088,8 @@ export class ChatComponent {
   );
   protected readonly onlyHere = computed(() => this.target().user === undefined || this.service());
   protected readonly selectable = selectable;
+  protected readonly found = signal<string | undefined>(undefined);
+  private foundTimer?: ReturnType<typeof setTimeout>;
   private lastPicked?: string;
   private wasSelecting = false;
 
@@ -1051,6 +1099,7 @@ export class ChatComponent {
   private readonly leave = viewChild<ElementRef<HTMLElement>>('leave');
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.foundTimer));
     effect(() => {
       const channel = this.channel();
       const n = this.visible().length;
@@ -1104,8 +1153,40 @@ export class ChatComponent {
     const [item] = this.chosen();
     if (!item) return;
     this.lastPicked = undefined;
-    this.reply.emit(item);
+    this.draft().answer({ msgId: item.msgId, from: item.from, excerpt: excerptOf(item) });
     this.endSelection();
+    this.field()?.nativeElement.focus();
+  }
+
+  protected cancelReply(): void {
+    this.draft().reply.set(undefined);
+    this.field()?.nativeElement.focus();
+  }
+
+  protected authorOf(quote: Quote): string {
+    return quoteAuthor(quote, this.channel(), this.state(), this.visible());
+  }
+
+  protected excerptIn(quote: Quote): string {
+    return quoteText(quote, this.visible());
+  }
+
+  protected isHere(quote: Quote): boolean {
+    return quotedItem(quote, this.visible()) !== undefined;
+  }
+
+  protected jumpTo({ msgId }: Quote): void {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.rows()
+      .row(msgId)
+      ?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    this.found.set(msgId);
+    clearTimeout(this.foundTimer);
+    this.foundTimer = setTimeout(() => this.found.set(undefined), FOUND_MS);
+  }
+
+  protected isLeaving(item: Item): boolean {
+    return this.state().deleting?.includes(item.msgId) ?? false;
   }
 
   protected forwardChosen(): void {
@@ -1373,21 +1454,25 @@ export class ChatComponent {
       }
       draft.notice.set(undefined);
       const text = draft.text();
+      const reply = draft.reply();
       draft.drop(picked);
       draft.text.set('');
+      draft.reply.set(undefined);
       const paths = new Set(files.map((f) => f.path));
-      void this.bg.request<string>({ type: 'send-post', text, files, to }).then(
-        () => draft.release(picked),
-        (e: unknown) => {
-          const uploading = this.state().transfers.some((t) => paths.has(t.id));
-          if (uploading) {
-            draft.release(picked);
-            return;
-          }
-          draft.putBack(text, picked);
-          this.failComposer(draft, e, 'send', name);
-        },
-      );
+      void this.bg
+        .request<string>({ type: 'send-post', text, files, to, ...(reply ? { reply } : {}) })
+        .then(
+          () => draft.release(picked),
+          (e: unknown) => {
+            const uploading = this.state().transfers.some((t) => paths.has(t.id));
+            if (uploading) {
+              draft.release(picked);
+              return;
+            }
+            draft.putBack(text, picked, reply);
+            this.failComposer(draft, e, 'send', name);
+          },
+        );
     } catch (e) {
       draft.notice.set(undefined);
       this.failComposer(draft, e, 'attach', preparing);
@@ -1501,9 +1586,10 @@ export class ChatComponent {
       const name = this.channelName();
       const text = draft.text();
       const files = draft.files().map((p) => p.file);
+      const reply = draft.reply();
       await draft.during(() =>
-        toPanel({ channel: this.channel(), text, files }).catch((e: unknown) =>
-          this.failComposer(draft, e, 'attach', name),
+        toPanel({ channel: this.channel(), text, files, ...(reply ? { reply } : {}) }).catch(
+          (e: unknown) => this.failComposer(draft, e, 'attach', name),
         ),
       );
       return;
@@ -1540,10 +1626,14 @@ export class ChatComponent {
 
   private async sendText(draft: Draft): Promise<void> {
     const name = this.channelName();
+    const text = draft.text();
+    const reply = draft.reply();
     draft.error.set(undefined);
     try {
-      await this.bg.request<string>({ type: 'send', text: draft.text(), to: this.channel() });
+      const to = this.channel();
+      await this.bg.request<string>({ type: 'send', text, to, ...(reply ? { reply } : {}) });
       draft.text.set('');
+      if (draft.reply()?.msgId === reply?.msgId) draft.reply.set(undefined);
     } catch (e) {
       this.failComposer(draft, e, 'send', name);
     }

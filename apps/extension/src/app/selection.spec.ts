@@ -13,6 +13,7 @@ import {
 } from '../shared/api';
 import { BackgroundService } from './background.service';
 import { ChatComponent } from './chat';
+import { Drafts } from './draft';
 import { BriefComponent } from './errors';
 import {
   HOLD_MS,
@@ -156,7 +157,6 @@ const code = item('c1', { fromUser: 'u-codes', body: '771204' });
 const toLaptop = item('l1', { from: ME, outgoing: true, to: [LAPTOP], body: 'note' });
 
 const channel = signal(BOB);
-const replies: Item[] = [];
 const forwards: { msgId: string }[][] = [];
 const removals: { ids: string[]; everyone: boolean }[] = [];
 
@@ -166,7 +166,6 @@ const removals: { ids: string[]; everyone: boolean }[] = [];
   template: `
     <app-chat
       [channel]="channel()"
-      (reply)="replies.push($event)"
       (forward)="forwards.push($event)"
       (remove)="removals.push($event)"
     />
@@ -175,7 +174,6 @@ const removals: { ids: string[]; everyone: boolean }[] = [];
 })
 class HostComponent {
   protected readonly channel = channel;
-  protected readonly replies = replies;
   protected readonly forwards = forwards;
   protected readonly removals = removals;
 }
@@ -285,7 +283,7 @@ describe('sélection dans la conversation', () => {
   afterEach(() => {
     getSelection()?.removeAllRanges();
     TestBed.resetTestingModule();
-    for (const list of [replies, forwards, removals]) list.length = 0;
+    for (const list of [forwards, removals]) list.length = 0;
     create.mockClear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -478,8 +476,13 @@ describe('sélection dans la conversation', () => {
     expect(s.find('[aria-label="Répondre"]')).toBeNull();
     s.click(s.box('b1'));
     s.click(s.icon('Répondre'));
-    expect(replies).toEqual([link]);
+    expect(TestBed.inject(Drafts).of(BOB).reply()).toEqual({
+      msgId: 'b2',
+      from: link.from,
+      excerpt: 'https://exemple.net/',
+    });
     expect(s.count()).toBeUndefined();
+    expect(document.activeElement).toBe(s.find('.composer textarea'));
   });
 
   it('transférer : la sélection dans l’ordre de la conversation, puis elle se termine', () => {

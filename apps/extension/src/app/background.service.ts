@@ -13,6 +13,7 @@ import {
   type Request,
   type StateView,
 } from '../shared/api';
+import { withoutMessages } from '../shared/deletion';
 import { detailOf } from '../shared/failure';
 import {
   type ErrorContext,
@@ -62,6 +63,12 @@ export class BackgroundService {
         if (!this.reconnected) this.openChat.set(push.channel);
       } else if (push.type === 'person-joined') this.joined.set(push);
       else if (push.type === 'photos') this.photos.set(push.photos);
+      else if (push.type === 'deleted') this.forget(new Set(push.ids));
+      else if (push.type === 'delete-refused')
+        this.tell(new RequestError(push.error, push.kind), {
+          place: 'delete',
+          name: this.state()?.people.find((p) => p.user === push.user)?.name,
+        });
       else if (push.type === 'item')
         this.items.update((items) =>
           [push.item, ...items.filter((i) => i.msgId !== push.item.msgId)].slice(0, HISTORY_LEN),
@@ -83,6 +90,11 @@ export class BackgroundService {
     draft.answer(reply);
     this.openChat.set(channel);
     this.panel.attaching.set(true);
+  }
+
+  private forget(gone: ReadonlySet<string>): void {
+    this.items.update((items) => withoutMessages(items, gone));
+    this.drafts.forget(gone);
   }
 
   async refreshPhotos(): Promise<void> {

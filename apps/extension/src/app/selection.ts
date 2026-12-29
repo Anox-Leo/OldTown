@@ -95,11 +95,14 @@ export class SelectRowsDirective {
     });
   }
 
-  focus(id: string): boolean {
-    const row = [...this.host.querySelectorAll<HTMLElement>('[data-row]')].find(
+  row(id: string): HTMLElement | undefined {
+    return [...this.host.querySelectorAll<HTMLElement>('[data-row]')].find(
       (r) => r.dataset['row'] === id,
     );
-    const box = row?.querySelector<HTMLElement>('[role="checkbox"]');
+  }
+
+  focus(id: string): boolean {
+    const box = this.row(id)?.querySelector<HTMLElement>('[role="checkbox"]');
     box?.focus({ preventScroll: true });
     return !!box;
   }

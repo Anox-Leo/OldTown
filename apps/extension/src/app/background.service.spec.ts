@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 
-import type { Push } from '../shared/api';
+import type { Item, Push, StateView } from '../shared/api';
 import { BackgroundService } from './background.service';
 import { Drafts } from './draft';
+import { BriefMessages } from './errors';
 import { PanelService } from './panel';
 
 class FakePort {
@@ -110,6 +111,52 @@ describe('connexion au service worker', () => {
     hand({ reply: quote('m2') });
     expect(drafts.of('user:bob').reply()).toEqual(quote('m2'));
     expect(drafts.of('user:carole').reply()).toEqual(quote('c1'));
+  });
+
+  it('un message supprimé quitte la liste, les citations et les brouillons, même en cours', async () => {
+    const quote = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
+    const item = (msgId: string, over: Partial<Item> = {}): Item => ({
+      msgId,
+      from: 'dev_bob',
+      fromName: 'Pixel',
+      createdAt: '2026-12-29T10:00:00Z',
+      kind: 'text',
+      body: msgId,
+      ...over,
+    });
+    const bg = TestBed.inject(BackgroundService);
+    const drafts = TestBed.inject(Drafts);
+    bg.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    bg.items.set([item('m2', { reply: quote }), item('m1')]);
+    drafts.of('user:bob').reply.set(quote);
+    const sending = drafts.of('user:carole');
+    await sending.during(async () => {
+      sending.answer(quote);
+      ports[0]?.push({ type: 'deleted', ids: ['m1'] });
+    });
+    expect(bg.items().map((i) => [i.msgId, i.reply?.excerpt])).toEqual([['m2', '']]);
+    expect(drafts.of('user:bob').reply()).toEqual({ ...quote, excerpt: '' });
+    expect(sending.reply()?.excerpt).toBe('');
+    const later = drafts.of('user:dave');
+    later.putBack('Oui !', [], quote);
+    expect(later.reply()?.excerpt).toBe('');
+  });
+
+  it('un refus arrivé après coup se dit, avec le nom de la personne', () => {
+    const bg = TestBed.inject(BackgroundService);
+    const bob = { user: 'u-bob', name: 'Bob', role: 'member', muted: false, devices: [] };
+    bg.connect();
+    bg.state.set({ people: [bob], admin: false } as unknown as StateView);
+    ports[0]?.push({
+      type: 'delete-refused',
+      user: 'u-bob',
+      error: 'refusé',
+      kind: 'recipient_outdated',
+    });
+    expect(TestBed.inject(BriefMessages).current()?.error.text).toBe(
+      "Bob doit d'abord mettre OldTown à jour.",
+    );
   });
 
   it('ne change pas de conversation après une reconnexion', () => {
