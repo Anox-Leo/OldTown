@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -70,6 +72,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -177,16 +180,26 @@ private suspend fun PointerInputScope.detectZoom(zoom: ZoomState) = awaitEachGes
     if (moving) zoom.settle()
 }
 
+data class OpenPhoto(val msgId: String, val index: Int)
+
+val OpenPhotoSaver = listSaver<OpenPhoto?, Any>(
+    save = { photo -> photo?.let { listOf(it.msgId, it.index) }.orEmpty() },
+    restore = { saved -> if (saved.size == 2) OpenPhoto(saved[0] as String, saved[1] as Int) else null },
+)
+
 @Composable
 fun PhotoViewer(
     photos: List<FileView>,
     start: Int,
     onDownload: (FileView) -> Unit,
     onDismiss: () -> Unit,
+    onPage: (Int) -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
     actions: @Composable RowScope.(FileView) -> Unit = {},
 ) {
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
+    val turned by rememberUpdatedState(onPage)
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { turned(it) } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Ot.colors.screen).safeDrawingPadding().testTag("viewer")) {
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
@@ -268,7 +281,7 @@ private fun rememberFineImage(uri: String?, wanted: () -> Boolean): ImageBitmap?
     var fine by remember(uri) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(uri) {
         if (uri == null) return@LaunchedEffect
-        snapshotFlow(wanted).collect { enlarged ->
+        snapshotFlow(wanted).collectLatest { enlarged ->
             fine = if (enlarged) decoder.load(context, uri, VIEWER_FINE_PX)?.bitmap else null
         }
     }

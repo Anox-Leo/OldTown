@@ -162,7 +162,8 @@ fun ConversationScreen(
     }
     val uploads = hub.transfers.filter { it.upload && conversationOf(it.channel) == conversationOf(channel) }
     var selected by remember { mutableStateOf<Received?>(null) }
-    var viewer by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var viewer by rememberSaveable(channel, stateSaver = OpenPhotoSaver) { mutableStateOf<OpenPhoto?>(null) }
+    val viewed = viewer?.let { open -> visible.firstOrNull { it.msgId == open.msgId } }
     val download: (Received, List<FileView>) -> Unit = { item, views ->
         RelayHub.download(context, item.msgId, if (item.files.isEmpty()) emptyList() else views.map { it.file.blobId })
     }
@@ -176,7 +177,7 @@ fun ConversationScreen(
     val openView: (Received, FileView) -> Unit = { item, view ->
         val saved = view.file.savedUri
         when {
-            view.file.isPhoto() -> viewer = item.msgId to viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId }
+            view.file.isPhoto() -> viewer = OpenPhoto(item.msgId, viewerPhotos(filesOf(item)).indexOfFirst { it.blobId == view.file.blobId })
             saved != null && (!item.outgoing || isReadable(context, saved)) ->
                 if (!openFile(context, saved, view.file.mime)) noApp(saved, view.file.mime)
             canDownload(view) -> download(item, listOf(view))
@@ -485,20 +486,19 @@ fun ConversationScreen(
                 onClose = closeGallery,
             )
         }
-        if (viewer == null) BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+        if (viewed == null) BriefHost(briefs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
     selected?.let { ItemSheet(it, onDismiss = { selected = null }, onNoApp = noApp) }
-    viewer?.let { (msgId, index) ->
-        val item = visible.firstOrNull { it.msgId == msgId }
-        if (item == null) {
-            viewer = null
-        } else {
+    LaunchedEffect(viewed == null, hub.loaded) { if (viewed == null && hub.loaded) viewer = null }
+    viewer?.let { open ->
+        viewed?.let { item ->
             val photos = viewsOf(item, hub.transfers, System.currentTimeMillis()).filter { it.file.isPhoto() }
             PhotoViewer(
                 photos,
-                index,
+                open.index,
                 onDownload = { download(item, listOf(it)) },
                 onDismiss = { viewer = null },
+                onPage = { viewer = viewer?.copy(index = it) },
                 overlay = { BriefHost(briefs, Modifier.align(Alignment.BottomCenter)) },
             ) { view ->
                 val shown = remember(item, view.file.blobId) { listOf(withOnlyFile(item, view.file.blobId)) }

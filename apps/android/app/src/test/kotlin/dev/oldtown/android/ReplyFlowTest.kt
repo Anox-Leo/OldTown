@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import dev.oldtown.android.files.ForwardItem
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.Failure
@@ -337,6 +338,20 @@ class ReplyFlowTest {
         hub = hub.copy(history = hub.history.filter { it.msgId != "dm2" })
         compose.waitForIdle()
         compose.onNodeWithTag("viewer").assertDoesNotExist()
+    }
+
+    @Test
+    fun theViewerKeepsItsPhotoAndItsDialogThroughARotation() {
+        hub = Sample.mosaics
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Conversation(Sample.davidChannel) }
+        openPhoto("IMG_3011.jpg")
+        compose.onNodeWithTag("viewer").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 7").assertIsDisplayed()
+        tapInViewer("Supprimer")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("2 / 7").assertIsDisplayed()
+        compose.onNodeWithText("Supprimer cet envoi de 7 photos ?").assertIsDisplayed()
     }
 
     @Test
