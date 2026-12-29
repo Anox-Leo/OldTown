@@ -340,7 +340,7 @@ impl OtClient {
                 return outbox.delete(&client, &ids).await;
             }
             outbox.delete(&client, &ids).await?;
-            client.delete_on_my_devices(&ids).await;
+            RUNTIME.spawn(async move { client.delete_on_my_devices(&ids).await });
             Ok(())
         })
         .await

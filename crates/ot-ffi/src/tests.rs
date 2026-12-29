@@ -781,6 +781,13 @@ async fn reply_and_delete_between_my_phones() {
     }
 
     assert!(a.delete_messages(vec![], None).await.is_ok(), "rien à retirer");
+    let (_, elsewhere) = relay().await;
+    let lone_store = phone("ws://127.0.0.1:1", &elsewhere).await;
+    let lone = OtClient::start(lone_store.clone(), features()).unwrap();
+    let old = ot_core::Ulid::generate().to_string();
+    Local::new(lone_store.clone()).push_history(stored(&old, None, None)).unwrap();
+    within(lone.delete_messages(vec![old], None)).await.unwrap();
+    assert!(history(lone_store).unwrap().is_empty(), "effacé ici sans attendre le relais");
     assert!(a.delete_messages(vec!["x".into()], None).await.is_err());
     let nobody = ot_core::UserId::generate().to_string();
     assert!(a.delete_messages(vec![reply.clone()], Some(nobody)).await.is_err());

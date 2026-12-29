@@ -37,7 +37,7 @@ de chaque fichier est son `source_id` (l'original sur l'appareil). Photo de prof
 (photos retirées absentes), `Event::Profile` (`user_id` nul : la mienne).
 Répondre et supprimer (notes 0099, 0100) : `send_reply`, `send_post(reply)`
 et `Received.reply` ; `delete_messages` sans personne efface ici puis
-prévient mes appareils (échec journalisé), avec une personne n'efface
+prévient mes appareils sans attendre le relais (échec journalisé), avec une personne n'efface
 qu'une fois l'envoi accepté. `Local::delete_history` applique la règle
 d'autorité et vide l'extrait des réponses qui citaient un message retiré ;
 `Event::Deleted` ne porte que des messages qui ne sont plus dans
