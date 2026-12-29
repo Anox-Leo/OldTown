@@ -332,13 +332,15 @@ async fn a_reply_then_its_deletion_for_everyone() {
     let quote = ot_core::Quote { msg_id: question, from: b0.clone(), excerpt: "8 h ?".into() };
     let bob = Target::Person { user: net.bob.clone() };
     let envs = within(c0.seal_reply(bob.clone(), "Oui !", &quote)).await.unwrap();
-    assert_eq!(envs.len(), 2, "la copie garde la citation, Bob reçoit un texte");
+    assert_eq!(envs.len(), 1, "Bob ne sait pas citer : le même texte pour tous");
     let id = envs[0].msg_id;
     let refused = within(c0.send_delete(&[id], Some(&net.bob))).await.unwrap_err();
     assert_eq!(refused.kind(), ot_core::ErrorKind::RecipientOutdated, "{refused}");
     within(c0.send_envelopes(envs)).await.unwrap();
-    assert_eq!(next_message(&mut e1).await.reply.as_ref(), Some(&quote));
+    let copy = next_message(&mut e1).await;
+    assert_eq!((copy.reply, copy.origin.to_user.as_ref()), (None, Some(&net.bob)));
     let plain = next_message(&mut f0).await;
+    assert_eq!((copy.msg_id, plain.msg_id), (id, id));
     assert_eq!((plain.content.body.as_str(), plain.reply), ("Oui !", None));
 
     within(cb.shutdown()).await;
@@ -353,9 +355,30 @@ async fn a_reply_then_its_deletion_for_everyone() {
     within(c0.send_delete(&[id], Some(&net.bob))).await.unwrap();
     for (events, from) in [(&mut f0, Some(&net.alice)), (&mut e1, None)] {
         let got = wait_for(events, |e| matches!(e, Event::Deleted { .. })).await;
-        let Event::Deleted { messages, origin } = got else { unreachable!() };
+        let Event::Deleted { messages, origin, .. } = got else { unreachable!() };
         assert_eq!((messages, origin.from_user.as_ref()), (vec![id], from));
     }
+    net.server.stop().await;
+}
+
+#[tokio::test]
+async fn deleting_for_me_before_the_first_directory_still_reaches_my_devices() {
+    let net = net().await;
+    let url = net.server.url();
+    let mut other = config(&net.a[1], &url);
+    other.features = vec![ot_proto::Feature::delete_v1()];
+    let (_c1, mut e1) = Client::start(other);
+    wait_connected(&mut e1).await;
+    let id = &net.a[1].id;
+    let (seen, mut events) = online(&net.b[0], &url).await;
+    people_until(&seen, &mut events, |p| announces(p, id, "delete-v1")).await;
+
+    let (c0, _e0) = Client::start(config(&net.a[0], &url));
+    let gone = ot_core::Ulid::generate();
+    within(c0.delete_on_my_devices(&[gone])).await;
+    let got = wait_for(&mut e1, |e| matches!(e, Event::Deleted { .. })).await;
+    let Event::Deleted { messages, .. } = got else { unreachable!() };
+    assert_eq!(messages, [gone]);
     net.server.stop().await;
 }
 

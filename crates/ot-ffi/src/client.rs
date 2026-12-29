@@ -302,7 +302,11 @@ impl OtClient {
                 return Err(OtError::Internal { message: "réponse sans destinataire".into() });
             };
             let msg_id = first.msg_id.to_string();
-            let content = ot_core::classify(&text);
+            let content = ot_core::classify(text.trim());
+            let reply = crate::Quote {
+                excerpt: reply.excerpt.chars().take(ot_core::crypto::MAX_EXCERPT_CHARS).collect(),
+                ..reply
+            };
             let to: Vec<DeviceId> = envs.iter().flat_map(|e| e.to.clone()).collect();
             let item = outbox.item(
                 msg_id.clone(),
@@ -332,6 +336,9 @@ impl OtClient {
         everyone: Option<String>,
     ) -> Result<(), OtError> {
         let ids = parse_messages(&msg_ids)?;
+        if ids.is_empty() {
+            return Ok(());
+        }
         let everyone = everyone.as_deref().map(parse_user).transpose()?;
         let (client, outbox) = (self.client.clone(), self.outbox());
         on_runtime(async move {
@@ -665,7 +672,7 @@ impl Outbox {
     }
 
     async fn delete(&self, client: &Client, ids: &[Ulid]) -> Result<(), OtError> {
-        let msg_ids = self.local.delete_history(ids, &ot_core::Origin::default())?;
+        let msg_ids = self.local.delete_history(ids, &ot_core::Origin::default(), &[])?;
         self.emit(Event::Deleted { msg_ids }).await;
         Ok(client.forget_messages(ids).await?)
     }
@@ -825,8 +832,9 @@ impl Forwarder {
                 }
                 Event::Read { user_id: user.to_string(), until_ms }
             }
-            E::Deleted { messages, origin } => {
-                match self.local.delete_history(&messages, &origin) {
+            E::Deleted { messages, origin, their_devices } => {
+                let theirs: Vec<_> = their_devices.iter().map(ToString::to_string).collect();
+                match self.local.delete_history(&messages, &origin, &theirs) {
                     Ok(msg_ids) if msg_ids.is_empty() => return out,
                     Ok(msg_ids) => Event::Deleted { msg_ids },
                     Err(e) => Event::StorageError { message: e.to_string() },

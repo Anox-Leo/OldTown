@@ -89,7 +89,7 @@ pub enum Event {
     InviteFailed { reason: String },
     Read { user: UserId, until: u64 },
     Post(crate::files::ReceivedPost),
-    Deleted { messages: Vec<Ulid>, origin: Origin },
+    Deleted { messages: Vec<Ulid>, origin: Origin, their_devices: Vec<DeviceId> },
     Profile { user: Option<UserId>, photo: Option<Vec<u8>> },
     UpdateOffered { version: String, sha256: [u8; 32] },
 }

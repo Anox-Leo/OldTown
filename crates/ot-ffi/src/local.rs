@@ -190,17 +190,33 @@ impl Local {
         &self,
         ids: &[Ulid],
         by: &ot_core::Origin,
+        their_devices: &[String],
     ) -> Result<Vec<String>, OtError> {
         let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut items = self.read_history()?;
         let mut ids: Vec<String> = ids.iter().map(Ulid::to_string).collect();
         let by = by.from_user.as_ref().map(ToString::to_string);
-        items.retain(|i| !(ids.contains(&i.msg_id) && (by.is_none() || by == i.from_user)));
-        ids.retain(|id| items.iter().all(|i| &i.msg_id != id));
-        for quote in items.iter_mut().filter_map(|i| i.reply.as_mut()) {
-            if ids.contains(&quote.msg_id) {
-                quote.excerpt.clear();
+        let mut removed = Vec::new();
+        items.retain(|i| {
+            let gone = ids.contains(&i.msg_id) && (by.is_none() || by == i.from_user);
+            if gone {
+                removed.push(i.msg_id.clone());
             }
+            !gone
+        });
+        ids.retain(|id| items.iter().all(|i| &i.msg_id != id));
+        let mut quoted = Vec::new();
+        for quote in items.iter_mut().filter_map(|i| i.reply.as_mut()) {
+            let theirs = by.is_none()
+                || removed.contains(&quote.msg_id)
+                || their_devices.contains(&quote.from_id);
+            if ids.contains(&quote.msg_id) && theirs {
+                quote.excerpt.clear();
+                quoted.push(quote.msg_id.clone());
+            }
+        }
+        if by.is_some() {
+            ids.retain(|id| removed.contains(id) || quoted.contains(id));
         }
         self.write_json(HISTORY, &items)?;
         Ok(ids)

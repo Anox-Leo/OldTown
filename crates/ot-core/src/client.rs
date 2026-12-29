@@ -301,10 +301,7 @@ impl Client {
         everyone: Option<&UserId>,
     ) -> Result<Option<Accepted>, ClientError> {
         let (messages, everyone) = (messages.to_vec(), everyone.cloned());
-        let envs = match everyone {
-            Some(user) => self.with_fresh(move |s| s.seal_delete(&messages, Some(&user))).await?,
-            None => self.with_secure(move |s| s.seal_delete(&messages, None)).await?,
-        };
+        let envs = self.with_fresh(move |s| s.seal_delete(&messages, everyone.as_ref())).await?;
         self.send_envelopes(envs).await
     }
 
