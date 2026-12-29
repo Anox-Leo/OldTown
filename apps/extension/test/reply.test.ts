@@ -24,7 +24,7 @@ const PHOTO = new Uint8Array(150_000).fill(7);
 interface Frame {
   t: string;
   code?: string;
-  env?: { msg_id: string };
+  env?: { msg_id: string; to: string[] };
 }
 type Gate = (method: string, path: string) => Promise<void> | undefined;
 
@@ -34,6 +34,8 @@ class Browser {
   engine!: Engine;
   pushes: Push[] = [];
   refuseNext = false;
+  refuse?: (env: { msg_id: string; to: string[] }) => boolean;
+  held?: (() => void)[];
   cutBeforeAccepted = false;
   gate: Gate = () => undefined;
   private readonly idb = new IDBFactory();
@@ -76,9 +78,11 @@ class Browser {
     const send = ws.send.bind(ws);
     ws.send = (data) => {
       const frame = JSON.parse(String(data)) as Frame;
-      if (!this.refuseNext || frame.t !== 'send') return send(data);
+      if (frame.t !== 'send' || !frame.env) return send(data);
+      if (this.held) return void this.held.push(() => ws.send(data));
+      if (!this.refuseNext && !this.refuse?.(frame.env)) return send(data);
       this.refuseNext = false;
-      const ref = frame.env?.msg_id;
+      const ref = frame.env.msg_id;
       const error = { v: 1, t: 'error', ref, code: 'not_allowed', message: 'non' };
       handler?.(new MessageEvent('message', { data: JSON.stringify(error) }));
     };
@@ -87,6 +91,13 @@ class Browser {
 
   get core(): Core {
     return (this.engine as unknown as { core: Core }).core;
+  }
+
+  patch<K extends 'process' | 'sealPost'>(name: K, change: (json: string) => string): () => void {
+    const core = this.core as unknown as Record<K, (...args: unknown[]) => string>;
+    const original = core[name].bind(core);
+    core[name] = (...args) => change(original(...args));
+    return () => void (core[name] = original);
   }
 
   get client(): RelayClient {
@@ -238,6 +249,8 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     for (const b of [alice, laptop, bob]) {
       b.gate = () => undefined;
       b.refuseNext = false;
+      b.refuse = undefined;
+      b.held = undefined;
       b.cutBeforeAccepted = false;
     }
   });
@@ -549,6 +562,94 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
       expect((await laptop.got(body)).reply).toEqual(blank);
     },
   );
+
+  it('un identifiant réemployé par une autre personne ne prend pas la place de mon envoi', async () => {
+    const [mine] = await everywhere(alice, 'le mien', toBob);
+    const id = mine?.msgId ?? '';
+    const shown = alice.pushes.length;
+    const stop = alice.patch('process', (out) => {
+      const forged = JSON.parse(out) as { events: { type: string; msg_id?: string }[] };
+      for (const e of forged.events) if (e.type === 'post' || e.type === 'message') e.msg_id = id;
+      return JSON.stringify(forged);
+    });
+    await bob.engine.sendPost('faux', bob.photo('fausse.jpg'), toAlice);
+    await bob.engine.send('faux aussi', toAlice);
+    await laptop.got('faux aussi');
+    const blob = filesOf(await laptop.got('faux'))[0]?.blobId ?? '';
+    await eventually('offre oubliée', () => !alice.keys().includes(blob));
+    stop();
+    await steal([id]);
+    await bob.engine.send('fin de l’essai', toAlice);
+    await alice.got('fin de l’essai');
+    expect(await alice.engine.item(id)).toMatchObject({ body: 'le mien', outgoing: true });
+    const pushed = alice.pushes.slice(shown).filter((p) => p.type === 'item');
+    expect(pushed.map((p) => p.item.body)).toEqual(['fin de l’essai']);
+    expect(await alice.files.listCache()).not.toContain(blob);
+    expect(alice.engine.state().lostItems).toBe(0);
+  });
+
+  it('le même élément rejoué par son auteur reste accepté', async () => {
+    const [his] = await everywhere(bob, 'rejoué', toAlice);
+    const stop = alice.patch('process', (out) => {
+      const again = JSON.parse(out) as { events: { type: string; msg_id?: string }[] };
+      for (const e of again.events) if (e.type === 'message') e.msg_id = his?.msgId;
+      return JSON.stringify(again);
+    });
+    await bob.engine.send('rejoué, corrigé', toAlice);
+    expect((await alice.got('rejoué, corrigé')).msgId).toBe(his?.msgId);
+    stop();
+  });
+
+  it.each(['sans arrêt', 'après un redémarrage'])(
+    'supprimé par un de mes appareils avant d’arriver ici : jamais rangé, clé comprise, %s',
+    async (when) => {
+      const body = `en retard ${when}`;
+      bob.held = [];
+      const sending = bob.engine.sendPost(body, bob.photo('retard.jpg'), toAlice);
+      await sending;
+      const sent = await bob.got(body);
+      const blob = filesOf(sent)[0]?.blobId ?? '';
+      await laptop.engine.deleteMessages([sent.msgId], false, toBob);
+      await eventually('ici aussi', () => alice.engine.wasErased(sent.msgId));
+      if (when !== 'sans arrêt') {
+        await alice.restartFrom(alice.snapshot());
+        await alice.online();
+      }
+      const late = bob.held;
+      bob.held = undefined;
+      for (const go of late) go();
+      await bob.engine.send(`suite ${when}`, toAlice);
+      await alice.got(`suite ${when}`);
+      expect(await alice.find(body)).toBeUndefined();
+      expect(alice.pushes.some((p) => p.type === 'item' && p.item.body === body)).toBe(false);
+      await eventually('clé oubliée', () => !alice.keys().includes(blob));
+    },
+  );
+
+  it('après un redémarrage, une réponse à un message supprimé ne montre pas son extrait', async () => {
+    const [his] = await everywhere(bob, 'à oublier', toAlice);
+    await alice.engine.deleteMessages([his?.msgId ?? ''], false, toBob);
+    await alice.restartFrom(alice.snapshot());
+    await alice.online();
+    await bob.engine.send('je me cite', toAlice, quoteOf(his as Item));
+    expect((await alice.got('je me cite')).reply?.excerpt).toBe('');
+    const stored = JSON.stringify([...alice.kv.items]);
+    expect(stored).not.toContain('à oublier');
+  });
+
+  it('une autre personne ne peut pas supprimer d’avance un message absent d’ici', async () => {
+    bob.held = [];
+    await bob.engine.send('annoncé supprimé', toAlice);
+    const { msgId } = await bob.got('annoncé supprimé');
+    const late = bob.held;
+    bob.held = undefined;
+    await steal([msgId]);
+    await bob.engine.send('jalon', toAlice);
+    await alice.got('jalon');
+    expect(alice.engine.wasErased(msgId)).toBe(false);
+    for (const go of late) go();
+    await alice.got('annoncé supprimé');
+  });
 
   it('ni contenu ni identifiant de message supprimé en clair dans le stockage', async () => {
     const [mine] = await everywhere(alice, 'très privé', toBob);

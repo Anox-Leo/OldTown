@@ -40,7 +40,13 @@ import type {
   TransferView,
 } from '../shared/api';
 import { isMine, openedKey, readUntil } from '../app/devices';
-import { type DeletedBy, deletedIds, unquoted, withoutMessages } from '../shared/deletion';
+import {
+  type DeletedBy,
+  deletedIds,
+  sameSender,
+  unquoted,
+  withoutMessages,
+} from '../shared/deletion';
 import { OtFailure, failedWith, storedKind } from '../shared/failure';
 import { nameAttempts } from '../shared/onboarding';
 import { type ErrorKind, kindOf } from '../shared/user-error';
@@ -88,6 +94,8 @@ const OPENED = 'opened.json';
 const LOST = 'lost.json';
 const FORWARDS = 'forwards.json';
 const DELETIONS = 'deletions.json';
+const ERASED = 'erased.json';
+export const ERASED_LEN = 1000;
 const MAX_ALERTS = 20;
 const REDEEM_TIMEOUT = 10_000;
 export { AUTO_CACHE_MAX };
@@ -280,6 +288,7 @@ export class Engine {
         if (name === OPENED) this.opened = parseOpened(value);
         else if (name === LOST) this.lostItems = parseCount(value);
         else if (name === FORWARDS) this.forwarding.load(parsePlan(value));
+        else if (name === ERASED) for (const id of parseIds(value)) this.erased.add(id);
         else if (name === DELETIONS) this.deletions.load(parseDeletions(value));
         else if (name !== HISTORY && name !== OUTGOING) this.vault.load(name, value);
         value.fill(0);
@@ -447,14 +456,30 @@ export class Engine {
     bytes.fill(0);
   }
 
-  private async keep(received: Item): Promise<void> {
-    let item = received;
+  private async keep(received: Item): Promise<boolean> {
+    let item: Item | undefined;
     await this.serialWrite(async () => {
-      if (received.reply) item = { ...received, reply: unquoted(received.reply, this.erased) };
-      const others = (await this.readHistory()).filter((i) => i.msgId !== item.msgId);
+      item = undefined;
+      const items = await this.readHistory();
+      if (!received.outgoing && !this.accepts(received, items)) return;
+      item = { ...received };
+      if (received.reply) item.reply = unquoted(received.reply, this.erased);
+      const others = items.filter((i) => i.msgId !== received.msgId);
       await this.writeHistory([item, ...others].slice(0, HISTORY_LEN));
     });
-    this.push({ type: 'item', item });
+    if (item) this.push({ type: 'item', item });
+    else this.pruneSoon();
+    return item !== undefined;
+  }
+
+  private accepts(received: Item, items: readonly Item[]): boolean {
+    const reason = this.erased.has(received.msgId)
+      ? 'message déjà supprimé'
+      : items.some((i) => i.msgId === received.msgId && !sameSender(i, received))
+        ? 'identifiant déjà pris par un autre expéditeur'
+        : undefined;
+    if (reason) this.log(`élément de ${received.fromName} ignoré : ${reason}`);
+    return reason === undefined;
   }
 
   clearHistory(): Promise<void> {
@@ -666,7 +691,7 @@ export class Engine {
           to: e.to ?? [],
           ...origin(e),
         };
-        await this.keep(item);
+        if (!(await this.keep(item))) return;
         this.pruneSoon();
         await this.autoCache(item);
         return;
@@ -691,7 +716,7 @@ export class Engine {
           ...quoted(e.reply),
           ...origin(e),
         };
-        await this.keep(item);
+        if (!(await this.keep(item))) return;
         this.pruneSoon();
         await this.autoCache(item);
         return;
@@ -1499,10 +1524,12 @@ export class Engine {
   private async erase(ids: readonly string[], by: DeletedBy = {}): Promise<void> {
     const gone = deletedIds(ids, await this.history(), by);
     if (gone.size === 0) return;
-    for (const id of gone) this.erased.add(id);
+    const added = [...gone].filter((id) => !this.erased.has(id));
+    for (const id of added) this.erased.add(id);
     try {
       await this.forwarding.forget(gone);
       await this.serialWrite(async () => {
+        await this.saveErased();
         await this.unquoteOutgoing(gone);
         const items = await this.readHistory();
         const left = withoutMessages(items, gone);
@@ -1513,7 +1540,7 @@ export class Engine {
         }
       });
     } catch (e) {
-      for (const id of gone) this.erased.delete(id);
+      for (const id of added) this.erased.delete(id);
       throw e;
     }
     this.push({ type: 'deleted', ids: [...gone] });
@@ -1525,6 +1552,13 @@ export class Engine {
     } catch (e) {
       this.log('fichiers d’un message supprimé', e);
     }
+  }
+
+  private async saveErased(): Promise<void> {
+    const last = [...this.erased].slice(-ERASED_LEN);
+    const bytes = new TextEncoder().encode(JSON.stringify(last));
+    await this.secrets.put(ERASED, bytes);
+    bytes.fill(0);
   }
 
   private async unquoteOutgoing(gone: ReadonlySet<string>): Promise<void> {
@@ -2108,6 +2142,15 @@ function parsePlan(bytes: Uint8Array): ForwardPlan {
     return { messages: plan?.messages ?? {}, steps: plan?.steps ?? [] };
   } catch {
     return { messages: {}, steps: [] };
+  }
+}
+
+function parseIds(bytes: Uint8Array): string[] {
+  try {
+    const list = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
   }
 }
 
