@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  afterNextRender,
   afterRenderEffect,
   computed,
   effect,
@@ -996,6 +997,7 @@ export class ChatComponent {
   );
   readonly channel = input.required<string>();
   readonly presence = input<ReadonlyMap<string, boolean>>();
+  readonly resumed = input<readonly string[]>();
   readonly back = output();
   readonly forward = output<{ msgId: string }[]>();
   readonly remove = output<{ ids: string[]; everyone: boolean }>();
@@ -1077,7 +1079,7 @@ export class ChatComponent {
     computation: ({ channel, items }, before) =>
       before?.source.channel === channel
         ? new Set(selectedIn(items, before.value).map((i) => i.msgId))
-        : new Set(),
+        : new Set(before ? [] : this.resumed()),
   });
   protected readonly chosen = computed(() => selectedIn(this.visible(), this.selection()));
   protected readonly selecting = computed(() => this.chosen().length > 0);
@@ -1107,6 +1109,9 @@ export class ChatComponent {
       const n = this.visible().length;
       if (n < 0 || !this.panel.seen()) return;
       untracked(() => void this.bg.request({ type: 'mark-read', channel }).catch(() => undefined));
+    });
+    afterNextRender(() => {
+      if (this.resumed()) this.field()?.nativeElement.focus({ preventScroll: true });
     });
     afterRenderEffect(() => {
       this.tail();

@@ -12,6 +12,7 @@ import {
   type ForwardPlan,
   type ForwardStep,
   Forwarding,
+  type Pace,
   forwardParts,
   forwardPlan,
 } from '../src/background/forwarding';
@@ -112,7 +113,7 @@ describe('plan d’un transfert', () => {
   });
 });
 
-function fakeHost(over: Partial<ForwardHost> = {}) {
+function fakeHost(over: Partial<ForwardHost> = {}, pace?: Partial<Pace>) {
   const log: string[] = [];
   let stored: ForwardPlan | undefined;
   let chain: Promise<unknown> = Promise.resolve();
@@ -135,6 +136,8 @@ function fakeHost(over: Partial<ForwardHost> = {}) {
     },
     commit: async (sealed) => void log.push(`${sealed.item.to?.[0]} ${sealed.item.body}`),
     withdraw: async (i) => void log.push(`retiré ${i.body}`),
+    settle: async (i) => void log.push(`soldé ${i.body}`),
+    limited: () => false,
     release: () => undefined,
     erase: async () => undefined,
     abandon: async () => undefined,
@@ -144,7 +147,7 @@ function fakeHost(over: Partial<ForwardHost> = {}) {
     log: () => undefined,
     ...over,
   };
-  const forwarding = new Forwarding(host);
+  const forwarding = new Forwarding(host, pace);
   const settled = () => eventually('au repos', () => !forwarding.busy() || undefined);
   return { host, forwarding, log, settled, stored: () => stored };
 }
@@ -282,6 +285,80 @@ describe('déroulé d’un transfert', () => {
     await settled();
     await forwarding.forget(new Set([stored()?.steps[0]?.sealed?.item.msgId ?? '']));
     expect(stored()).toBeUndefined();
+  });
+
+  it('en plusieurs enveloppes, un refus garde l’élément et ne renvoie que le reste', async () => {
+    const sent: string[][] = [];
+    const twins = ['e1', 'e2'];
+    const { forwarding, log, settled, stored } = fakeHost({
+      seal: async (message) => ({
+        item: item('e1', 1, { outgoing: true, body: message.text ?? '', awaited: twins }),
+        envs: twins.map((msg_id) => JSON.stringify({ msg_id })),
+      }),
+      commit: async ({ envs }) => void sent.push(envs.map((e) => JSON.parse(e).msg_id)),
+    });
+    await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
+    await settled();
+    await forwarding.refused('e2', new OtFailure('not_linked', 'hors réseau'));
+    await forwarding.accepted('e1');
+    expect(log).toEqual([]);
+    const [view] = forwarding.views();
+    expect(view).toMatchObject({ errorKind: 'not_linked' });
+    await forwarding.retry(view?.id ?? '');
+    await settled();
+    expect(sent).toEqual([twins, ['e2']]);
+    await forwarding.refused('e2', new OtFailure('not_linked', 'hors réseau'));
+    await forwarding.cancel(view?.id ?? '');
+    expect([log, stored()]).toEqual([['soldé avant'], undefined]);
+  });
+
+  it('trop vite pour le relais : il se repose sans être occupé, puis renvoie le même message', async () => {
+    const { forwarding, log, settled, stored } = fakeHost({}, { slowedMs: 60 });
+    await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
+    await settled();
+    const id = stored()?.steps[0]?.id ?? '';
+    const slow = new OtFailure('quota', 'trop d’envois');
+    await forwarding.refused(id, slow, true);
+    await forwarding.run();
+    expect([forwarding.busy(), forwarding.views(), log.length]).toEqual([false, [], 1]);
+    await eventually('reparti', () => log.length === 2 || undefined);
+    expect(log).toEqual([`${ALICE} avant`, `${ALICE} avant`]);
+    expect(stored()?.steps[0]?.sealed).toBeDefined();
+  });
+
+  it('refusé sans fin : il s’arrête et propose Réessayer', async () => {
+    const { forwarding, log, settled, stored } = fakeHost({}, { slowedMs: 5 });
+    await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
+    await settled();
+    const id = stored()?.steps[0]?.id ?? '';
+    const slow = () => forwarding.refused(id, new OtFailure('quota', 'trop d’envois'), true);
+    for (let sent = 1; sent <= 5; sent++) {
+      await eventually(`envoi ${sent}`, () => log.length === sent || undefined);
+      await slow();
+    }
+    await eventually('dernier envoi', () => log.length === 6 || undefined);
+    await slow();
+    expect(forwarding.views()).toMatchObject([{ errorKind: 'interrupted' }]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(log).toHaveLength(6);
+    await forwarding.retry(id);
+    await eventually('réessayé', () => log.length === 7 || undefined);
+  });
+
+  it('un gros transfert s’espace de lui-même, sauf pour l’admin, sans rester occupé', async () => {
+    const pace = { burst: 2, perMinute: 1_200, restMs: 100 };
+    const free = fakeHost({ limited: () => false }, pace);
+    await free.forwarding.add(all, [ALICE, LAPTOP], '');
+    await free.settled();
+    expect(free.log).toHaveLength(6);
+    const paced = fakeHost({ limited: () => true }, pace);
+    await paced.forwarding.add(all, [ALICE, LAPTOP], '');
+    await paced.settled();
+    expect(paced.log).toHaveLength(2);
+    expect(paced.forwarding.busy()).toBe(false);
+    await eventually('tout est parti', () => paced.log.length === 6 || undefined);
+    expect(paced.log).toEqual(free.log);
+    paced.forwarding.close();
   });
 
   it('plan impossible à ranger : la demande échoue et rien ne part', async () => {

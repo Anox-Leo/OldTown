@@ -23,6 +23,10 @@ export class RelayError extends Error {
     this.name = 'RelayError';
   }
 
+  get tooFast(): boolean {
+    return this.code === 'quota_exceeded' && this.message.startsWith("trop d'envois");
+  }
+
   get kind(): ErrorKind {
     return relayErrorKind(this.code) as ErrorKind;
   }

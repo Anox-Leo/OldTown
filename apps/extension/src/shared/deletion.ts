@@ -42,3 +42,12 @@ export function withoutMessages(items: readonly Item[], gone: ReadonlySet<string
       return reply && reply !== i.reply ? { ...i, reply } : i;
     });
 }
+
+export function sameSender(a: Item, b: Item): boolean {
+  return (
+    !a.outgoing === !b.outgoing &&
+    a.from === b.from &&
+    a.fromUser === b.fromUser &&
+    !a.fromService === !b.fromService
+  );
+}

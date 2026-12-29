@@ -1,5 +1,5 @@
 import { type ForwardItem, type Item, type TransferView, filesOf } from '../shared/api';
-import { OtFailure, failedWith } from '../shared/failure';
+import { OtFailure, detailOf, failedWith } from '../shared/failure';
 import { forwardOrder } from '../shared/forward';
 import { postSummary } from '../shared/post';
 import { type ErrorKind, kindOf } from '../shared/user-error';
@@ -7,6 +7,21 @@ import { type ErrorKind, kindOf } from '../shared/user-error';
 export const FORWARD_COPIES = 'outgoing/forward';
 const MESSAGE = 'Message';
 const AWAKE_MS = 10_000;
+const MAX_SLOWDOWNS = 5;
+
+export interface Pace {
+  burst: number;
+  perMinute: number;
+  restMs: number;
+  slowedMs: number;
+}
+
+export const DEFAULT_PACE: Pace = {
+  burst: 60,
+  perMinute: 60,
+  restMs: 10_000,
+  slowedMs: 60_000,
+};
 
 export interface ForwardFile {
   msgId: string;
@@ -170,6 +185,8 @@ export interface ForwardHost {
   seal(message: ForwardMessage, step: ForwardStep, run: ForwardRun): Promise<SealedForward>;
   commit(sealed: SealedForward, paths: readonly string[]): Promise<void>;
   withdraw(item: Item): Promise<void>;
+  settle(item: Item): Promise<void>;
+  limited(): boolean;
   release(kept: readonly string[]): void;
   erase(path: string): Promise<void>;
   abandon(path: string, size: number): Promise<void>;
@@ -187,8 +204,19 @@ export class Forwarding {
   private readonly queued = new Set<string>();
   private readonly dropped = new Set<string>();
   private swept: Promise<void> = Promise.resolve();
+  private readonly pace: Pace;
+  private budget: { left: number; at: number };
+  private resting = false;
+  private rest?: ReturnType<typeof setTimeout>;
+  private slowdowns = 0;
 
-  constructor(private readonly host: ForwardHost) {}
+  constructor(
+    private readonly host: ForwardHost,
+    pace: Partial<Pace> = {},
+  ) {
+    this.pace = { ...DEFAULT_PACE, ...pace };
+    this.budget = { left: this.pace.burst, at: Date.now() };
+  }
 
   load(plan: ForwardPlan): void {
     this.plan = plan;
@@ -263,7 +291,10 @@ export class Forwarding {
     const awake = setInterval(() => this.host.stayAwake(), AWAKE_MS);
     try {
       await this.swept;
-      for (let step = this.next(); step; step = this.next()) await this.serve(step);
+      for (let step = this.next(); step; step = this.next()) {
+        if (this.overPace()) this.restFor(this.pace.restMs);
+        else await this.serve(step);
+      }
     } finally {
       clearInterval(awake);
       this.working = false;
@@ -273,13 +304,17 @@ export class Forwarding {
   async retry(id: string): Promise<void> {
     if (this.active?.id === id) throw new OtFailure('busy', 'transfert déjà en cours');
     this.queued.delete(id);
+    this.slowdowns = 0;
+    this.wake();
     await this.edit((plan) => patched(plan, id, NO_ERROR));
     void this.run();
   }
 
   async cancel(id: string): Promise<void> {
     const step = this.step(id);
-    if (step) await this.abandonSteps([step]);
+    if (!step) return;
+    await this.abandonSteps([step]);
+    if (step.sealed) await this.host.settle(step.sealed.item);
   }
 
   async forget(ids: ReadonlySet<string>): Promise<void> {
@@ -302,6 +337,7 @@ export class Forwarding {
   async accepted(msgId: string): Promise<void> {
     const step = this.sealedAs(msgId);
     if (!step?.sealed) return;
+    this.slowdowns = 0;
     const envs = step.sealed.envs.filter((env) => envelopeId(env) !== msgId);
     if (envs.length === 0) await this.drop([step.id]);
     else {
@@ -310,10 +346,16 @@ export class Forwarding {
     }
   }
 
-  async refused(msgId: string, error: unknown): Promise<void> {
+  async refused(msgId: string, error: unknown, tooFast = false): Promise<void> {
     const step = this.sealedAs(msgId);
     if (!step?.sealed) return;
+    if (tooFast && this.slowDown(step.id)) return;
     const { item } = step.sealed;
+    if (tooFast || (item.awaited?.length ?? 1) > 1) {
+      const shown = tooFast ? new OtFailure('interrupted', detailOf(error)) : error;
+      await this.edit((plan) => patched(plan, step.id, failedWith(shown)));
+      return;
+    }
     await this.edit((plan) => patched(plan, step.id, { ...failedWith(error), sealed: undefined }));
     await this.host.withdraw(item);
   }
@@ -322,6 +364,8 @@ export class Forwarding {
     for (const { id } of this.plan.steps) this.dropped.add(id);
     this.active?.cancel();
     this.queued.clear();
+    this.slowdowns = 0;
+    this.wake();
     await this.host.write(async () => {
       this.plan = EMPTY;
       await this.host.save(undefined);
@@ -332,7 +376,39 @@ export class Forwarding {
 
   close(): void {
     this.closed = true;
+    this.wake();
     this.active?.cancel();
+  }
+
+  private slowDown(id: string): boolean {
+    if (!this.resting) this.slowdowns += 1;
+    if (this.slowdowns > MAX_SLOWDOWNS) return false;
+    this.queued.delete(id);
+    this.restFor(this.pace.slowedMs);
+    return true;
+  }
+
+  private overPace(): boolean {
+    if (!this.host.limited()) return false;
+    const { burst, perMinute } = this.pace;
+    const now = Date.now();
+    const gained = ((now - this.budget.at) * perMinute) / 60_000;
+    this.budget = { left: Math.min(burst, this.budget.left + gained), at: now };
+    return this.budget.left < 1;
+  }
+
+  private restFor(ms: number): void {
+    this.wake();
+    this.resting = true;
+    this.rest = setTimeout(() => {
+      this.resting = false;
+      void this.run();
+    }, ms);
+  }
+
+  private wake(): void {
+    clearTimeout(this.rest);
+    this.resting = false;
   }
 
   private step(id: string): ForwardStep | undefined {
@@ -348,7 +424,7 @@ export class Forwarding {
   }
 
   private next(): ForwardStep | undefined {
-    if (this.closed) return undefined;
+    if (this.closed || this.resting) return undefined;
     const step = this.plan.steps.find(
       (s) => !s.errorKind && !this.dropped.has(s.id) && !(s.sealed && this.queued.has(s.id)),
     );
@@ -372,6 +448,7 @@ export class Forwarding {
         run.check();
       }
       this.queued.add(step.id);
+      this.budget.left -= sealed.envs.length;
       await this.host.commit(sealed, step.paths);
     } catch (e) {
       this.queued.delete(step.id);
@@ -379,6 +456,7 @@ export class Forwarding {
     } finally {
       void sealing.then(() => {
         this.host.release(run.kept);
+        if (run.kept.length > 0) this.host.prune();
         if (run.over && !this.closed) this.abandon(step.paths, files);
       });
       await run.copying.catch(() => undefined);

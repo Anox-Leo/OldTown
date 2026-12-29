@@ -166,6 +166,7 @@ export interface Item {
   outgoing?: boolean;
   to?: string[];
   pending?: boolean;
+  awaited?: string[];
   fromUser?: string;
   fromService?: boolean;
   toUser?: string;
