@@ -148,6 +148,35 @@ describe(`parcours, ${family}`, () => {
     await session.closeTab(chat);
   });
 
+  it('un fichier reçu se transfère, sans laisser de copie en clair', async () => {
+    const content = Buffer.alloc(3 * 1024 * 1024 + 7, 'transfert');
+    await phone.sendFile(NAME, phone.file('à transférer.bin', content));
+    const item = await session.received((i) =>
+      [i.file, ...(i.files ?? [])].some((f) => f?.name === 'à transférer.bin' && !!f.cached),
+    );
+    const note = 'transféré avec une note';
+    const forward = () =>
+      session.ask<void>({
+        type: 'forward',
+        items: [{ msgId: item.msgId }],
+        to: [telephone],
+        note,
+      });
+    const got = await phone.receivedFile('à transférer.bin', forward);
+    expect(got.equals(content)).toBe(true);
+    await session.received((i) => i.body === note && !!i.outgoing && i.pending === false);
+    const left = await browser.inPage(async () => {
+      const root = await navigator.storage.getDirectory();
+      const outgoing = await root.getDirectoryHandle('outgoing');
+      const copies = await outgoing.getDirectoryHandle('forward');
+      const names: string[] = [];
+      for await (const name of (copies as unknown as { keys(): AsyncIterable<string> }).keys())
+        names.push(name);
+      return names;
+    }, null);
+    expect(left).toEqual([]);
+  });
+
   it('un code reçu est annoncé, puis rempli par le raccourci', async () => {
     await session.show(site.at('code'));
     await phone.sendCode(NAME, '482913', true);

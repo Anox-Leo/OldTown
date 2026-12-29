@@ -570,6 +570,7 @@ const failedUpload = {
   total: 420_000,
   error: 'transfert : relais injoignable : délai dépassé',
   errorKind: 'interrupted',
+  channel: 'user:usr_bob',
 };
 
 const offline = {
@@ -865,3 +866,18 @@ scenarios.push(
     },
   },
 );
+
+scenarios.push({
+  name: 'transferer',
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items,
+  replies: { devices: relay, photos },
+  act: async (page) => {
+    await page.evaluate(() => globalThis.__otPush({ type: 'open', channel: 'user:usr_alice' }));
+    await page.click('[data-row="m1"] [role="checkbox"]');
+    await page.click('[aria-label="Transférer"]');
+    await page.click('.target:has-text("Bob")');
+    await page.click('.target:has-text("Pixel 8")');
+    await page.fill('app-forward textarea', 'Tu peux y être aussi ?');
+  },
+});

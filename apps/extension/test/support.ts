@@ -6,6 +6,7 @@ import type { ClientStorage } from '../src/background/client';
 import type { FileStorage } from '../src/background/engine';
 import type { KeyValue } from '../src/background/secrets';
 import type { ByteSource } from '../src/background/transfer';
+import type { FileSink } from '../src/shared/opfs';
 import { ROOT } from './processes';
 
 export { Cli, ROOT, Relay, binary, eventually } from './processes';
@@ -84,6 +85,21 @@ export class MemFiles implements FileStorage {
     };
   }
 
+  async create(p: string): Promise<FileSink> {
+    let written = new Uint8Array();
+    return {
+      write: async (data) => {
+        const next = new Uint8Array(written.length + data.length);
+        next.set(written);
+        next.set(data, written.length);
+        written = next;
+        this.files.set(p, written);
+      },
+      close: async () => void this.files.set(p, written),
+      abort: async () => void this.files.delete(p),
+    };
+  }
+
   async getChunk(blobId: string, index: number): Promise<Uint8Array | undefined> {
     return this.files.get(`cache/${blobId}/${index}`);
   }
@@ -106,6 +122,8 @@ export class MemFiles implements FileStorage {
   }
 
   async remove(p: string): Promise<void> {
-    this.files.delete(p);
+    for (const k of [...this.files.keys()]) {
+      if (k === p || k.startsWith(`${p}/`)) this.files.delete(k);
+    }
   }
 }

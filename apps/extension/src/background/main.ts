@@ -56,6 +56,7 @@ const storage: KeyValue = {
 
 const files: FileStorage = {
   source: (path) => opfs.source(path),
+  create: (path) => opfs.create(path),
   remove: (path) => opfs.remove(path),
   getChunk: (blobId, index) => opfs.getChunk(blobId, index),
   putChunk: (blobId, index, sealed) => opfs.putChunk(blobId, index, sealed),
@@ -377,6 +378,8 @@ async function handle(req: Request): Promise<unknown> {
       return e.photos();
     case 'set-photo':
       return e.setPhoto(req.photo);
+    case 'forward':
+      return e.forward(req.items, req.to, req.note);
   }
 }
 

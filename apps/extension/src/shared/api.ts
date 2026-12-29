@@ -130,6 +130,12 @@ export interface TransferView {
   total: number;
   error?: string;
   errorKind?: ErrorKind;
+  channel?: string;
+}
+
+export interface ForwardItem {
+  msgId: string;
+  blobIds?: string[];
 }
 
 export interface OtpView {
@@ -329,7 +335,8 @@ export type Request =
   | { type: 'remove-device'; device: string }
   | { type: 'mute-service'; service: string; muted: boolean }
   | { type: 'photos' }
-  | { type: 'set-photo'; photo?: string };
+  | { type: 'set-photo'; photo?: string }
+  | { type: 'forward'; items: ForwardItem[]; to: string[]; note: string };
 
 export interface InvitationView {
   user: string;
