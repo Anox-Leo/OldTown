@@ -1,0 +1,562 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import type { RelayClient } from '../src/background/client';
+import { Engine } from '../src/background/engine';
+import { FORWARD_COPIES } from '../src/background/forwarding';
+import { IndexedDbKeySource } from '../src/background/secrets';
+import {
+  type Item,
+  type PostFileRequest,
+  type Push,
+  type Quote,
+  filesOf,
+  userChannel,
+} from '../src/shared/api';
+import type { Core } from '../src/wasm/ot_wasm.js';
+import { Cli, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
+
+const eventually: typeof within = (what, check, timeout = 6_000) => within(what, check, timeout);
+const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
+const TRANSFER = { chunkSize: 64 * 1024, retryInitial: 20, retryMax: 200 };
+const PHOTO = new Uint8Array(150_000).fill(7);
+
+interface Frame {
+  t: string;
+  code?: string;
+  env?: { msg_id: string };
+}
+type Gate = (method: string, path: string) => Promise<void> | undefined;
+
+class Browser {
+  kv = new MemoryKV();
+  files = new MemFiles();
+  engine!: Engine;
+  pushes: Push[] = [];
+  refuseNext = false;
+  cutBeforeAccepted = false;
+  gate: Gate = () => undefined;
+  private readonly idb = new IDBFactory();
+
+  async open(): Promise<void> {
+    this.pushes = [];
+    this.engine = await Engine.open({
+      kv: this.kv,
+      keys: new IndexedDbKeySource(this.idb),
+      files: this.files,
+      anyNetwork: true,
+      timing: FAST,
+      transferTiming: TRANSFER,
+      relayAllowed: async () => true,
+      fetch: async (input, init) => {
+        await this.gate(init?.method ?? 'GET', new URL(String(input)).pathname);
+        return fetch(input, init);
+      },
+      webSocket: (url) => this.socket(url),
+      log: process.env['OT_TEST_LOG']
+        ? (m, e) => console.warn(`[engine] ${m}`, e ?? '')
+        : undefined,
+    });
+    this.engine.onChange((p) => this.pushes.push(p));
+  }
+
+  private socket(url: string): WebSocket {
+    const ws = new WebSocket(url);
+    let handler: ((e: MessageEvent) => void) | null = null;
+    ws.addEventListener('message', (event) => {
+      const frame = JSON.parse(String(event.data)) as Frame;
+      if (frame.t === 'accepted' && this.cutBeforeAccepted) {
+        this.cutBeforeAccepted = false;
+        ws.close();
+        return;
+      }
+      handler?.(event);
+    });
+    Object.defineProperty(ws, 'onmessage', { set: (h) => (handler = h) });
+    const send = ws.send.bind(ws);
+    ws.send = (data) => {
+      const frame = JSON.parse(String(data)) as Frame;
+      if (!this.refuseNext || frame.t !== 'send') return send(data);
+      this.refuseNext = false;
+      const ref = frame.env?.msg_id;
+      const error = { v: 1, t: 'error', ref, code: 'not_allowed', message: 'non' };
+      handler?.(new MessageEvent('message', { data: JSON.stringify(error) }));
+    };
+    return ws;
+  }
+
+  get core(): Core {
+    return (this.engine as unknown as { core: Core }).core;
+  }
+
+  get client(): RelayClient {
+    return (this.engine as unknown as { client: RelayClient }).client;
+  }
+
+  get id(): string {
+    return this.engine.state().device?.id ?? '';
+  }
+
+  find(body: string): Promise<Item | undefined> {
+    return this.engine.history().then((all) => all.find((i) => i.body === body));
+  }
+
+  got(body: string): Promise<Item> {
+    return eventually(`${body} reçu`, () => this.find(body));
+  }
+
+  lost(body: string): Promise<boolean> {
+    return eventually(`${body} supprimé`, async () => !(await this.find(body)));
+  }
+
+  keys(): string[] {
+    return (JSON.parse(this.core.files()) as { blob_id: string }[]).map((f) => f.blob_id);
+  }
+
+  copies(): string[] {
+    return [...this.files.files.keys()].filter((k) => k.startsWith(`${FORWARD_COPIES}/`));
+  }
+
+  photo(name: string): PostFileRequest[] {
+    const path = `outgoing/${name}`;
+    this.files.files.set(path, PHOTO.slice());
+    return [{ path, name, mime: 'image/jpeg', size: PHOTO.length }];
+  }
+
+  hold(when: (method: string, path: string) => boolean) {
+    let release = (): void => undefined;
+    let reach = (): void => undefined;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const open = new Promise<void>((resolve) => (release = resolve));
+    this.gate = (method, path) => {
+      if (!when(method, path)) return undefined;
+      reach();
+      return open;
+    };
+    return { reached, release };
+  }
+
+  snapshot() {
+    const kv = new MemoryKV();
+    const files = new MemFiles();
+    for (const [k, v] of this.kv.items) kv.items.set(k, structuredClone(v));
+    for (const [k, v] of this.files.files) files.files.set(k, v.slice());
+    return { kv, files };
+  }
+
+  async restartFrom(saved: ReturnType<Browser['snapshot']>): Promise<void> {
+    this.engine.close();
+    this.gate = () => undefined;
+    this.kv = saved.kv;
+    this.files = saved.files;
+    await this.open();
+  }
+
+  online(): Promise<boolean> {
+    return eventually('connecté', () => this.engine.state().connection === 'online');
+  }
+}
+
+const quoteOf = (item: Item, excerpt = item.body): Quote => ({
+  msgId: item.msgId,
+  from: item.from,
+  excerpt,
+});
+
+describe('répondre et supprimer, entre extensions et contre un vrai relais', () => {
+  let relay: Relay;
+  let phone: Cli;
+  let carol: Cli;
+  const alice = new Browser();
+  const laptop = new Browser();
+  const bob = new Browser();
+  let aliceUser = '';
+  let toBob = '';
+  let toCarol = '';
+  let toAlice = '';
+
+  const pair = async (browser: Browser, name: string) => {
+    await browser.open();
+    const state = await browser.engine.setupOffer(relay.url, name);
+    if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
+    await phone.run('pair', 'sponsor', state.pending.text);
+    await eventually('annuaire lu', () => browser.engine.state().me);
+  };
+
+  const deletes = (from: Browser, user?: string) => {
+    try {
+      const id = '01J9Z3Q5RT8YB6ZK4C2D7E9F1G';
+      return JSON.parse(from.core.sealDelete(JSON.stringify([id]), user)).length === 1;
+    } catch {
+      return false;
+    }
+  };
+
+  const steal = async (ids: string[]) => {
+    const envs = JSON.parse(bob.core.sealDelete(JSON.stringify(ids), aliceUser)) as unknown[];
+    for (const env of envs) await bob.client.queue(JSON.stringify(env));
+  };
+
+  const everywhere = async (from: Browser, body: string, to: string) => {
+    await from.engine.send(body, to);
+    return Promise.all([alice, laptop, bob].map((b) => b.got(body)));
+  };
+
+  beforeAll(async () => {
+    loadWasm();
+    relay = await Relay.start();
+    phone = new Cli(relay, 'telephone');
+    await phone.setupGroup();
+    await relay.renameUser('owner', 'Alice');
+    await phone.run('admin', 'init');
+    await pair(alice, 'alice-chrome');
+    await pair(laptop, 'alice-portable');
+    aliceUser = alice.engine.state().me as string;
+    toAlice = userChannel(aliceUser);
+    const forBob = await alice.engine.invite('Bob', [aliceUser]);
+    toBob = userChannel(forBob.user);
+    await bob.open();
+    await bob.engine.setupInvite(forBob.link, 'bob-chrome');
+    const forCarol = await alice.engine.invite('Carole', [aliceUser]);
+    toCarol = userChannel(forCarol.user);
+    carol = new Cli(relay, 'carole-cli');
+    await carol.run('invite', 'join', forCarol.link, '--name', 'carole-cli');
+    await eventually(
+      'chacun connaît les capacités des autres',
+      () =>
+        deletes(alice, forBob.user) &&
+        deletes(laptop, forBob.user) &&
+        deletes(bob, aliceUser) &&
+        deletes(alice) &&
+        deletes(laptop) &&
+        alice.engine.state().people.some((p) => p.user === forCarol.user && p.devices.length > 0),
+      30_000,
+    );
+  }, 120_000);
+
+  afterEach(() => {
+    for (const b of [alice, laptop, bob]) {
+      b.gate = () => undefined;
+      b.refuseNext = false;
+      b.cutBeforeAccepted = false;
+    }
+  });
+
+  afterAll(async () => {
+    for (const b of [alice, laptop, bob]) b.engine?.close();
+    await relay?.dispose();
+  });
+
+  it('une réponse avec du texte montre sa citation chez l’autre et sur mes appareils', async () => {
+    await bob.engine.send('On part à 8 h ?', toAlice);
+    const asked = await alice.got('On part à 8 h ?');
+    const reply = quoteOf(asked);
+    await alice.engine.send('Oui !', toBob, reply);
+    for (const b of [alice, laptop, bob]) expect((await b.got('Oui !')).reply).toEqual(reply);
+    expect(reply.from).toBe(bob.id);
+    const link = 'https://exemple.net/plan';
+    await alice.engine.send(link, toBob, reply);
+    expect(await bob.got(link)).toMatchObject({ kind: 'link', reply });
+  });
+
+  it('une réponse avec une photo aussi', async () => {
+    const [asked] = await everywhere(bob, 'Tu as une photo ?', toAlice);
+    const reply = quoteOf(asked as Item);
+    await alice.engine.sendPost('Tiens', alice.photo('toit.jpg'), toBob, reply);
+    for (const b of [alice, laptop, bob]) {
+      const post = await b.got('Tiens');
+      expect(post).toMatchObject({ kind: 'post', reply });
+      expect(filesOf(post).map((f) => f.name)).toEqual(['toit.jpg']);
+    }
+  });
+
+  it('entre mes appareils aussi', async () => {
+    await laptop.engine.send('la liste', alice.id);
+    const asked = await alice.got('la liste');
+    await alice.engine.send('complétée', laptop.id, quoteOf(asked));
+    expect((await laptop.got('complétée')).reply).toEqual(quoteOf(asked));
+  });
+
+  it('vers la CLI, le même message part sans citation', async () => {
+    await carol.run('send', '--to-user', 'Alice', 'Tu viens ?');
+    const asked = await alice.got('Tu viens ?');
+    const listen = carol.listen();
+    try {
+      await listen.ready;
+      await alice.engine.send('Je viens', toCarol, quoteOf(asked));
+      const got = await eventually('reçu par Carole', () =>
+        listen.messages.find((m) => (m['body'] ?? m['text']) === 'Je viens'),
+      );
+      expect(got['kind']).toBe('text');
+      expect(JSON.stringify(got)).not.toContain('Tu viens ?');
+    } finally {
+      listen.stop();
+    }
+    expect((await alice.got('Je viens')).reply).toEqual(quoteOf(asked));
+    await eventually('accepté', async () => (await alice.got('Je viens')).pending === false);
+  });
+
+  it('un envoi de fichiers interrompu repart avec sa réponse', async () => {
+    const [asked] = await everywhere(bob, 'Et l’autre photo ?', toAlice);
+    const { reached, release } = alice.hold((method) => method === 'PUT');
+    const reply = quoteOf(asked as Item);
+    const sending = alice.engine.sendPost('La voici', alice.photo('cave.jpg'), toBob, reply);
+    sending.catch(() => undefined);
+    await reached;
+    const saved = alice.snapshot();
+    await alice.restartFrom(saved);
+    release();
+    expect(await bob.got('La voici')).toMatchObject({ kind: 'post', reply });
+    expect((await alice.got('La voici')).reply).toEqual(reply);
+  });
+
+  it('un message transféré part sans sa citation', async () => {
+    const oui = await alice.got('Oui !');
+    expect(oui.reply).toBeDefined();
+    await alice.engine.forward([{ msgId: oui.msgId }], [laptop.id], '');
+    const copy = await eventually('transféré', async () =>
+      (await laptop.engine.history()).find((i) => i.body === 'Oui !' && !i.toUser),
+    );
+    expect(copy.reply).toBeUndefined();
+  });
+
+  it('pour moi : effacé ici et sur mes appareils, pas chez l’autre', async () => {
+    const [mine] = await everywhere(bob, 'pour moi seulement', toAlice);
+    await alice.engine.deleteMessages([mine?.msgId ?? ''], false, toBob);
+    expect(await alice.find('pour moi seulement')).toBeUndefined();
+    await laptop.lost('pour moi seulement');
+    await bob.engine.send('après', toAlice);
+    await alice.got('après');
+    expect(await bob.find('pour moi seulement')).toBeDefined();
+    const deleted = laptop.pushes.filter((p) => p.type === 'deleted');
+    expect(deleted.at(-1)).toEqual({ type: 'deleted', ids: [mine?.msgId] });
+  });
+
+  it('pour moi, hors connexion : effacé ici tout de suite, mes appareils suivent au retour', async () => {
+    const [mine] = await everywhere(alice, 'même hors ligne', toBob);
+    await relay.stop();
+    await eventually('coupé', () => alice.engine.state().connection === 'offline');
+    await alice.engine.deleteMessages([mine?.msgId ?? ''], false, toBob);
+    expect(await alice.find('même hors ligne')).toBeUndefined();
+    await relay.restart();
+    await laptop.lost('même hors ligne');
+    await Promise.all([alice, laptop, bob].map((b) => b.online()));
+    expect(await bob.find('même hors ligne')).toBeDefined();
+  });
+
+  it('pour tous : effacé chez l’autre, ici et sur mes appareils ; les citations se vident', async () => {
+    const [mine] = await everywhere(alice, 'une bêtise', toBob);
+    await bob.engine.send('Ah bon ?', toAlice, quoteOf(mine as Item));
+    for (const b of [alice, laptop, bob]) await b.got('Ah bon ?');
+    await alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+    expect(await alice.find('une bêtise')).toBeUndefined();
+    for (const b of [alice, laptop, bob]) {
+      await b.lost('une bêtise');
+      expect((await b.got('Ah bon ?')).reply).toEqual({ ...quoteOf(mine as Item), excerpt: '' });
+    }
+    expect(alice.kv.items.has('secret:deletions.json')).toBe(false);
+  });
+
+  it('pour tous, un message d’une autre personne : refusé avant de partir', async () => {
+    const [his] = await everywhere(bob, 'le message de Bob', toAlice);
+    const ask = alice.engine.deleteMessages([his?.msgId ?? ''], true, toBob);
+    await expect(ask).rejects.toThrow('seuls mes messages');
+    expect(await alice.find('le message de Bob')).toBeDefined();
+  });
+
+  it('pour tous, refusé par le relais : rien n’est effacé et l’erreur remonte', async () => {
+    const [mine] = await everywhere(alice, 'refusé', toBob);
+    alice.refuseNext = true;
+    const ask = alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+    await expect(ask).rejects.toMatchObject({ kind: 'not_linked' });
+    for (const b of [alice, laptop, bob]) expect(await b.find('refusé')).toBeDefined();
+    expect(alice.engine.state().deleting).toEqual([]);
+    expect(alice.kv.items.has('secret:deletions.json')).toBe(false);
+  });
+
+  it('pour tous, vers un appareil qui ne sait pas supprimer : rien n’est effacé', async () => {
+    await alice.engine.send('trop tôt', toCarol);
+    const mine = await alice.got('trop tôt');
+    const ask = alice.engine.deleteMessages([mine.msgId], true, toCarol);
+    await expect(ask).rejects.toMatchObject({ kind: 'recipient_outdated' });
+    expect(await alice.find('trop tôt')).toBeDefined();
+    expect(alice.engine.state().deleting).toEqual([]);
+  });
+
+  it('pour tous, hors connexion : échec tout de suite, rien dans la file', async () => {
+    const [mine] = await everywhere(alice, 'coupé avant', toBob);
+    await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+    await relay.stop();
+    await eventually('coupé', () => alice.engine.state().connection === 'offline');
+    const ask = alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+    await expect(ask).rejects.toMatchObject({ kind: 'offline' });
+    expect(alice.engine.state().pendingSends).toBe(0);
+    expect(alice.kv.items.has('secret:deletions.json')).toBe(false);
+    await relay.restart();
+    await Promise.all([alice, laptop, bob].map((b) => b.online()));
+    await bob.engine.send('on se retrouve', toAlice);
+    await alice.got('on se retrouve');
+    expect(await bob.find('coupé avant')).toBeDefined();
+    expect(await alice.find('coupé avant')).toBeDefined();
+  });
+
+  it('pour tous, coupé juste avant l’accusé : la demande rend la main, ici suit au retour', async () => {
+    const [mine] = await everywhere(alice, 'coupé pendant', toBob);
+    const id = mine?.msgId ?? '';
+    const seen: string[][] = [];
+    alice.engine.onChange((p) => {
+      if (p.type === 'state' && p.state.deleting?.length) seen.push(p.state.deleting);
+    });
+    alice.cutBeforeAccepted = true;
+    await alice.engine.deleteMessages([id], true, toBob);
+    expect(seen).toContainEqual([id]);
+    await bob.lost('coupé pendant');
+    await alice.lost('coupé pendant');
+    await eventually('plus rien en attente', () => alice.engine.state().deleting?.length === 0);
+    expect(alice.kv.items.has('secret:deletions.json')).toBe(false);
+  });
+
+  it.each([
+    ['avant le départ', (items: Record<string, unknown>) => 'outbox' in items, 'avant'],
+    ['avant l’accusé', (items: Record<string, unknown>) => 'outbox' in items, 'après'],
+    [
+      'entre l’accusé et l’effacement',
+      (items: Record<string, unknown>) => (items['outbox'] as unknown[] | undefined)?.length === 0,
+      'après',
+    ],
+  ])('pour tous, arrêté %s : l’effacement d’ici suit au réveil', async (when, at, side) => {
+    const body = `arrêté ${when}`;
+    const [mine] = await everywhere(alice, body, toBob);
+    await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+    let saved: ReturnType<Browser['snapshot']> | undefined;
+    const { kv } = alice;
+    const set = kv.set.bind(kv);
+    kv.set = async (items) => {
+      const now = at(items) && !saved;
+      if (now && side === 'avant') saved = alice.snapshot();
+      await set(items);
+      if (now && side === 'après') saved = alice.snapshot();
+    };
+    await alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+    if (!saved) throw new Error('rien rangé');
+    expect(saved.kv.items.has('secret:deletions.json')).toBe(true);
+    await alice.restartFrom(saved);
+    expect(await alice.find(body)).toBeDefined();
+    expect(alice.engine.state().deleting).toEqual([mine?.msgId]);
+    await alice.lost(body);
+    await bob.lost(body);
+    await eventually('plus rien en attente', () => !alice.kv.items.has('secret:deletions.json'));
+  });
+
+  it('une autre personne ne supprime que ses messages, ni les miens, ni ceux d’un tiers', async () => {
+    const [sent] = await everywhere(alice, 'mon envoi à Bob', toBob);
+    const [copied] = await everywhere(laptop, 'mon envoi du portable', toBob);
+    await laptop.engine.sendPost('entre nous', laptop.photo('privée.jpg'), alice.id);
+    const between = await alice.got('entre nous');
+    await carol.run('send', '--to-user', 'Alice', 'le mot de Carole');
+    const third = await alice.got('le mot de Carole');
+    const [his] = await everywhere(bob, 'à moi, Bob', toAlice);
+    const [file] = filesOf(between);
+    await alice.engine.cacheFile(between.msgId, file?.blobId);
+    const kept = [sent, copied, between, third].map((i) => i?.msgId ?? '');
+    alice.pushes = [];
+    await steal([...kept, his?.msgId ?? '']);
+    await alice.lost('à moi, Bob');
+    await laptop.lost('à moi, Bob');
+    const left = (await alice.engine.history()).map((i) => i.msgId);
+    expect(left).toEqual(expect.arrayContaining(kept));
+    expect(alice.pushes.filter((p) => p.type === 'deleted')).toEqual([
+      { type: 'deleted', ids: [his?.msgId] },
+    ]);
+    expect(kept.some((id) => alice.engine.wasErased(id))).toBe(false);
+    expect(await alice.files.listCache()).toContain(file?.blobId);
+    const options = { download: false, range: null };
+    const response = await alice.engine.fileResponse(file?.blobId ?? '', options);
+    expect((await response.arrayBuffer()).byteLength).toBe(PHOTO.length);
+  });
+
+  it('la copie locale et la clé partent avec le message, reçu comme envoyé', async () => {
+    await bob.engine.sendPost('photo de Bob', bob.photo('a.jpg'), toAlice);
+    const [his] = await Promise.all([alice, laptop].map((b) => b.got('photo de Bob')));
+    const blob = filesOf(his as Item)[0]?.blobId ?? '';
+    await alice.engine.cacheFile(his?.msgId ?? '', blob);
+    expect(await alice.files.listCache()).toContain(blob);
+    expect(await bob.files.listCache()).toContain(blob);
+    expect([alice.keys(), bob.keys()].every((k) => k.includes(blob))).toBe(true);
+    await bob.engine.deleteMessages([his?.msgId ?? ''], true, toAlice);
+    await alice.lost('photo de Bob');
+    for (const b of [alice, bob]) {
+      await eventually('copie effacée', async () => !(await b.files.listCache()).includes(blob));
+      await eventually('clé oubliée', () => !b.keys().includes(blob));
+    }
+    const response = await alice.engine.fileResponse(blob, { download: false, range: null });
+    expect(response.status).toBe(404);
+  });
+
+  it('une réception en cours ne recrée pas la copie', async () => {
+    const { reached, release } = alice.hold((m, path) => m === 'GET' && path.includes('/chunks/'));
+    await bob.engine.sendPost('trop lente', bob.photo('lente.jpg'), toAlice);
+    const his = await alice.got('trop lente');
+    const blob = filesOf(his)[0]?.blobId ?? '';
+    const receiving = alice.engine.cacheFile(his.msgId, blob);
+    await reached;
+    await bob.engine.deleteMessages([his.msgId], true, toAlice);
+    await alice.lost('trop lente');
+    release();
+    await receiving;
+    await eventually('réception finie', () => !alice.engine.transferring());
+    expect(await alice.files.listCache()).not.toContain(blob);
+    expect(alice.engine.state().transfers).toEqual([]);
+  });
+
+  it('un transfert du message supprimé est abandonné, copie en clair comprise', async () => {
+    await bob.engine.sendPost('à transférer', bob.photo('b.jpg'), toAlice);
+    const his = await alice.got('à transférer');
+    const blob = filesOf(his)[0]?.blobId ?? '';
+    await alice.engine.cacheFile(his.msgId, blob);
+    const { reached, release } = alice.hold((method) => method === 'PUT');
+    await alice.engine.forward([{ msgId: his.msgId }], [laptop.id, toCarol], '');
+    await reached;
+    expect(alice.copies()).toHaveLength(1);
+    await bob.engine.deleteMessages([his.msgId], true, toAlice);
+    await alice.lost('à transférer');
+    release();
+    await eventually('abandonné', () => !alice.engine.transferring());
+    expect(alice.engine.state().transfers).toEqual([]);
+    expect(alice.copies()).toEqual([]);
+    expect(await alice.files.listCache()).not.toContain(blob);
+    expect(alice.kv.items.has('secret:forwards.json')).toBe(false);
+    expect(await alice.find('à transférer')).toBeUndefined();
+  });
+
+  it.each(['en cours', 'repris après un arrêt'])(
+    'une réponse avec photo %s part sans l’extrait du message supprimé entre-temps',
+    async (when) => {
+      const secret = `regret ${when}`;
+      const [his] = await everywhere(bob, secret, toAlice);
+      const { reached, release } = alice.hold((method) => method === 'PUT');
+      const body = `vu ${when}`;
+      const reply = quoteOf(his as Item);
+      const sending = alice.engine.sendPost(body, alice.photo('c.jpg'), toBob, reply);
+      sending.catch(() => undefined);
+      await reached;
+      await bob.engine.deleteMessages([his?.msgId ?? ''], true, toAlice);
+      await alice.lost(secret);
+      if (when !== 'en cours') await alice.restartFrom(alice.snapshot());
+      release();
+      const blank = { ...reply, excerpt: '' };
+      expect((await alice.got(body)).reply).toEqual(blank);
+      expect((await laptop.got(body)).reply).toEqual(blank);
+    },
+  );
+
+  it('ni contenu ni identifiant de message supprimé en clair dans le stockage', async () => {
+    const [mine] = await everywhere(alice, 'très privé', toBob);
+    alice.cutBeforeAccepted = true;
+    await alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+    const stored = JSON.stringify([...alice.kv.items].filter(([k]) => k.startsWith('secret:')));
+    expect(stored).not.toContain('très privé');
+    expect(stored).not.toContain(mine?.msgId);
+    await alice.lost('très privé');
+  });
+});

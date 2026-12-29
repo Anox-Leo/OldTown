@@ -11,7 +11,7 @@ import {
 } from './frames';
 import { OtFailure } from '../shared/failure';
 
-export const FEATURES = ['read-v1', 'post-v1', 'profile-v1'] as const;
+export const FEATURES = ['read-v1', 'post-v1', 'profile-v1', 'reply-v1', 'delete-v1'] as const;
 
 export const FRESH_MS = 60_000;
 export const CHANGED_DEBOUNCE_MS = 2_000;
