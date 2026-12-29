@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { APK_URL, PAGE_HOST } from '../../apps/site/i/invite.js';
+import { APK_URL, PAGE_HOST, XPI_URL } from '../../apps/site/i/invite.js';
 import { comments } from '../design-tokens/comments.mjs';
-import { expectedCsp, publish, siteFiles } from './publish.mjs';
+import { expectedCsp, publish, siteFiles, withoutFirefox } from './publish.mjs';
 
 const TOKEN = 'secret';
 const API = 'https://api.netlify.com/api/v1';
@@ -14,6 +14,7 @@ const files = siteFiles();
 
 function netlify({
   apk = 200,
+  xpi = 200,
   states = ['uploaded', 'ready'],
   csp = expectedCsp(files),
   served,
@@ -31,6 +32,7 @@ function netlify({
       calls.push(`${init.method ?? 'GET'} ${url}`);
       assert.equal(url.startsWith(API), init.headers?.Authorization === `Bearer ${TOKEN}`, url);
       if (url === APK_URL) return new Response(null, { status: apk });
+      if (url === XPI_URL) return new Response(null, { status: xpi });
       if (url === `${API}/sites/${PAGE_HOST}/deploys`) {
         deps.sent = JSON.parse(init.body);
         return reply({ id: 'd1', state: 'uploading', required: [wanted] });
@@ -76,6 +78,22 @@ test("rien ne part tant que l'APK de cette version n'est pas publiée", async ()
   const { deps, calls } = netlify({ apk: 404 });
   await assert.rejects(publish(files, TOKEN, deps), /release pas encore publiée/);
   assert.deepEqual(calls, [`HEAD ${APK_URL}`]);
+});
+
+test('sans extension pour Firefox dans la release, la page part sans la proposer', async () => {
+  const without = withoutFirefox(files).get('/i/invite.js');
+  const { deps } = netlify({ xpi: 404, served: without });
+  await publish(files, TOKEN, deps);
+  assert.equal(deps.sent.files['/i/invite.js'], sha1(without));
+  assert.match(without.toString(), /^export const FIREFOX_READY = false;$/m);
+  assert.match(deps.lines[0], /^::warning.*oldtown\.xpi absent/);
+  assert.match(files.get('/i/invite.js').toString(), /FIREFOX_READY = true;/);
+});
+
+test('GitHub en panne : la page attend, sans perdre Firefox', async () => {
+  const { deps, calls } = netlify({ xpi: 503 });
+  await assert.rejects(publish(files, TOKEN, deps), /oldtown\.xpi : HTTP 503/);
+  assert.deepEqual(calls, [`HEAD ${APK_URL}`, `HEAD ${XPI_URL}`]);
 });
 
 test('un échec de Netlify, un autre contenu ou des en-têtes absents se voient', async () => {
