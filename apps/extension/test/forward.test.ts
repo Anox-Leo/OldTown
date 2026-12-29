@@ -135,6 +135,7 @@ function fakeHost(over: Partial<ForwardHost> = {}) {
     },
     commit: async (sealed) => void log.push(`${sealed.item.to?.[0]} ${sealed.item.body}`),
     withdraw: async (i) => void log.push(`retiré ${i.body}`),
+    settle: async (i) => void log.push(`soldé ${i.body}`),
     release: () => undefined,
     erase: async () => undefined,
     abandon: async () => undefined,
@@ -282,6 +283,31 @@ describe('déroulé d’un transfert', () => {
     await settled();
     await forwarding.forget(new Set([stored()?.steps[0]?.sealed?.item.msgId ?? '']));
     expect(stored()).toBeUndefined();
+  });
+
+  it('en plusieurs enveloppes, un refus garde l’élément et ne renvoie que le reste', async () => {
+    const sent: string[][] = [];
+    const twins = ['e1', 'e2'];
+    const { forwarding, log, settled, stored } = fakeHost({
+      seal: async (message) => ({
+        item: item('e1', 1, { outgoing: true, body: message.text ?? '', awaited: twins }),
+        envs: twins.map((msg_id) => JSON.stringify({ msg_id })),
+      }),
+      commit: async ({ envs }) => void sent.push(envs.map((e) => JSON.parse(e).msg_id)),
+    });
+    await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
+    await settled();
+    await forwarding.refused('e2', new OtFailure('not_linked', 'hors réseau'));
+    await forwarding.accepted('e1');
+    expect(log).toEqual([]);
+    const [view] = forwarding.views();
+    expect(view).toMatchObject({ errorKind: 'not_linked' });
+    await forwarding.retry(view?.id ?? '');
+    await settled();
+    expect(sent).toEqual([twins, ['e2']]);
+    await forwarding.refused('e2', new OtFailure('not_linked', 'hors réseau'));
+    await forwarding.cancel(view?.id ?? '');
+    expect([log, stored()]).toEqual([['soldé avant'], undefined]);
   });
 
   it('plan impossible à ranger : la demande échoue et rien ne part', async () => {

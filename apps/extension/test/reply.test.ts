@@ -651,6 +651,127 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     await alice.got('annoncé supprimé');
   });
 
+  it.each(['sans arrêt', 'après un redémarrage'])(
+    'une réponse en plusieurs enveloppes reste en attente tant que l’une n’est pas passée, %s',
+    async (when) => {
+      const [his] = await everywhere(bob, `question ${when}`, toAlice);
+      const body = `refusée en partie ${when}`;
+      const refused: string[] = [];
+      alice.refuse = (env) => {
+        if (env.to.includes(bob.id)) return false;
+        refused.push(env.msg_id);
+        return true;
+      };
+      await alice.engine.send(body, toBob, quoteOf(his as Item));
+      await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+      if (when !== 'sans arrêt') await alice.restartFrom(alice.snapshot());
+      expect(refused).toHaveLength(1);
+      expect((await alice.got(body)).pending).toBe(true);
+      await bob.got(body);
+      alice.refuse = undefined;
+      await eventually('annuaire relu', () => alice.engine.state().people.length > 1);
+      const fine = `passée ${when}`;
+      await alice.engine.send(fine, toBob, quoteOf(his as Item));
+      await eventually('tout accepté', async () => (await alice.got(fine)).pending === false);
+    },
+  );
+
+  it.each([
+    ['la première', 0],
+    ['la seconde', 1],
+  ])(
+    'transfert en deux enveloppes, %s refusée : gardé, puis seul le reste repart',
+    async (_, n) => {
+      const name = `double-${n}`;
+      await bob.engine.sendPost(name, bob.photo(`${name}.jpg`), toAlice);
+      const his = await alice.got(name);
+      await alice.engine.cacheFile(his.msgId, filesOf(his)[0]?.blobId);
+      const sent: string[] = [];
+      const watch = (refusedAt?: number) => (env: { msg_id: string }) =>
+        sent.push(env.msg_id) - 1 === refusedAt;
+      let twin: string[] = [];
+      const seal = alice.core.sealPost.bind(alice.core);
+      alice.core.sealPost = (json) => {
+        const envs = [...JSON.parse(seal(json)), ...JSON.parse(seal(json))] as { msg_id: string }[];
+        twin = envs.map((e) => e.msg_id);
+        return JSON.stringify(envs);
+      };
+      const failed = () => alice.engine.state().transfers.filter((t) => t.error !== undefined);
+      const start = async () => {
+        sent.length = 0;
+        alice.refuse = watch(n);
+        await alice.engine.forward([{ msgId: his.msgId }], [laptop.id], '');
+        await eventually('refus vu', () => failed().length === 1);
+        await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+        expect(sent).toEqual(twin);
+        expect(await alice.engine.item(twin[0] ?? '')).toMatchObject({ pending: true });
+      };
+      await start();
+      alice.refuse = watch();
+      await alice.engine.retryUpload(failed()[0]?.id ?? '');
+      await eventually('accepté', async () => {
+        const item = await alice.engine.item(twin[0] ?? '');
+        return item?.pending === false;
+      });
+      expect(sent).toEqual([...twin, twin[n]]);
+      expect(failed()).toEqual([]);
+      await start();
+      await alice.engine.cancelUpload(failed()[0]?.id ?? '');
+      expect(await alice.engine.item(twin[0] ?? '')).toMatchObject({ pending: false });
+      alice.core.sealPost = seal;
+    },
+  );
+
+  it('transfert refusé partout puis annulé : l’élément est retiré, sa copie et sa clé aussi', async () => {
+    await bob.engine.sendPost('refus total', bob.photo('total.jpg'), toAlice);
+    const his = await alice.got('refus total');
+    await alice.engine.cacheFile(his.msgId, filesOf(his)[0]?.blobId);
+    const before = await alice.files.listCache();
+    const keys = alice.keys().sort();
+    const late: (() => void)[] = (alice.held = []);
+    await alice.engine.forward([{ msgId: his.msgId }], [laptop.id], '');
+    await eventually('prêt à partir', () => late.length === 1 && !alice.engine.transferring());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await alice.files.listCache()).toHaveLength(before.length + 1);
+    alice.held = undefined;
+    alice.refuse = () => true;
+    for (const go of late) go();
+    const failed = () => alice.engine.state().transfers.find((t) => t.error !== undefined);
+    const view = await eventually('refus vu', failed);
+    await eventually('copie de l’envoi retirée', async () => {
+      return (await alice.files.listCache()).sort().join() === before.sort().join();
+    });
+    await eventually('et sa clé', () => alice.keys().sort().join() === keys.join());
+    await alice.engine.cancelUpload(view.id);
+    expect((await alice.engine.history()).filter((i) => i.body === 'refus total')).toHaveLength(1);
+  });
+
+  it('transfert de deux photos abandonné pendant la seconde : rien ne reste de la première', async () => {
+    const two = [...bob.photo('une.jpg'), ...bob.photo('deux.jpg')];
+    await bob.engine.sendPost('deux photos', two, toAlice);
+    const his = await alice.got('deux photos');
+    for (const f of filesOf(his)) await alice.engine.cacheFile(his.msgId, f.blobId);
+    const before = (await alice.files.listCache()).sort();
+    const keys = alice.keys().sort();
+    const blobs = new Set<string>();
+    const { reached, release } = alice.hold((method, path) => {
+      const blob = /blobs\/([^/]+)\/chunks/.exec(path)?.[1];
+      if (method !== 'PUT' || !blob) return false;
+      blobs.add(blob);
+      return blobs.size === 2;
+    });
+    await alice.engine.forward([{ msgId: his.msgId }], [laptop.id], '');
+    await reached;
+    expect(await alice.files.listCache()).toHaveLength(before.length + 1);
+    const [view] = alice.engine.state().transfers;
+    await alice.engine.cancelUpload(view?.id ?? '');
+    release();
+    await eventually('rien ne traîne', async () => {
+      return (await alice.files.listCache()).sort().join() === before.join();
+    });
+    await eventually('ni clé', () => alice.keys().sort().join() === keys.join());
+  });
+
   it('ni contenu ni identifiant de message supprimé en clair dans le stockage', async () => {
     const [mine] = await everywhere(alice, 'très privé', toBob);
     alice.cutBeforeAccepted = true;

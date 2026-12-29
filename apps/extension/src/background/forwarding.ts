@@ -7,7 +7,6 @@ import { type ErrorKind, kindOf } from '../shared/user-error';
 export const FORWARD_COPIES = 'outgoing/forward';
 const MESSAGE = 'Message';
 const AWAKE_MS = 10_000;
-
 export interface ForwardFile {
   msgId: string;
   blobId: string;
@@ -170,6 +169,7 @@ export interface ForwardHost {
   seal(message: ForwardMessage, step: ForwardStep, run: ForwardRun): Promise<SealedForward>;
   commit(sealed: SealedForward, paths: readonly string[]): Promise<void>;
   withdraw(item: Item): Promise<void>;
+  settle(item: Item): Promise<void>;
   release(kept: readonly string[]): void;
   erase(path: string): Promise<void>;
   abandon(path: string, size: number): Promise<void>;
@@ -263,7 +263,9 @@ export class Forwarding {
     const awake = setInterval(() => this.host.stayAwake(), AWAKE_MS);
     try {
       await this.swept;
-      for (let step = this.next(); step; step = this.next()) await this.serve(step);
+      for (let step = this.next(); step; step = this.next()) {
+        await this.serve(step);
+      }
     } finally {
       clearInterval(awake);
       this.working = false;
@@ -279,7 +281,9 @@ export class Forwarding {
 
   async cancel(id: string): Promise<void> {
     const step = this.step(id);
-    if (step) await this.abandonSteps([step]);
+    if (!step) return;
+    await this.abandonSteps([step]);
+    if (step.sealed) await this.host.settle(step.sealed.item);
   }
 
   async forget(ids: ReadonlySet<string>): Promise<void> {
@@ -314,6 +318,10 @@ export class Forwarding {
     const step = this.sealedAs(msgId);
     if (!step?.sealed) return;
     const { item } = step.sealed;
+    if ((item.awaited?.length ?? 1) > 1) {
+      await this.edit((plan) => patched(plan, step.id, failedWith(error)));
+      return;
+    }
     await this.edit((plan) => patched(plan, step.id, { ...failedWith(error), sealed: undefined }));
     await this.host.withdraw(item);
   }
@@ -379,6 +387,7 @@ export class Forwarding {
     } finally {
       void sealing.then(() => {
         this.host.release(run.kept);
+        if (run.kept.length > 0) this.host.prune();
         if (run.over && !this.closed) this.abandon(step.paths, files);
       });
       await run.copying.catch(() => undefined);
