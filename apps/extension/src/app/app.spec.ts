@@ -354,7 +354,24 @@ describe('App (popup)', () => {
           added_epoch: 1,
         })),
       },
-      transfers: [{ id: 'outgoing/x', direction: 'up', name: 'video.mp4', done: 50, total: 200 }],
+      transfers: [
+        {
+          id: 'outgoing/x',
+          direction: 'up',
+          name: 'video.mp4',
+          done: 50,
+          total: 200,
+          channel: 'dev_tel',
+        },
+        {
+          id: 'outgoing/y',
+          direction: 'up',
+          name: 'pour-bob.mp4',
+          done: 50,
+          total: 200,
+          channel: 'user:usr_bob',
+        },
+      ],
       relayAccess: false,
       people: [],
       admin: false,
@@ -380,6 +397,7 @@ describe('App (popup)', () => {
     openChat(fixture, 'Téléphone');
     expect(el.querySelector('.messages li.msg.out')?.textContent).toContain('video.mp4');
     expect(el.textContent).toContain('25 %');
+    expect(el.textContent).not.toContain('pour-bob.mp4');
     expect(el.textContent).toContain('1,5 Mo');
     const downloads = [...el.querySelectorAll('.messages a.side[aria-label="Télécharger"]')];
     expect(downloads.length).toBe(2);
@@ -1134,6 +1152,7 @@ describe('erreurs de la popup (J4)', () => {
             total: 200,
             error: 'transfert : relais injoignable : …',
             errorKind: 'interrupted',
+            channel: 'user:usr_bob',
           },
         ],
       },

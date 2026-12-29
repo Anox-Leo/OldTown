@@ -1912,8 +1912,12 @@ function parseCount(bytes: Uint8Array): number {
 }
 
 function parsePlan(bytes: Uint8Array): ForwardPlan {
-  const plan = JSON.parse(new TextDecoder().decode(bytes)) as Partial<ForwardPlan>;
-  return { messages: plan.messages ?? {}, steps: plan.steps ?? [] };
+  try {
+    const plan = JSON.parse(new TextDecoder().decode(bytes)) as Partial<ForwardPlan> | null;
+    return { messages: plan?.messages ?? {}, steps: plan?.steps ?? [] };
+  } catch {
+    return { messages: {}, steps: [] };
+  }
 }
 
 function parseOpened(bytes: Uint8Array): Record<string, string> {

@@ -67,7 +67,12 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
       @if (forwarding(); as items) {
         <app-forward [items]="items" (back)="closeForward()" (sent)="closeForward()" />
       } @else {
-        <app-chat [channel]="channel" [presence]="presence()" (back)="leave()" />
+        <app-chat
+          [channel]="channel"
+          [presence]="presence()"
+          (back)="leave()"
+          (forward)="openForward($event)"
+        />
       }
     } @else {
       <header class="topbar">

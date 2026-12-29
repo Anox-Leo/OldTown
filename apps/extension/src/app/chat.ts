@@ -28,6 +28,7 @@ import {
 } from '../shared/api';
 import { isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
+import { canForward } from '../shared/forward';
 import { writeBlob } from '../shared/opfs';
 import {
   type Mosaic,
@@ -1005,7 +1006,7 @@ export class ChatComponent {
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   });
   protected readonly uploads = computed(() =>
-    this.state().transfers.filter((t) => t.direction === 'up'),
+    this.state().transfers.filter((t) => t.direction === 'up' && t.channel === this.channel()),
   );
   private readonly tail = computed(() =>
     [this.channel(), this.visible().at(-1)?.msgId, ...this.uploads().map((t) => t.id)].join(' '),
@@ -1035,7 +1036,7 @@ export class ChatComponent {
   protected readonly deleting = linkedSignal({ source: this.selecting, computation: () => false });
   private readonly service = computed(() => this.person()?.role === 'service');
   protected readonly canReply = computed(() => canReply(this.chosen(), this.service()));
-  protected readonly canForward = computed<boolean>(() => true);
+  protected readonly canForward = computed(() => canForward(this.chosen()));
   protected readonly forEveryone = computed(() =>
     canDeleteForEveryone(this.chosen(), this.channel()),
   );

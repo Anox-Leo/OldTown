@@ -15,7 +15,7 @@ import {
   forwardParts,
   forwardPlan,
 } from '../src/background/forwarding';
-import { IndexedDbKeySource } from '../src/background/secrets';
+import { IndexedDbKeySource, SecretStore } from '../src/background/secrets';
 import { type FileView, type Item, filesOf, userChannel } from '../src/shared/api';
 import { OtFailure } from '../src/shared/failure';
 import { Cli, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
@@ -730,6 +730,16 @@ describe('transfert contre un vrai relais', () => {
     await expect(engine.forward([], [bobChannel], 'note')).rejects.toMatchObject({
       kind: 'nothing_to_send',
     });
+  });
+
+  it('un plan illisible ne coûte pas les clés de l’appareil', async () => {
+    const saved = snapshot();
+    const secrets = new SecretStore(saved.kv, new IndexedDbKeySource(idb));
+    await secrets.put('forwards.json', new TextEncoder().encode('{"steps":'));
+    await restartFrom(saved);
+    expect(engine.state().phase).toBe('ready');
+    expect(engine.state().connectionKind).not.toBe('keys_lost');
+    expect(engine.state().transfers).toEqual([]);
   });
 
   it('oublier l’appareil au milieu : ni copie en clair, ni plan', async () => {

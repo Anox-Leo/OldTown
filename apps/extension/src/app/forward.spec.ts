@@ -272,6 +272,23 @@ describe('vue du transfert', () => {
     expect(send()).toBeNull();
   });
 
+  it('s’ouvre depuis la sélection de la conversation', async () => {
+    const { bg, el, settle, show, pick, send } = mount([]);
+    await show();
+    el.querySelector<HTMLElement>('[data-row="m1"] [role="checkbox"]')?.click();
+    await settle();
+    el.querySelector<HTMLElement>('app-selection-bar [aria-label="Transférer"]')?.click();
+    await settle();
+    expect(el.querySelector('app-chat')).toBeNull();
+    await pick('Zoé');
+    send()?.click();
+    await vi.waitFor(() =>
+      expect(bg.forwards).toEqual([
+        { type: 'forward', items: [{ msgId: 'm1' }], to: ['user:usr_zoe'], note: '' },
+      ]),
+    );
+  });
+
   it('envoie une fois, puis revient à la conversation et à son brouillon', async () => {
     const items = [{ msgId: 'm1' }, { msgId: 'm2', blobIds: ['b'] }];
     const { bg, el, settle, show, pick, send, brief } = mount(items);

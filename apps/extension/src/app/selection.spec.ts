@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
@@ -492,9 +492,10 @@ describe('sélection dans la conversation', () => {
   });
 
   it('transférer un fichier disparu : grisé, un clic le dit et garde la sélection', () => {
-    const s = show();
-    Object.assign(s.chat, { canForward: computed(() => false) });
-    s.click(s.box('b3'));
+    const gone = { blobId: 'x', name: 'x.jpg', mime: 'image/jpeg', size: 9 };
+    const lost = { ...sent, msgId: 'b9', kind: 'post' as const, files: [gone] };
+    const s = show(BOB, [sent, lost]);
+    s.click(s.box('b9'));
     expect(s.icon('Transférer').getAttribute('aria-disabled')).toBe('true');
     s.click(s.icon('Transférer'));
     expect(s.find('app-brief .msg')?.textContent).toBe("Ce fichier n'est plus disponible.");
