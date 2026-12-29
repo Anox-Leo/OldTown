@@ -107,9 +107,15 @@ vulnerability*), not a public issue.
 - Extension: keys generated and used in WebAssembly, stored encrypted;
   messages accepted only from the extension's own pages; strict CSP; host
   permissions requested origin by origin; received files decrypted on the
-  fly and shown sandboxed, never written to disk unless downloaded; *Save
-  as* on such a tab goes through the `downloads` permission, from a local
-  `blob:` copy.
+  fly and shown sandboxed, never written to disk unless downloaded or
+  forwarded; *Save as* on such a tab goes through the `downloads`
+  permission, from a local `blob:` copy. A file being sent or forwarded has
+  a plaintext copy in the browser's private storage: a forward keeps one at
+  a time and erases it when the upload ends, fails or is cancelled, or at
+  the next start if the browser stopped meanwhile.
+- Deleting a message: the scope comes from the verified sender, never from
+  the request. One of my devices can remove anything from my history,
+  another person only what they sent.
 - One-time codes: otp-relay opens the mailbox read-only (`BODY.PEEK`, never
   marks mail read), keeps the app password in a `0600` file, masks codes in
   its logs and serves them on a `0600` Unix socket checked by peer UID; it
@@ -131,6 +137,10 @@ vulnerability*), not a public issue.
 - Metadata stays visible to the relay and its host.
 - A single group key per group: no per-message forward secrecy.
 - A saved file (Downloads) is plaintext, like any download.
+- Deleting a message for everyone is a request, not a guarantee: an
+  outdated or modified app keeps it, and it may have been read or copied.
+- When a quoted message is no longer here, its author and excerpt are
+  whatever the person replying wrote.
 - The extension briefly handles plaintext in JavaScript to pass it to
   WebCrypto.
 - The host running otp-relay holds a mailbox app password, which grants
