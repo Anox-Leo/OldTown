@@ -293,7 +293,8 @@ l'interface.
     par minute au plus (`Pace`), la moitié de la limite du relais ; un refus
     pour débit (`tooFast`, reconnu au texte de l'erreur) fait une pause.
   - *Répondre* (`quote.ts`, `Draft.reply`) : la réponse suit le brouillon,
-    jusqu'au volet de Firefox. `sealReply` rend une enveloppe pour les
+    jusqu'au volet de Firefox, et tombe si son original n'est plus là
+    (`liveQuote`). `sealReply` rend une enveloppe pour les
     appareils à jour et une sans citation pour les autres ; la première est
     celle de l'historique. L'extrait reçu est un texte non fiable, borné à
     200 caractères et jamais du HTML. Les règles reçoivent les éléments de la
@@ -303,8 +304,11 @@ l'interface.
     moi » efface ici, puis prévient mes appareils ; « Pour tous » est rangé
     (`deletions.json`), envoyé, et n'efface ici qu'à l'accusé, même après un
     redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
-    échoue tout de suite. `Engine.erase` retire dans l'ordre transferts
-    liés, élément et extraits, clé et copie ; un message supprimé pendant
+    échoue tout de suite. `Engine.erase` retire l'élément et les
+    extraits, puis la clé et la copie. Un transfert déjà demandé continue : ses
+    fichiers gardent clé et copie jusqu'à la fin du plan. Si la suppression
+    est reçue, le cœur a déjà retiré la clé : ses étapes de fichier échouent,
+    visiblement ; un message supprimé pendant
     sa livraison n'est pas annoncé (`unlessErased`). Les 1 000 derniers
     identifiants supprimés (`erased.json`) empêchent un message en retard de
     revenir, et `keep` ignore un élément reçu qui reprend l'identifiant d'un
