@@ -4,7 +4,7 @@ import { Builder, Key } from 'selenium-webdriver';
 import { Context, type Driver, Options, ServiceBuilder } from 'selenium-webdriver/firefox';
 
 import { eventually } from '../test/processes';
-import { type Browser, CONTROL_PAGE, type Shown, type Workspace } from './browser';
+import { type Browser, CONTROL_PAGE, KEYS, type Shown, type View, type Workspace } from './browser';
 
 const ID = 'extension@oldtown';
 
@@ -18,8 +18,15 @@ interface Listener {
   observe(subject: null, topic: string, data: string): void;
 }
 
+interface TextInput {
+  beginInputTransactionForTests(window: Window): boolean;
+  keydown(event: KeyboardEvent): void;
+  keyup(event: KeyboardEvent): void;
+}
+
 interface Window {
   document: Document;
+  KeyboardEvent: typeof KeyboardEvent;
   focus(): void;
   synthesizeMouseEvent(type: string, x: number, y: number, event: object): void;
   SidebarController: { browser: HTMLIFrameElement; hide(): void };
@@ -35,12 +42,20 @@ interface Menu extends HTMLElement {
   openMenu(open: boolean): void;
 }
 
+type Gesture = ['mousedown' | 'mouseup', number];
+
 interface Prompt extends HTMLElement {
   button: HTMLElement;
   secondaryButton: HTMLElement;
 }
 
-declare const Cc: Record<string, { getService(iid: unknown): { copyString(text: string): void } }>;
+declare const Cc: Record<
+  string,
+  {
+    getService(iid: unknown): { copyString(text: string): void };
+    createInstance(iid: unknown): TextInput;
+  }
+>;
 declare const Ci: Record<string, unknown>;
 declare const ChromeUtils: { generateQI(names: string[]): unknown };
 declare const Components: {
@@ -120,6 +135,36 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
       await driver.setContext(Context.CONTENT);
     }
   };
+
+  const settled = async (view: View): Promise<void> => {
+    if (view === 'sidebar') return;
+    await eventually('popup affichée', () =>
+      inBrowser(() => {
+        const [window] = Services.wm.getEnumerator('navigator:browser');
+        const popup = window?.document.querySelector('.webextension-popup-browser');
+        if (!popup) throw new Error('popup fermée');
+        return popup.closest<Panel>('panel')?.state === 'open';
+      }, null),
+    );
+  };
+
+  const mouse = (view: View, x: number, y: number, gestures: Gesture[]): Promise<void> =>
+    inBrowser(
+      ({ view, x, y, gestures }) => {
+        const [window] = Services.wm.getEnumerator('navigator:browser');
+        const holder =
+          view === 'popup' ? window?.document : window?.SidebarController.browser.contentDocument;
+        const shown = holder?.querySelector(
+          view === 'popup' ? '.webextension-popup-browser' : '#webext-panels-browser',
+        );
+        const box = shown?.getBoundingClientRect();
+        const around = holder?.defaultView as unknown as Window | undefined;
+        if (!box || !around) throw new Error(`${view} fermé`);
+        for (const [type, clickCount] of gestures)
+          around.synthesizeMouseEvent(type, box.x + x, box.y + y, { clickCount });
+      },
+      { view, x, y, gestures },
+    );
 
   const goTo = (address: string): Promise<true> =>
     eventually(`onglet ${address}`, async () => {
@@ -205,26 +250,47 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
           },
           png,
         ),
-      tap: (view, x, y, times) =>
-        inBrowser(
-          ({ view, x, y, times }) => {
+      tap: async (view, x, y, times) => {
+        await settled(view);
+        await mouse(
+          view,
+          x,
+          y,
+          Array.from({ length: times }, (_, i) => i + 1).flatMap((n): Gesture[] => [
+            ['mousedown', n],
+            ['mouseup', n],
+          ]),
+        );
+      },
+      hold: async (view, x, y, until) => {
+        await settled(view);
+        await mouse(view, x, y, [['mousedown', 1]]);
+        try {
+          await until();
+        } finally {
+          await mouse(view, x, y, [['mouseup', 1]]);
+        }
+      },
+      strike: async (view, name, shift) => {
+        await settled(view);
+        await inBrowser(
+          ({ key, shift }) => {
             const [window] = Services.wm.getEnumerator('navigator:browser');
-            const holder =
-              view === 'popup'
-                ? window?.document
-                : window?.SidebarController.browser.contentDocument;
-            const shown = holder?.querySelector(
-              view === 'popup' ? '.webextension-popup-browser' : '#webext-panels-browser',
+            const input = Cc['@mozilla.org/text-input-processor;1']?.createInstance(
+              Ci['nsITextInputProcessor'],
             );
-            const box = shown?.getBoundingClientRect();
-            const around = holder?.defaultView as unknown as Window | undefined;
-            if (!box || !around) throw new Error(`${view} fermé`);
-            for (let clickCount = 1; clickCount <= times; clickCount++)
-              for (const type of ['mousedown', 'mouseup'])
-                around.synthesizeMouseEvent(type, box.x + x, box.y + y, { clickCount });
+            if (!window || !input?.beginInputTransactionForTests(window))
+              throw new Error('clavier hors de portée');
+            const shiftKey = { key: 'Shift', code: 'ShiftLeft', keyCode: 16 };
+            const pressed = [...(shift ? [shiftKey] : []), key].map(
+              (init) => new window.KeyboardEvent('', init),
+            );
+            for (const event of pressed) input.keydown(event);
+            for (const event of pressed.reverse()) input.keyup(event);
           },
-          { view, x, y, times },
-        ),
+          { key: KEYS[name], shift },
+        );
+      },
       closeSidebar: () =>
         inBrowser(() => {
           for (const window of Services.wm.getEnumerator('navigator:browser'))
