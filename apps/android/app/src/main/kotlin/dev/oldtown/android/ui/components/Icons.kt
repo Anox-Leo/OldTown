@@ -33,6 +33,8 @@ object OtIcons {
 
     val Back = icon("back", "m12 19-7-7 7-7", "M19 12H5")
     val Send = icon("send", "m5 12 7-7 7 7", "M12 19V5")
+    val Reply = icon("reply", "M20 18v-2a4 4 0 0 0-4-4H4", "m9 17-5-5 5-5")
+    val Forward = icon("forward", "m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12")
     val Check = icon("check", "M20 6 9 17l-5-5")
     val ChevronRight = icon("chevron", "m9 18 6-6-6-6")
     val Copy = icon(
