@@ -1,6 +1,6 @@
 # Privacy policy of the OldTown extension
 
-Last updated: 2026-12-27.
+Last updated: 2026-12-28.
 
 OldTown sends texts, links and files between a person's own devices and
 the people they are linked to, through a relay chosen by the user (their
@@ -25,6 +25,22 @@ sends to whom, when, sizes and IP addresses. It never sees content.
 The extension does not collect browsing history. It reads the address or
 the content of a page only when you send it, or, for one-time codes, to
 find the code field once you have granted access.
+
+## Firefox
+
+Firefox lists the data an extension transmits, encrypted or not, and asks
+for your consent. Nothing goes to Mozilla or to the authors: only to the
+relay and the recipients you choose.
+
+| Category in Firefox | What it covers | Asked |
+| --- | --- | --- |
+| Personal communications | Messages and files you send | At installation |
+| Personally identifying information | Names of people and devices, readable by the relay; the optional photo, encrypted | At installation |
+| Website content | The image, link or text of a page you choose to send | At first use |
+| Browsing activity | The address of a page, when you send it | At first use |
+
+Mozilla checks and signs each version. Firefox looks for updates on GitHub,
+which sees the IP address of the request, as for any download.
 
 ## Sharing, retention, deletion
 

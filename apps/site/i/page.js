@@ -3,12 +3,16 @@ import {
   androidMajor,
   APK_URL,
   appLink,
+  browserFamily,
+  browserName,
   findInvite,
-  isChromium,
+  FIREFOX_READY,
+  isOldFirefox,
   PAGE_HOST,
   pageLink,
   route,
   STORE_URL,
+  XPI_URL,
 } from './invite.js';
 import { ANDROID, SITUATIONS, STEPS } from './labels.js';
 
@@ -320,16 +324,25 @@ function elsewhere(title) {
   );
 }
 
+function extension(userAgent) {
+  const add = (attributes) =>
+    el('a', { class: 'button', ...attributes }, `Ajouter OldTown à ${browserName(userAgent)}`);
+  const family = browserFamily(userAgent);
+  if (family === 'chromium') {
+    return add({ href: STORE_URL, target: '_blank', rel: 'noopener noreferrer' });
+  }
+  if (!FIREFOX_READY) return paragraph('Ouvrez ce lien dans Chrome, Edge, Brave ou Opera.');
+  if (family === 'other') {
+    return paragraph('Ouvrez ce lien dans Chrome, Edge, Brave, Firefox ou Opera.');
+  }
+  return isOldFirefox(userAgent)
+    ? paragraph('Mettez Firefox à jour, puis rouvrez ce lien.')
+    : add({ href: XPI_URL });
+}
+
 async function computer() {
   const link = pageLink(pageUrl(), invite);
   const code = el('div', { class: 'qr-frame' });
-  const second = isChromium(navigator.userAgent)
-    ? el(
-        'a',
-        { class: 'button', href: STORE_URL, target: '_blank', rel: 'noopener noreferrer' },
-        'Ajouter OldTown à Chrome',
-      )
-    : paragraph('Ouvrez ce lien dans Chrome, Edge ou Brave.');
   show(
     brand(),
     heading('Visez ce QR code avec votre téléphone Android'),
@@ -342,7 +355,7 @@ async function computer() {
         'ol',
         { class: 'gestures' },
         el('li', null, copyButton("Copier l'invitation", link)),
-        el('li', null, second),
+        el('li', null, extension(navigator.userAgent)),
       ),
     ),
   );

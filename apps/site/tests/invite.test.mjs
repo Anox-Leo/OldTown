@@ -5,10 +5,12 @@ import test from 'node:test';
 import {
   androidMajor,
   appLink,
+  browserFamily,
+  browserName,
   escape,
   findInvite,
-  isChromium,
   isKnownNetwork,
+  isOldFirefox,
   KNOWN_NETWORKS,
   networkOf,
   PAGE_HOST,
@@ -178,7 +180,11 @@ const UA = {
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
   windows:
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
-  firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
+  edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0',
+  opera:
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 OPR/126.0.0.0',
+  firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0',
+  oldFirefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0',
 };
 
 test("aiguillage dans l'ordre du tableau", () => {
@@ -200,10 +206,20 @@ test("aiguillage dans l'ordre du tableau", () => {
   assert.equal(go(UA.firefox), 'computer');
 });
 
-test('Chrome et ses dérivés, pas Firefox ni Safari', () => {
-  assert.ok(isChromium(UA.windows));
-  assert.ok(!isChromium(UA.firefox));
-  assert.ok(!isChromium(UA.mac));
+test('chaque navigateur a sa famille et son nom', () => {
+  const read = (userAgent) => [browserFamily(userAgent), browserName(userAgent)];
+  assert.deepEqual(read(UA.windows), ['chromium', 'Chrome']);
+  assert.deepEqual(read(UA.edge), ['chromium', 'Edge']);
+  assert.deepEqual(read(UA.opera), ['chromium', 'Opera']);
+  assert.deepEqual(read(UA.firefox), ['firefox', 'Firefox']);
+  assert.deepEqual(read(UA.oldFirefox), ['firefox', 'Firefox']);
+  assert.equal(browserFamily(UA.mac), 'other');
+});
+
+test("Firefox avant l'ESR 153 est trop ancien, personne d'autre", () => {
+  const old = Object.keys(UA).filter((name) => isOldFirefox(UA[name]));
+  assert.deepEqual(old, ['oldFirefox']);
+  assert.ok(!isOldFirefox(UA.firefox.replaceAll('153', '1000')));
 });
 
 test("version d'Android : jamais bloquante quand elle manque", async () => {

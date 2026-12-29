@@ -3,7 +3,8 @@ name: Page
 # Sur un tag page-* : met en ligne la page d'invitation (apps/site) entre deux
 # releases, par exemple pour corriger un texte. Même approbation et mêmes
 # secrets que release.yml. La page garde l'APK de la version qu'elle nomme,
-# qui doit être publiée.
+# qui doit être publiée ; sans extension pour Firefox dans cette release, elle
+# n'en propose pas.
 on:
   push:
     tags: ["page-*"]
