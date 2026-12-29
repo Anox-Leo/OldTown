@@ -140,6 +140,12 @@ export interface OtpView {
   expiresAt: number;
 }
 
+export interface Quote {
+  msgId: string;
+  from: string;
+  excerpt: string;
+}
+
 export interface Item {
   msgId: string;
   from: string;
@@ -158,6 +164,7 @@ export interface Item {
   toUser?: string;
   toDevice?: string;
   autoFill?: boolean;
+  reply?: Quote;
 }
 
 export const HISTORY_LEN = 100;
@@ -359,6 +366,7 @@ export interface HandedDraft {
   channel: string;
   text: string;
   files: File[];
+  reply?: Quote;
 }
 
 export interface PanelMessage extends HandedDraft {

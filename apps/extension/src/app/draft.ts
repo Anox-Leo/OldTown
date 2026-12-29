@@ -1,6 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 import { MAX_POST_FILES, isPhoto, isVideo } from '../shared/post';
+import type { Quote } from '../shared/api';
 import type { UserError } from '../shared/user-error';
 
 export interface Attached {
@@ -18,10 +19,12 @@ const joined = (first: string, then: string) => {
 export class Draft {
   readonly text = signal('');
   readonly files = signal<readonly Attached[]>([]);
+  readonly reply = signal<Quote | undefined>(undefined);
   readonly busy = signal(false);
   readonly notice = signal<string | undefined>(undefined);
   readonly error = signal<UserError | undefined>(undefined);
   private late = '';
+  private lateReply?: Quote;
 
   async during(work: () => Promise<void>): Promise<void> {
     if (this.busy()) return;
@@ -33,6 +36,9 @@ export class Draft {
       const late = this.late;
       this.late = '';
       this.append(late);
+      const reply = this.lateReply;
+      this.lateReply = undefined;
+      this.answer(reply);
     }
   }
 
@@ -52,9 +58,16 @@ export class Draft {
     else this.text.update((mine) => joined(mine, text));
   }
 
-  putBack(text: string, files: readonly Attached[]): void {
+  answer(quote: Quote | undefined): void {
+    if (!quote) return;
+    if (this.busy()) this.lateReply = quote;
+    else this.reply.set(quote);
+  }
+
+  putBack(text: string, files: readonly Attached[], reply?: Quote): void {
     this.text.update((now) => joined(text, now));
     this.files.update((list) => [...files, ...list]);
+    this.reply.update((now) => now ?? reply);
   }
 
   drop(gone: readonly Attached[]): void {

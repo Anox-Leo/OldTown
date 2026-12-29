@@ -41,14 +41,7 @@ describe('connexion au service worker', () => {
     vi.useRealTimers();
   });
 
-  it('ouvre la conversation demandée à l’ouverture', () => {
-    const bg = TestBed.inject(BackgroundService);
-    bg.connect();
-    ports[0]?.push({ type: 'open', channel: 'user:bob' });
-    expect(bg.openChat()).toBe('user:bob');
-  });
-
-  it('le volet reprend le brouillon de la popup de sa fenêtre, une seule fois', async () => {
+  const openPanel = () => {
     history.replaceState(null, '', '/panel.html');
     const listeners: ((message: object, sender: object, reply: () => void) => void)[] = [];
     Object.assign(chrome, {
@@ -68,6 +61,18 @@ describe('connexion au service worker', () => {
       for (const l of listeners) l({ ...message, ...over }, { url }, reply);
       return reply;
     };
+    return hand;
+  };
+
+  it('ouvre la conversation demandée à l’ouverture', () => {
+    const bg = TestBed.inject(BackgroundService);
+    bg.connect();
+    ports[0]?.push({ type: 'open', channel: 'user:bob' });
+    expect(bg.openChat()).toBe('user:bob');
+  });
+
+  it('le volet reprend le brouillon de la popup de sa fenêtre, une seule fois', async () => {
+    const hand = openPanel();
     const bg = TestBed.inject(BackgroundService);
     const { attaching } = TestBed.inject(PanelService);
     const draft = TestBed.inject(Drafts).of('user:bob');
@@ -87,6 +92,24 @@ describe('connexion au service worker', () => {
     expect(attaching()).toBe(true);
     expect(draft.text()).toBe('déjà là\nle toit');
     expect(draft.files().map((f) => f.file.name)).toEqual(['plan.pdf']);
+  });
+
+  it('la réponse remise remplace celle du volet pour cette conversation, sinon rien ne change', async () => {
+    const hand = openPanel();
+    const quote = (msgId: string) => ({ msgId, from: 'dev_bob', excerpt: 'On part à 8 h ?' });
+    const bg = TestBed.inject(BackgroundService);
+    const drafts = TestBed.inject(Drafts);
+    history.replaceState(null, '', '/');
+    bg.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    drafts.of('user:carole').reply.set(quote('c1'));
+    hand({ reply: quote('m1') });
+    expect(drafts.of('user:bob').reply()).toEqual(quote('m1'));
+    hand({});
+    expect(drafts.of('user:bob').reply()).toEqual(quote('m1'));
+    hand({ reply: quote('m2') });
+    expect(drafts.of('user:bob').reply()).toEqual(quote('m2'));
+    expect(drafts.of('user:carole').reply()).toEqual(quote('c1'));
   });
 
   it('ne change pas de conversation après une reconnexion', () => {
