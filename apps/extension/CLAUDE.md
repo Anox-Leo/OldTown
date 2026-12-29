@@ -11,7 +11,8 @@ l'interface.
   protocole, `people.ts` les personnes (annuaire, journal, invitation,
   administration ; étape 10), `secrets.ts` le stockage chiffré, `frames.ts` les trames,
   `transfer.ts` les fichiers, `arrival.ts` ce qu'on regarde à l'arrivée d'un
-  message, `alerts.ts` texte et action des notifications, sans API Chrome),
+  message, `alerts.ts` texte et action des notifications, sans API Chrome,
+  `forwarding.ts` les transferts, `deletions.ts` les suppressions pour tous),
   `src/offscreen/` (lecture
   du presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
@@ -112,9 +113,10 @@ l'interface.
   du coffre est rangé (`persistVault`) avant l'acquittement du message qui
   l'a changé. L'historique (contenu en clair), les envois de fichiers en
   cours (`outgoing.json`, des noms) et la dernière ouverture des
-  conversations des personnes (`opened.json`, non-lus), ainsi que le
-  compte des éléments reçus perdus (`lost.json`), sont rangés de la même
-  façon.
+  conversations des personnes (`opened.json`, non-lus), le compte des
+  éléments reçus perdus (`lost.json`), les transferts (`forwards.json`) et
+  les suppressions pour tous en attente (`deletions.json`) sont rangés de
+  la même façon.
   En clair dans `chrome.storage.local` : seulement `device` (id, nom, URL),
   `recipient`, `outbox` (enveloppes chiffrées) et `seen` (`msg_id`).
   Dans le `localStorage` des pages : seulement `theme` (choix d'affichage,
@@ -236,7 +238,7 @@ l'interface.
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
   l'OPFS (`outgoing/<id>`), puis le service worker l'envoie. Un envoi
   groupé (`send-post`, note 0081) dépose chaque fichier, puis scelle un
-  seul `post` (`sealPost`, vignettes réduites par `postThumbsThatFit`,
+  seul seul `post` (`sealPost` réduites par `postThumbsThatFit`,
   `keepThumbs`) ; la popup prépare les pièces (trombone à choix multiple,
   glisser-déposer, carrés au-dessus du champ, 32 au plus) et la vignette
   WebP des quatre premières photos ou vidéos (`thumb.ts`,
@@ -251,6 +253,45 @@ l'interface.
   plus) garde une copie chiffrée dans `cache/<blob_id>`, comme un fichier
   reçu (`keepSent`, faite avant l'envoi du message, protégée de
   `pruneCache` par `keeping`) ; un autre envoi ne s'ouvre pas (`openable`).
+- **Actions sur les messages** (notes 0099 et 0100) :
+  - *Sélection* (`selection.ts`) : appui long de 500 ms sur une bulle, ou
+    case au bord libre de la ligne, au survol et au focus. La barre remplace
+    l'en-tête sans rien déplacer ; en mode sélection, le contenu des lignes
+    est `inert` et tout clic coche ou décoche. Échap ferme le modal, puis
+    quitte le mode (`preventDefault`, sinon la popup se ferme) ; la popup de
+    Firefox se ferme sur Échap sans transmettre la touche, son volet non.
+    Règles pures aux mêmes noms et mêmes cas qu'Android (`selectable`,
+    `toggle`, `canReply`, `canDeleteForEveryone`, `deleteTitle`,
+    `canForward`, `forwardTargets`, `forwardOrder`, `excerptOf`,
+    `quoteAuthor`, `quoteText`).
+  - *Transférer* (`forward.ts`, `background/forwarding.ts`) : la requête
+    `forward` range un plan chiffré (`forwards.json`), puis répond ; le
+    service worker sert une étape à la fois, un destinataire après l'autre,
+    popup fermée. Le plan se suffit (texte, noms, tailles, vignettes) et
+    protège ses fichiers source de `pruneCache`, même sortis de
+    l'historique. Chaque fichier est copié en clair, morceau par morceau,
+    vers `outgoing/forward/<uuid>`, une source par destinataire (`uploads`
+    est rangé par source), et effacé dans tous les cas ; le dossier est
+    balayé au démarrage, sans toucher aux copies de la popup
+    (`outgoing/<uuid>`). Une étape quitte le plan à l'accusé du relais ;
+    interrompue, elle repart avec la même enveloppe si elle était scellée.
+    Hors connexion, les fichiers attendent sans bloquer les mises à jour. Un
+    échec n'arrête pas les autres et se voit dans la conversation de
+    destination (`TransferView.channel`).
+  - *Répondre* (`quote.ts`, `Draft.reply`) : la réponse suit le brouillon,
+    jusqu'au volet de Firefox. `sealReply` rend une enveloppe pour les
+    appareils à jour et une sans citation pour les autres ; la première est
+    celle de l'historique. L'extrait reçu est un texte non fiable, borné à
+    200 caractères et jamais du HTML. Les règles reçoivent les éléments de la
+    conversation, pas tout l'historique.
+  - *Supprimer* (`shared/deletion.ts`, `background/deletions.ts`) : la portée
+    vient de l'expéditeur vérifié (`mayDelete`), jamais du corps. « Pour
+    moi » efface ici, puis prévient mes appareils ; « Pour tous » est rangé
+    (`deletions.json`), envoyé, et n'efface ici qu'à l'accusé, même après un
+    redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
+    échoue tout de suite. `Engine.erase` retire dans l'ordre transferts
+    liés, élément et extraits, clé et copie ; un message supprimé pendant
+    sa livraison n'est pas annoncé (`unlessErased`).
 - **Photos dans une bulle** (`chat.ts`) : l'original par son adresse
   `f/…` dès qu'il est copié ici (`originalOf`), la vignette dessous en
   attendant, ou seule s'il ne l'est pas ou ne se charge pas. Une photo
@@ -342,7 +383,8 @@ l'interface.
   deux familles ; `hold.test.ts` vérifie que la connexion tient sans
   activité, alarme retirée (45 s, `E2E_IDLE_SECONDS` pour un essai long,
   `E2E_WITH_ALARM=1` pour garder l'alarme) ; `viewer.test.ts` la
-  visionneuse de Firefox ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
+  visionneuse de Firefox ; `actions.test.ts` la sélection, le transfert, la réponse et la
+  suppression, avec de vrais gestes dans la popup ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
   autrement : notifications affichées et cliquées, raccourcis, arrêt de
   l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
   notifications : une notification refusée par Firefox n'y arrive pas ; un
