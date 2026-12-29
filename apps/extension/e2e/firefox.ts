@@ -243,6 +243,7 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
         try {
           await goTo(address);
           const [key = '', ...held] = keys
+            .map((k) => (k === 'Control' && process.platform === 'darwin' ? 'Command' : k))
             .map((k) => (Key as unknown as Record<string, string>)[k.toUpperCase()] ?? k)
             .reverse();
           const actions = driver.actions();

@@ -111,7 +111,7 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
         },
         png,
       );
-      await page.keyboard.press('Control+v');
+      await page.keyboard.press('ControlOrMeta+v');
     },
     tap: () => Promise.reject(new Error('clic réservé à Firefox')),
     closeSidebar: () => Promise.reject(new Error('volet réservé à Firefox')),
@@ -120,7 +120,10 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
       if (!frame) throw new Error(`cadre absent : ${address}`);
       return frame.evaluate(fn as (arg: unknown) => ReturnType<typeof fn>, arg);
     },
-    press: async (address, ...keys) => (await pageAt(address)).keyboard.press(keys.join('+')),
+    press: async (address, ...keys) =>
+      (await pageAt(address)).keyboard.press(
+        keys.map((k) => (k === 'Control' ? 'ControlOrMeta' : k)).join('+'),
+      ),
     menu: () => Promise.reject(new Error('menu hors de portée de Playwright')),
     answer: () => Promise.reject(new Error('demande hors de portée de Playwright')),
     stopBackground: async () => {
