@@ -149,11 +149,13 @@ describe(`parcours, ${family}`, () => {
   });
 
   it('un fichier reçu se transfère, sans laisser de copie en clair', async () => {
+    await session.showOwn('options.html');
     const content = Buffer.alloc(3 * 1024 * 1024 + 7, 'transfert');
     await phone.sendFile(NAME, phone.file('à transférer.bin', content));
     const item = await session.received((i) =>
       [i.file, ...(i.files ?? [])].some((f) => f?.name === 'à transférer.bin' && !!f.cached),
     );
+    expect((await session.notified()).message).toContain('à transférer.bin');
     const note = 'transféré avec une note';
     const forward = () =>
       session.ask<void>({
@@ -165,16 +167,7 @@ describe(`parcours, ${family}`, () => {
     const got = await phone.receivedFile('à transférer.bin', forward);
     expect(got.equals(content)).toBe(true);
     await session.received((i) => i.body === note && !!i.outgoing && i.pending === false);
-    const left = await browser.inPage(async () => {
-      const root = await navigator.storage.getDirectory();
-      const outgoing = await root.getDirectoryHandle('outgoing');
-      const copies = await outgoing.getDirectoryHandle('forward');
-      const names: string[] = [];
-      for await (const name of (copies as unknown as { keys(): AsyncIterable<string> }).keys())
-        names.push(name);
-      return names;
-    }, null);
-    expect(left).toEqual([]);
+    expect(await session.forwardCopies()).toEqual([]);
   });
 
   it('un code reçu est annoncé, puis rempli par le raccourci', async () => {

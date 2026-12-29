@@ -1,12 +1,19 @@
 import type { Item, Reply, Request, StateView } from '../src/shared/api';
 import { eventually } from '../test/processes';
-import type { Browser, Shown, View } from './browser';
+import type { Browser, KeyName, Shown, View } from './browser';
 import type { Phone } from './phone';
 
 export interface Download {
   path: string;
   url: string;
   mime: string | undefined;
+}
+
+export interface Selecting {
+  count: number;
+  picked: string[];
+  modal?: { title: string; choices: string[] };
+  focus: string;
 }
 
 export class Session {
@@ -150,17 +157,165 @@ export class Session {
     });
   }
 
-  async tap(view: View, selector: string, times = 1): Promise<void> {
-    const at = await this.browser.inPage(
-      ({ view, selector }) => {
-        const [open] = chrome.extension.getViews({ type: view as 'popup' });
-        const box = open?.document.querySelector(selector)?.getBoundingClientRect();
-        return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      },
-      { view, selector },
+  private place(view: View, selector: string, text = ''): Promise<{ x: number; y: number }> {
+    return eventually(`${selector} ${text} dans ${view}`, () =>
+      this.browser.inPage(
+        ({ view, selector, text }) => {
+          const [open] = chrome.extension.getViews({ type: view as 'popup' });
+          const found = [...(open?.document.querySelectorAll<HTMLElement>(selector) ?? [])];
+          const shown = found.find((e) => e.innerText.includes(text));
+          shown?.scrollIntoView({ block: 'nearest' });
+          const box = shown?.getBoundingClientRect();
+          return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        },
+        { view, selector, text },
+      ),
     );
-    if (!at) throw new Error(`absent dans ${view} : ${selector}`);
-    await this.browser.tap(view, at.x, at.y, times);
+  }
+
+  async tap(view: View, selector: string, times = 1): Promise<void> {
+    const { x, y } = await this.place(view, selector);
+    await this.browser.tap(view, x, y, times);
+  }
+
+  async tapOn(view: View, selector: string, text: string): Promise<void> {
+    const { x, y } = await this.place(view, selector, text);
+    await this.browser.tap(view, x, y, 1);
+  }
+
+  async hold(view: View, selector: string, until: () => Promise<unknown>): Promise<void> {
+    const { x, y } = await this.place(view, selector);
+    await this.browser.hold(view, x, y, until);
+  }
+
+  strike(view: View, key: KeyName): Promise<void> {
+    return this.browser.strike(view, key, false);
+  }
+
+  async reach(view: View, selector: string, way: 'forward' | 'backward'): Promise<void> {
+    const there = () =>
+      this.browser.inPage(
+        ({ view, selector }) => {
+          const [open] = chrome.extension.getViews({ type: view as 'popup' });
+          return open?.document.activeElement?.matches(selector) ?? false;
+        },
+        { view, selector },
+      );
+    for (let i = 0; i < 40; i++) {
+      if (await there()) return;
+      await this.browser.strike(view, 'Tab', way === 'backward');
+    }
+    throw new Error(`hors d’atteinte au clavier dans ${view} : ${selector}`);
+  }
+
+  selecting(view: View): Promise<Selecting | undefined> {
+    return this.browser.inPage((view) => {
+      const [open] = chrome.extension.getViews({ type: view as 'popup' });
+      if (!open?.document.querySelector('app-chat')) return undefined;
+      const { document } = open;
+      const count = document.querySelector('app-selection-bar .count')?.textContent;
+      const modal = document.querySelector('app-delete-dialog dialog[open]');
+      const rows = [...document.querySelectorAll<HTMLElement>('.msg.picked')];
+      const focus = document.activeElement;
+      return {
+        count: Number(count ?? 0),
+        picked: rows.map((row) => row.dataset['row'] ?? ''),
+        ...(modal && {
+          modal: {
+            title: modal.querySelector('h2')?.textContent ?? '',
+            choices: [...modal.querySelectorAll('button')].map((b) => b.textContent ?? ''),
+          },
+        }),
+        focus:
+          focus?.closest<HTMLElement>('[data-row]')?.dataset['row'] ??
+          focus?.getAttribute('aria-label') ??
+          focus?.textContent ??
+          '',
+      };
+    }, view);
+  }
+
+  selected(view: View, ...ids: string[]): Promise<Selecting> {
+    return eventually(`${ids.length} cochés dans ${view}`, async () => {
+      const now = await this.selecting(view);
+      const same = now?.count === ids.length && ids.every((id) => now.picked.includes(id));
+      return same ? now : undefined;
+    });
+  }
+
+  async modal(view: View): Promise<NonNullable<Selecting['modal']>> {
+    return eventually(`modal dans ${view}`, async () => (await this.selecting(view))?.modal);
+  }
+
+  async modalClosed(view: View): Promise<void> {
+    await eventually(`modal fermé dans ${view}`, async () => {
+      const now = await this.selecting(view);
+      return now !== undefined && now.modal === undefined;
+    });
+  }
+
+  async pick(view: View, ...items: Item[]): Promise<void> {
+    for (const { msgId } of items) await this.tap(view, `[data-row="${msgId}"] [role="checkbox"]`);
+    await this.selected(view, ...items.map((i) => i.msgId));
+  }
+
+  async openPopupOn(name: string): Promise<void> {
+    if ((await this.shown('popup')) !== undefined) await this.closePopup();
+    await this.gone('popup');
+    await this.browser.inPage(() => chrome.action.openPopup(), null);
+    await this.tapOn('popup', '.band-item, .person', name);
+    await eventually(`conversation avec ${name}`, () =>
+      this.browser.inPage((name) => {
+        const [popup] = chrome.extension.getViews({ type: 'popup' });
+        return popup?.document.querySelector('app-chat header .name')?.textContent === name;
+      }, name),
+    );
+  }
+
+  async drop(view: View, name: string, content: string, type: string): Promise<void> {
+    await this.browser.inPage(
+      ({ view, name, content, type }) => {
+        const [open] = chrome.extension.getViews({ type: view as 'popup' });
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([content], name, { type }));
+        const drop = new DragEvent('drop', { dataTransfer, bubbles: true });
+        open?.document.querySelector('app-chat .composer')?.dispatchEvent(drop);
+      },
+      { view, name, content, type },
+    );
+    await eventually('fichier prêt', async () => (await this.composer(view)).files > 0);
+  }
+
+  async forward(view: View, note: string, ...targets: string[]): Promise<void> {
+    await this.tap(view, 'app-selection-bar [aria-label="Transférer"]');
+    for (const target of targets) await this.tapOn(view, 'app-forward .target', target);
+    await this.browser.inPage(
+      ({ view, note }) => {
+        const [open] = chrome.extension.getViews({ type: view as 'popup' });
+        const field = open?.document.querySelector<HTMLTextAreaElement>('app-forward textarea');
+        if (!field) throw new Error(`note absente dans ${view}`);
+        field.value = note;
+        field.dispatchEvent(new Event('input'));
+      },
+      { view, note },
+    );
+    await this.tap(view, 'app-forward [aria-label="Envoyer"]:enabled');
+  }
+
+  forwardCopies(): Promise<string[]> {
+    return this.browser.inPage(async () => {
+      const root = await navigator.storage.getDirectory();
+      const names: string[] = [];
+      try {
+        const outgoing = await root.getDirectoryHandle('outgoing');
+        const copies = await outgoing.getDirectoryHandle('forward');
+        for await (const name of (copies as unknown as { keys(): AsyncIterable<string> }).keys())
+          names.push(name);
+      } catch (e) {
+        if ((e as DOMException).name !== 'NotFoundError') throw e;
+      }
+      return names;
+    }, null);
   }
 
   composer(view: View): Promise<{ text?: string; files: number }> {
