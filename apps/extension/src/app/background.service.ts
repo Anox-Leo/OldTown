@@ -76,10 +76,11 @@ export class BackgroundService {
     void this.refreshPhotos();
   }
 
-  private receive({ channel, text, files }: HandedDraft): void {
+  private receive({ channel, text, files, reply }: HandedDraft): void {
     const draft = this.drafts.of(channel);
     draft.append(text);
     draft.add(files);
+    draft.answer(reply);
     this.openChat.set(channel);
     this.panel.attaching.set(true);
   }
