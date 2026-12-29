@@ -184,6 +184,7 @@ class FakeBackground {
   readonly openChat = signal<string | undefined>(undefined);
   readonly longOutage = signal(false);
   readonly photos = signal<PhotosView>(NO_PHOTOS);
+  readonly loaded = signal(true);
   readonly connect = (): void => undefined;
   readonly forwards: Request[] = [];
   answer: () => Promise<void> = () => Promise.resolve();

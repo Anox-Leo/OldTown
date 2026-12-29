@@ -27,27 +27,37 @@ export function quoteText(quote: Quote, items: readonly Item[]): string {
   return original ? excerptOf(original) : oneLine(quote.excerpt) || 'Message supprimé';
 }
 
+export function liveQuote(
+  quote: Quote | undefined,
+  items: readonly Item[],
+  loaded: boolean,
+): Quote | undefined {
+  return quote && (!loaded || quotedItem(quote, items)) ? quote : undefined;
+}
+
 export function quoteAuthor(
   quote: Quote,
   channel: string,
   state: Pick<StateView, 'device' | 'group' | 'people' | 'me'>,
   items: readonly Item[],
 ): string {
-  const from = quotedItem(quote, items)?.from ?? quote.from;
-  const here = from === state.device?.id;
+  const original = quotedItem(quote, items);
+  const from = original?.from ?? quote.from;
+  const here = original ? isMine(original) : from === state.device?.id;
   const member = state.group?.members.find((m) => m.device_id === from);
   const profile = state.people
     .find((p) => p.user === state.me)
     ?.devices.find((d) => d.device_id === from);
-  const seen = items.find((i) => i.from === from);
+  const seen = original ?? items.find((i) => i.from === from);
   const { user } = parseChannel(channel);
   if (user !== undefined) {
-    if (here || member || profile || (seen && isMine(seen))) return 'Vous';
+    const mine = original ? here : here || member || profile || (seen && isMine(seen));
+    if (mine) return 'Vous';
     return state.people.find((p) => p.user === user)?.name ?? 'Personne inconnue';
   }
   if (here) return 'Vous';
   const lastName = seen?.fromName === from ? undefined : seen?.fromName;
-  return member?.name ?? profile?.name ?? lastName ?? 'Appareil inconnu';
+  return member?.name ?? profile?.name ?? lastName ?? 'Appareil retiré';
 }
 
 @Component({

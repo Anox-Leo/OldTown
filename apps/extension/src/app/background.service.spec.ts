@@ -113,7 +113,7 @@ describe('connexion au service worker', () => {
     expect(drafts.of('user:carole').reply()).toEqual(quote('c1'));
   });
 
-  it('un message supprimé quitte la liste, les citations et les brouillons, même en cours', async () => {
+  it('un message supprimé quitte la liste, les citations, sans toucher aux brouillons', async () => {
     const quote = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
     const item = (msgId: string, over: Partial<Item> = {}): Item => ({
       msgId,
@@ -130,17 +130,30 @@ describe('connexion au service worker', () => {
     await vi.advanceTimersByTimeAsync(0);
     bg.items.set([item('m2', { reply: quote }), item('m1')]);
     drafts.of('user:bob').reply.set(quote);
-    const sending = drafts.of('user:carole');
-    await sending.during(async () => {
-      sending.answer(quote);
-      ports[0]?.push({ type: 'deleted', ids: ['m1'] });
-    });
+    drafts.of('user:bob').text.set('Oui !');
+    ports[0]?.push({ type: 'deleted', ids: ['m1'] });
     expect(bg.items().map((i) => [i.msgId, i.reply?.excerpt])).toEqual([['m2', '']]);
-    expect(drafts.of('user:bob').reply()).toEqual({ ...quote, excerpt: '' });
-    expect(sending.reply()?.excerpt).toBe('');
-    const later = drafts.of('user:dave');
-    later.putBack('Oui !', [], quote);
-    expect(later.reply()?.excerpt).toBe('');
+    expect(drafts.of('user:bob').text()).toBe('Oui !');
+  });
+
+  it('l’historique n’est dit lu qu’une fois reçu', async () => {
+    let answer: (reply: object) => void = () => undefined;
+    const sendMessage = (request: { type: string }) =>
+      request.type === 'history'
+        ? new Promise((resolve) => (answer = resolve))
+        : Promise.resolve({ ok: true, value: undefined });
+    Object.assign(chrome.runtime, { sendMessage });
+    const bg = TestBed.inject(BackgroundService);
+    bg.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bg.loaded()).toBe(false);
+    answer({ ok: false, error: 'plus tard', kind: 'internal' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bg.loaded()).toBe(false);
+    void bg.refreshHistory();
+    answer({ ok: true, value: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bg.loaded()).toBe(true);
   });
 
   it('un refus arrivé après coup se dit, avec le nom de la personne', () => {

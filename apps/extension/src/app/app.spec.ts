@@ -23,6 +23,7 @@ import { PanelService } from './panel';
 class FakeBackground {
   readonly state = signal<StateView | undefined>(undefined);
   readonly items = signal<Item[]>([]);
+  readonly loaded = signal(true);
   readonly openChat = signal<string | undefined>(undefined);
   readonly longOutage = signal(false);
   readonly photos = signal<PhotosView>(NO_PHOTOS);
@@ -992,13 +993,48 @@ describe('envoi d’un brouillon', () => {
     expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf', 'b.pdf']]);
   });
 
+  const cited: Item = {
+    msgId: 'm1',
+    from: 'dev_bob',
+    fromName: 'Pixel',
+    createdAt: '2026-12-29T10:00:00Z',
+    kind: 'text',
+    body: 'On part à 8 h ?',
+    fromUser: 'usr_bob',
+  };
+  const reply = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
+
   it('la réponse part avec les fichiers ; refusé, elle revient', async () => {
-    const reply = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
     const { bg, draft, done } = await preparing({ 'send-post': refused });
+    bg.items.set([cited]);
     draft.reply.set(reply);
     await done();
     expect(posts(bg)).toMatchObject([{ text: 'le toit', reply }]);
     expect(draft.reply()).toEqual(reply);
+  });
+
+  it('original supprimé pendant la préparation : les fichiers partent sans réponse', async () => {
+    const { bg, draft, done } = await preparing();
+    bg.items.set([cited]);
+    draft.reply.set(reply);
+    bg.items.set([]);
+    await done();
+    expect(posts(bg)).toHaveLength(1);
+    expect(posts(bg)[0]).not.toHaveProperty('reply');
+  });
+
+  it('refusés après la suppression de l’original, les fichiers reviennent sans la réponse', async () => {
+    const { bg, draft, done, fixture } = await preparing({ 'send-post': refused });
+    bg.items.set([cited]);
+    draft.reply.set(reply);
+    const putBack = vi.spyOn(draft, 'putBack');
+    putBack.mockImplementationOnce((...given) => {
+      bg.items.set([]);
+      draft.putBack(...given);
+    });
+    await done();
+    await settle(fixture);
+    expect([textOf(BOB), names(BOB), draft.reply()]).toEqual(['le toit', ['a.pdf'], undefined]);
   });
 
   it('un texte remis par la popup pendant la préparation attend le prochain envoi', async () => {
@@ -1022,9 +1058,8 @@ describe('envoi d’un brouillon', () => {
     let given = (): void => undefined;
     const give = vi.fn(() => new Promise<void>((resolve) => (given = resolve)));
     vi.spyOn(platform, 'filePanel').mockReturnValue(give);
-    const { bg, fixture, el } = mount({});
+    const { bg, fixture, el } = mount({}, [cited]);
     openChat(fixture, 'Bob');
-    const reply = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
     TestBed.inject(Drafts).of(BOB).text.set('le toit');
     TestBed.inject(Drafts).of(BOB).reply.set(reply);
     const clip = el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]');
@@ -1238,17 +1273,63 @@ describe('répondre et supprimer dans la conversation', () => {
     expect(row('m1').querySelector('.time')?.textContent).not.toContain('en attente');
   });
 
-  it('le message cité disparaît : la citation et la barre le disent', () => {
-    const { pick, bg, fixture, row, bar, el } = chat();
+  it('le message cité disparaît : la citation le dit, la réponse tombe, le texte reste', async () => {
+    const { pick, bg, fixture, row, bar, el, draft, enter } = chat();
     pick('m1', 'Répondre');
-    const gone = new Set(['m1']);
-    bg.items.set(withoutMessages(bg.items(), gone));
-    TestBed.inject(Drafts).forget(gone);
-    fixture.detectChanges();
+    draft.text.set('Oui !');
+    bg.items.set(withoutMessages(bg.items(), new Set(['m1'])));
+    await settle(fixture);
     expect(row('m2').querySelector('.excerpt')?.textContent).toBe('Message supprimé');
-    expect(bar()?.querySelector('.excerpt')?.textContent).toBe('Message supprimé');
+    expect([bar(), draft.reply(), draft.text()]).toEqual([null, undefined, 'Oui !']);
     expect(el.textContent).not.toContain('On part à 8 h ?');
+    await enter();
+    const sent = bg.sent.filter((r) => r.type === 'send');
+    expect(sent).toEqual([{ type: 'send', text: 'Oui !', to: BOB }]);
   });
+
+  it('tant que l’historique n’est pas lu, la réponse remise au volet reste', async () => {
+    const { bg, fixture, bar, draft } = chat([]);
+    bg.loaded.set(false);
+    draft.answer(quote);
+    await settle(fixture);
+    expect(bar()?.textContent).toContain('On part à 8 h ?');
+    bg.items.set([asked]);
+    bg.loaded.set(true);
+    await settle(fixture);
+    expect(bar()).not.toBeNull();
+    bg.items.set([]);
+    await settle(fixture);
+    expect([bar(), draft.reply()]).toEqual([null, undefined]);
+  });
+
+  it.each([
+    ['déjà jointe', true],
+    ['choisie entre-temps', false],
+  ])(
+    'envoi refusé après la suppression de l’original, réponse %s : le texte seul reste',
+    async (_, same) => {
+      const { pick, enter, bg, draft, bar, fixture } = chat();
+      let refuse = (): void => undefined;
+      const answer = bg.request.bind(bg);
+      vi.spyOn(bg, 'request').mockImplementation((req) =>
+        req.type === 'send'
+          ? new Promise<never>((_resolve, reject) => {
+              refuse = () => reject(new RequestError('refusé', 'not_linked'));
+            })
+          : answer(req),
+      );
+      if (same) pick('m1', 'Répondre');
+      draft.text.set('Oui !');
+      await enter();
+      if (!same) draft.answer(quote);
+      bg.items.set(withoutMessages(bg.items(), new Set(['m1'])));
+      await settle(fixture);
+      refuse();
+      await vi.waitFor(() => expect(draft.busy()).toBe(false));
+      await settle(fixture);
+      expect([draft.text(), draft.reply(), bar()]).toEqual(['Oui !', undefined, null]);
+    },
+  );
 });
 
 describe('collage dans la conversation', () => {
