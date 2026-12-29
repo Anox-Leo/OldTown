@@ -98,20 +98,27 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
       (await session.send('Target.getTargets')).targetInfos.every(
         (t) => t.targetId !== popup.targetId,
       );
+    const unlessGone = async (call: () => Promise<unknown>): Promise<void> => {
+      if (await gone()) return;
+      try {
+        await call();
+      } catch (e) {
+        await eventually('popup fermée', gone, 1_000).catch(() => Promise.reject(e as Error));
+      }
+    };
     session.on('Target.receivedMessageFromTarget', listen);
     try {
       await act(async (method, params) => {
-        if (last > 0 && (await gone())) return;
         const id = ++last;
         const message = JSON.stringify({ id, method, params });
-        await session.send('Target.sendMessageToTarget', { sessionId, message });
+        await unlessGone(() => session.send('Target.sendMessageToTarget', { sessionId, message }));
         await eventually(method, async () => answers.has(id) || (await gone()));
         const error = answers.get(id);
         if (error) throw new Error(`${method} : ${JSON.stringify(error)}`);
       });
     } finally {
       session.off('Target.receivedMessageFromTarget', listen);
-      if (!(await gone())) await session.send('Target.detachFromTarget', { sessionId });
+      await unlessGone(() => session.send('Target.detachFromTarget', { sessionId }));
     }
   };
 

@@ -387,3 +387,236 @@ describe(`transfert, ${family}`, () => {
     await session.closePopup();
   });
 });
+
+describe(`réponse, ${family}`, () => {
+  const PAPERCLIP = 'app-chat .composer [aria-label="Joindre des fichiers"]';
+  let asked: Item;
+
+  beforeAll(async () => {
+    await session.show(site.at('travail'));
+    asked = await textFrom(bob, OWNER, 'On part à 8 h ?');
+    await eventually(
+      'une seconde plus tard',
+      () => Date.now() - Date.parse(asked.createdAt) > 1000,
+    );
+    for (let i = 1; i <= 5; i++) await sentTo(toBob, `Étape ${i}\n\nun détour\n\npar le lac`);
+  }, 60_000);
+
+  const quote = () => ({ msgId: asked.msgId, from: asked.from, excerpt: asked.body });
+
+  it('la réponse porte la citation, qui mène au message ; la CLI reçoit le texte seul', async () => {
+    await hearing([toBob], async (there) => {
+      await session.openPopupOn('Bob');
+      await session.replyTo('popup', asked);
+      const bar = { author: 'Bob', text: asked.body, linked: false };
+      expect(await session.quoted('popup', 'app-reply-bar')).toEqual(bar);
+      expect((await session.selecting('popup'))?.focus).toBe('Message');
+      await session.tap('popup', '[aria-label="Annuler la réponse"]');
+      await eventually('réponse annulée', async () =>
+        (await session.quoted('popup', 'app-reply-bar')) ? undefined : true,
+      );
+      await session.post('popup', 'Sans citation');
+      const plain = await session.received((i) => i.body === 'Sans citation' && !i.pending);
+      expect(plain.reply).toBeUndefined();
+
+      await session.replyTo('popup', asked);
+      await session.post('popup', 'Oui, devant la gare.');
+      const sent = await session.received((i) => i.body === 'Oui, devant la gare.' && !i.pending);
+      expect(sent.reply).toEqual(quote());
+      expect(await session.quoted('popup', 'app-reply-bar')).toBeUndefined();
+      expect(await session.quoted('popup', `${bubble(sent)} app-quote`)).toEqual({
+        ...bar,
+        linked: true,
+      });
+
+      await session.openPopupOn('Bob');
+      const row = async () => (await session.rows('popup')).find((r) => r.id === asked.msgId);
+      await eventually('bas de la conversation', async () => (await row())?.visible === false);
+      expect(await row()).toMatchObject({ found: false });
+      await session.tap('popup', `${bubble(sent)} app-quote button`);
+      await eventually('message cité teinté', async () => (await row())?.found);
+      await eventually('message cité visible', async () => (await row())?.visible);
+      await eventually('teinte passée', async () => !(await row())?.found);
+
+      await onlyOnce([['Sans citation'], ['Oui, devant la gare.']], there);
+      expect(there.ear.raw()).not.toContain(asked.body);
+    });
+  });
+
+  it.skipIf(chromium)('une réponse suit dans le volet, et part avec le fichier', async () => {
+    await hearing([toBob], async (there) => {
+      await session.openPopupOn('Bob');
+      await session.replyTo('popup', asked);
+      await session.tap('popup', PAPERCLIP);
+      await session.shows('sidebar', 'Déposez un fichier ici');
+      await session.gone('popup');
+      const bar = await eventually('réponse reprise', () =>
+        session.quoted('sidebar', 'app-reply-bar'),
+      );
+      expect(bar).toEqual({ author: 'Bob', text: asked.body, linked: false });
+      await session.drop('sidebar', 'trajet.txt', 'par le lac', 'text/plain');
+      await session.post('sidebar', 'Voici le trajet');
+      const sent = await session.received((i) => i.body === 'Voici le trajet' && !i.pending);
+      expect(sent.reply).toEqual(quote());
+      expect(filesOf(sent).map((f) => f.name)).toEqual(['trajet.txt']);
+      expect(await session.quoted('sidebar', 'app-reply-bar')).toBeUndefined();
+      expect(await session.quoted('sidebar', `${bubble(sent)} app-quote`)).toMatchObject({
+        text: asked.body,
+      });
+      await onlyOnce([['trajet.txt', 'Voici le trajet']], there);
+      await sameFile(there, 'trajet.txt', Buffer.from('par le lac'));
+      expect(there.ear.raw()).not.toContain(asked.body);
+    });
+    await browser.closeSidebar();
+    await session.gone('sidebar');
+  });
+});
+
+describe(`suppression, ${family}`, () => {
+  const history = async (on = session) =>
+    (await on.ask<Item[]>({ type: 'history' })).map((i) => i.msgId);
+  const shownIn = async (view: 'popup') => (await session.rows(view)).map((r) => r.id);
+
+  async function erased(...items: Item[]): Promise<void> {
+    const ids = items.map((i) => i.msgId);
+    const none = (list: string[]) => ids.every((id) => !list.includes(id));
+    await eventually('retiré de la conversation', async () => none(await shownIn('popup')));
+    expect(none(await history())).toBe(true);
+    const blobs = items.flatMap(filesOf).map((f) => f.blobId);
+    const kept = await session.stored('cache');
+    expect(kept.filter((name) => blobs.includes(name))).toEqual([]);
+  }
+
+  it('pour moi, un texte et un fichier d’un de mes appareils : plus rien ici', async () => {
+    const gone = await textFrom(computer, NAME, 'Brouillon à jeter');
+    const file = await cached(await fileFrom(computer, NAME, 'jeter.bin', randomBytes(4000)));
+    const left = await textFrom(computer, NAME, 'À garder');
+    expect(await session.stored('cache')).toContain(filesOf(file)[0]?.blobId);
+    await session.openPopupOn('ordinateur');
+    await session.remove('popup', 'Supprimer', gone, file);
+    await erased(gone, file);
+    expect(await shownIn('popup')).toContain(left.msgId);
+  });
+
+  it('pour moi, un texte et un fichier de Bob : Bob n’en sait rien', async () => {
+    const gone = await textFrom(bob, OWNER, 'Oublie ce message');
+    const received = await fileFrom(bob, OWNER, 'oublier.bin', randomBytes(4000));
+    const blobId = filesOf(received)[0]?.blobId ?? '';
+    await session.ask({ type: 'retry-download', msgId: received.msgId, blobId });
+    const file = await cached(received);
+    expect(await session.stored('cache')).toContain(blobId);
+    await hearing([toBob], async (there) => {
+      await session.openPopupOn('Bob');
+      await session.remove('popup', 'Pour moi', gone, file);
+      await erased(gone, file);
+      await onlyOnce([], there);
+    });
+  });
+
+  it('une suppression retire aussi la notification', async () => {
+    await session.closePopup();
+    await session.gone('popup');
+    await session.showOwn('options.html');
+    await browser.notifications();
+    const { msgId } = await textFrom(computer, NAME, 'Annoncé puis supprimé');
+    await session.displayed(msgId);
+    await session.ask({ type: 'delete', ids: [msgId], everyone: false, channel: telephone });
+    await session.cleared(msgId);
+    expect(await history()).not.toContain(msgId);
+    await session.show(site.at('travail'));
+  });
+
+  it('pour tous, vers une personne pas à jour : rien n’est effacé, et c’est dit', async () => {
+    const mine = await sentTo(toBob, 'À reprendre');
+    await hearing([toBob], async (there) => {
+      await session.openPopupOn('Bob');
+      await session.remove('popup', 'Pour tous', mine);
+      await session.shows('popup', "Bob doit d'abord mettre OldTown à jour.");
+      expect(await shownIn('popup')).toContain(mine.msgId);
+      expect(await history()).toContain(mine.msgId);
+      expect((await session.state()).deleting ?? []).toEqual([]);
+      await onlyOnce([], there);
+    });
+  });
+
+  it.runIf(chromium)(
+    'pour tous, entre deux navigateurs : disparu des deux côtés, notification comprise',
+    async () => {
+      const other = await launch();
+      try {
+        const his = new Session(other);
+        await his.tab('welcome.html');
+        await his.pair(phone, 'Navigateur de Bob', bob);
+        const toMe = await eventually('Bob me connaît', async () => {
+          const me = (await his.state()).people.find((p) => p.name === OWNER);
+          return me && userChannel(me.user);
+        });
+        await eventually('son navigateur est dans mon annuaire', async () => {
+          const { people } = await session.state();
+          const devices = people.find((p) => p.name === 'Bob')?.devices ?? [];
+          return devices.some((d) => d.name === 'Navigateur de Bob' && d.up_to_date);
+        });
+        const { device } = await his.state();
+        const settings = { kind: 'laptop', default: true } as const;
+        await his.ask({ type: 'update-device', device: device?.id ?? '', settings });
+        await eventually('appareil principal de Bob', async () => {
+          const { people, me } = await his.state();
+          const devices = people.find((p) => p.user === me)?.devices ?? [];
+          return devices.some((d) => d.device_id === device?.id && d.default);
+        });
+        await his.showOwn('options.html');
+        await other.notifications();
+
+        const { msgId, from, body } = await sentTo(toBob, 'Rendez-vous annulé');
+        await his.received((i) => i.msgId === msgId);
+        await his.displayed(msgId);
+        const reply = { msgId, from, excerpt: body };
+        await his.ask({ type: 'send', text: 'Ah bon ?', to: toMe, reply });
+        const answer = await received('Ah bon ?');
+        expect(answer.reply).toEqual(reply);
+
+        await session.openPopupOn('Bob');
+        const quote = () => session.quoted('popup', `${bubble(answer)} app-quote`);
+        expect(await quote()).toEqual({ author: 'Vous', text: body, linked: true });
+        const mine = await session.received((i) => i.msgId === msgId);
+        await session.remove('popup', 'Pour tous', mine);
+        await erased(mine);
+        expect(await quote()).toEqual({ author: 'Vous', text: 'Message supprimé', linked: false });
+
+        await eventually('disparu chez Bob', async () => !(await history(his)).includes(msgId));
+        await his.cleared(msgId);
+        const kept = await his.received((i) => i.body === 'Ah bon ?');
+        expect(kept.reply).toEqual({ msgId, from, excerpt: '' });
+        await his.openPopupOn(OWNER);
+        expect(await his.shows('popup', 'Ah bon ?', 'Message supprimé')).not.toContain(body);
+      } finally {
+        await other.close();
+      }
+    },
+    90_000,
+  );
+});
+
+describe(`ordre, ${family}`, () => {
+  it('des messages transférés à la suite se lisent dans l’ordre, jusqu’au dernier', async () => {
+    const text = await textFrom(computer, NAME, 'Le programme');
+    const file = await cached(await fileFrom(computer, NAME, 'programme.bin', randomBytes(900)));
+    await session.openPopupOn('ordinateur');
+    await session.pick('popup', text, file);
+    await session.forward('popup', 'À relire', 'Bob');
+    await nothingLeft();
+    await session.openPopupOn('Bob');
+    const rows = (await session.rows('popup')).slice(-3);
+    const items = await session.ask<Item[]>({ type: 'history' });
+    const shown = rows.map(({ id }) => items.find((i) => i.msgId === id));
+    expect(shown.map((i) => i?.body || (i && filesOf(i)[0]?.name))).toEqual([
+      'Le programme',
+      'programme.bin',
+      'À relire',
+    ]);
+    await eventually(
+      'dernier message visible',
+      async () => (await session.rows('popup')).at(-1)?.visible,
+    );
+  });
+});

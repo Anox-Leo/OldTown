@@ -978,3 +978,129 @@ scenarios.push(
     act: (page) => openOn(page, 'user:usr_bob'),
   },
 );
+
+const toAlice = (msgId, minutesAgo, fields) =>
+  text(msgId, minutesAgo, {
+    from: 'dev_mac',
+    fromName: 'MacBook',
+    outgoing: true,
+    toUser: 'usr_alice',
+    to: ['dev_alice'],
+    ...fields,
+  });
+const fromAlice = (msgId, minutesAgo, fields) =>
+  text(msgId, minutesAgo, {
+    from: 'dev_alice',
+    fromName: 'Alice',
+    fromUser: 'usr_alice',
+    ...fields,
+  });
+const quoting = (msgId, from, excerpt) => ({ reply: { msgId, from, excerpt } });
+const talking = { state: { ...ready, recipient: 'user:usr_alice' }, replies: { devices: relay } };
+const LONG =
+  'On part samedi matin, vers 8 h, devant la gare : prends de l’eau, un pull et de bonnes ' +
+  'chaussures, le chemin du lac est encore humide par endroits.';
+const answered = [
+  fromAlice('r1', 50, { body: LONG }),
+  fromAlice('r2', 40, { kind: 'post', body: '', files: [photo(3)] }),
+  toAlice('r3', 30, { body: 'Magnifique !', ...quoting('r2', 'dev_alice', 'Photo') }),
+  fromAlice('r4', 20, { body: 'Merci', ...quoting('r3', 'dev_mac', 'Magnifique !') }),
+  toAlice('r5', 10, { body: 'Compris, à samedi.', ...quoting('r1', 'dev_alice', LONG) }),
+  fromAlice('r6', 5, { body: 'Tant pis.', ...quoting('parti', 'dev_mac', '') }),
+  toAlice('r7', 4, { body: 'Je préfère aussi.', ...quoting('parti2', 'dev_alice', '') }),
+];
+
+scenarios.push(
+  {
+    name: 'reponse-citations',
+    ...talking,
+    items: answered,
+    act: (page) => openOn(page, 'user:usr_alice'),
+  },
+  {
+    name: 'reponse-photo',
+    ...talking,
+    items: [
+      fromAlice('r1', 50, { body: LONG }),
+      toAlice('r2', 30, {
+        kind: 'post',
+        body: 'Le lac, hier soir',
+        files: [{ ...photo(7), cached: true }],
+        ...quoting('r1', 'dev_alice', LONG),
+      }),
+      fromAlice('r3', 20, {
+        kind: 'post',
+        body: '',
+        files: [photo(5), photo(6)],
+        ...quoting('r2', 'dev_mac', 'Le lac, hier soir'),
+      }),
+    ],
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await page.waitForFunction(() => {
+        document.querySelector('[data-row="r2"]').scrollIntoView();
+        return document.querySelector('[data-row="r2"] img.original')?.complete;
+      });
+    },
+  },
+  {
+    name: 'reponse-barre',
+    ...talking,
+    items: answered,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'r1');
+      await page.click('app-selection-bar [aria-label="Répondre"]');
+      await page.fill('app-chat .composer textarea', 'Je m’occupe du pique-nique.');
+    },
+  },
+  {
+    name: 'reponse-barre-photo',
+    ...talking,
+    items: answered,
+    act: async (page, images) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'r2');
+      await page.click('app-selection-bar [aria-label="Répondre"]');
+      await page.setInputFiles('app-chat input[type=file]', [
+        { name: 'plage.png', mimeType: 'image/png', buffer: images.png[8] },
+      ]);
+      await page.waitForSelector('.pend');
+    },
+  },
+  {
+    name: 'reponse-saut',
+    ...talking,
+    items: answered,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.click('[data-row="r5"] app-quote button');
+      await page.waitForSelector('[data-row="r1"].found');
+    },
+  },
+  {
+    name: 'suppression-attente',
+    ...talking,
+    state: { ...talking.state, deleting: ['m3'] },
+    items,
+    act: (page) => openOn(page, 'user:usr_alice'),
+  },
+  {
+    name: 'suppression-refusee',
+    state: { ...ready, recipient: 'user:usr_bob' },
+    items: [
+      ...items,
+      toAlice('b3', 6, { toUser: 'usr_bob', to: ['dev_bob'], body: 'Je passe à 18 h.' }),
+    ],
+    replies: { devices: relay },
+    failures: { delete: { kind: 'recipient_outdated', error: 'aucun appareil à jour' } },
+    act: async (page) => {
+      await openOn(page, 'user:usr_bob');
+      await pick(page, 'b3');
+      await askToDelete(page);
+      await page.click('dialog button:has-text("Pour tous")');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+);

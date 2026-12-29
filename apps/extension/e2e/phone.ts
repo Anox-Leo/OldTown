@@ -17,11 +17,13 @@ export interface Samples {
 
 export interface Ear {
   heard(): string[][];
+  raw(): string;
   file(name: string): Buffer | undefined;
   stop(): void;
 }
 
 export interface Correspondent {
+  approve(offer: string): Promise<void>;
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
   listen(): Promise<Ear>;
@@ -31,7 +33,6 @@ export interface Phone extends Correspondent {
   readonly relayUrl: string;
   readonly samples: Samples;
   file(name: string, content: string | Uint8Array): string;
-  approve(offer: string): Promise<void>;
   expire(blobId: string): void;
   relayFrozen<T>(act: () => Promise<T>): Promise<T>;
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
@@ -80,6 +81,7 @@ interface Message {
 
 function correspondent(cli: Cli, to: '--to' | '--to-user'): Correspondent {
   return {
+    approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
     send: async (name, text) => void (await cli.run('send', to, name, text)),
     sendFile: async (name, file) => void (await cli.run('send', to, name, '--file', file)),
     listen: async () => {
@@ -93,6 +95,7 @@ function correspondent(cli: Cli, to: '--to' | '--to-user'): Correspondent {
             .map(({ body, name, text, files = [] }) =>
               [name, ...files.map((f) => f.name), text, body].filter((part) => part != null),
             ),
+        raw: () => JSON.stringify(messages),
         file: (name) => {
           const file = path.join(dir, name);
           return existsSync(file) ? readFileSync(file) : undefined;
@@ -133,7 +136,6 @@ export async function startPhone(): Promise<Phone> {
       writeFileSync(file, content);
       return file;
     },
-    approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
     expire: (blobId) => {
       const db = new DatabaseSync(path.join(relay.dir, 'relay.db'));
       db.prepare('UPDATE blobs SET expires_at = 0 WHERE id = ?').run(blobId);
