@@ -1,6 +1,9 @@
 export const PAGE_HOST = 'oldtown-app.netlify.app';
 export const VERSION = '1.4.0';
-export const APK_URL = `https://github.com/Anox-Leo/OldTown/releases/download/v${VERSION}/oldtown.apk`;
+const RELEASE = `https://github.com/Anox-Leo/OldTown/releases/download/v${VERSION}`;
+export const APK_URL = `${RELEASE}/oldtown.apk`;
+export const XPI_URL = `${RELEASE}/oldtown.xpi`;
+export const FIREFOX_READY = true;
 export const STORE_URL =
   'https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii';
 
@@ -23,6 +26,7 @@ const LIKE_AN_ADDRESS = /[/:@]|\.[\p{Alphabetic}\p{N}]{2}/u;
 const STACKED_MARKS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]{3}/;
 const OLDEST_BLOCKED_ANDROID = 1;
 const NEWEST_BLOCKED_ANDROID = 12;
+const OLDEST_FIREFOX = 153;
 
 export function escape(text) {
   let out = '';
@@ -158,8 +162,19 @@ export function route({ invite, userAgent, maxTouchPoints = 0, androidMajor = nu
   return 'android';
 }
 
-export function isChromium(userAgent) {
-  return /Chrome\/|Chromium\//.test(userAgent);
+export function browserFamily(userAgent) {
+  if (/Firefox\//.test(userAgent)) return 'firefox';
+  return /Chrome\/|Chromium\//.test(userAgent) ? 'chromium' : 'other';
+}
+
+export function browserName(userAgent) {
+  if (browserFamily(userAgent) === 'firefox') return 'Firefox';
+  if (/Edg\//.test(userAgent)) return 'Edge';
+  return /OPR\//.test(userAgent) ? 'Opera' : 'Chrome';
+}
+
+export function isOldFirefox(userAgent) {
+  return Number(/Firefox\/(\d+)/.exec(userAgent)?.[1]) < OLDEST_FIREFOX;
 }
 
 export async function androidMajor(userAgentData, timeoutMs = 500) {

@@ -30,10 +30,13 @@ import dev.oldtown.android.ui.postLabel
 import dev.oldtown.android.ui.parseChannel
 import dev.oldtown.android.ui.recipientsOf
 import dev.oldtown.core.FileItem
+import dev.oldtown.core.FileSink
 import dev.oldtown.core.OtClient
 import dev.oldtown.core.OtException
 import dev.oldtown.core.PostAttachment
+import dev.oldtown.core.Quote
 import dev.oldtown.core.Received
+import dev.oldtown.core.StoreException
 import dev.oldtown.core.TransferListener
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -60,8 +63,23 @@ object FileTransfers {
     ) : TransferListener {
         override fun onProgress(done: ULong, total: ULong) {
             val t = transfer.copy(done = done.toLong(), total = total.toLong())
-            RelayHub.setTransfer(t)
-            Notifications.transferProgress(context, t)
+            if (RelayHub.progress(t)) Notifications.transferProgress(context, t)
+        }
+    }
+
+    class CancellableSink(private val id: String, private val sink: FileSink) : FileSink by sink {
+        override fun writeAt(offset: ULong, data: ByteArray) {
+            checkWanted()
+            sink.writeAt(offset, data)
+        }
+
+        override fun finish(): String {
+            checkWanted()
+            return sink.finish()
+        }
+
+        private fun checkWanted() {
+            if (RelayHub.transfer(id) == null) throw StoreException.Failed("téléchargement annulé")
         }
     }
 
@@ -123,8 +141,7 @@ object FileTransfers {
 
         override fun onProgress(done: ULong, total: ULong) {
             val t = transfer.copy(done = progress.update(done.toLong(), total.toLong()), total = progress.total)
-            RelayHub.setTransfer(t)
-            Notifications.transferProgress(context, t)
+            if (RelayHub.progress(t)) Notifications.transferProgress(context, t)
         }
     }
 
@@ -148,6 +165,7 @@ object FileTransfers {
         uris: List<Uri>,
         channel: String,
         id: String = "post:" + UUID.randomUUID(),
+        reply: Quote? = null,
     ) {
         val known = RelayHub.transfer(id)
         var start = Transfer(
@@ -160,6 +178,7 @@ object FileTransfers {
             text = text,
             uris = uris.map { it.toString() },
             attempts = known?.attempts ?: 0,
+            reply = reply,
         )
         val opened = mutableListOf<UriSource>()
         try {
@@ -174,8 +193,8 @@ object FileTransfers {
                 val listener = PostListener(context, start, opened.map { it.size().toLong() })
                 val body = text?.takeIf { it.isNotBlank() }
                 when (val t = parseChannel(channel)) {
-                    is ChannelTarget.Mine -> c.sendPost(body, opened, attachments, recipientsOf(t.device), null, listener)
-                    is ChannelTarget.Person -> c.sendPost(body, opened, attachments, emptyList(), t.user, listener)
+                    is ChannelTarget.Mine -> c.sendPost(body, opened, attachments, recipientsOf(t.device), null, listener, reply)
+                    is ChannelTarget.Person -> c.sendPost(body, opened, attachments, emptyList(), t.user, listener, reply)
                 }
             }
             RelayHub.removeTransfer(id)
@@ -211,12 +230,12 @@ object FileTransfers {
         start: Transfer,
         mime: String,
         onFailure: (Failure) -> Unit = { failed(context, start, it) },
-        fetch: suspend (OtClient, DownloadSink) -> FileItem,
+        fetch: suspend (OtClient, FileSink) -> FileItem,
     ): FileItem? {
         RelayHub.setTransfer(start)
         return try {
             val c = client()
-            val saved = fetch(c, DownloadSink.create(context, start.name, mime))
+            val saved = fetch(c, CancellableSink(start.id, DownloadSink.create(context, start.name, mime)))
             RelayHub.removeTransfer(start.id)
             Notifications.transferEnd(context, start.id)
             saved
@@ -339,7 +358,10 @@ object FileTransfers {
         if (item.files.isEmpty()) item.copy(file = saved)
         else item.copy(files = item.files.map { if (it.blobId == saved.blobId) saved else it })
 
-    internal fun failed(context: Context, transfer: Transfer, failure: Failure) {
+    internal fun failed(context: Context, attempted: Transfer, failure: Failure) {
+        val known = RelayHub.transfer(attempted.id)
+        if (!attempted.upload && known == null) return Notifications.transferEnd(context, attempted.id)
+        val transfer = attempted.copy(reply = known?.reply ?: attempted.reply)
         Log.w(TAG, "transfert en échec : ${failure.kind.wire}")
         when (val step = afterFailure(failure.kind, transfer.upload, transfer.auto, transfer.attempts)) {
             is TransferStep.RetryLater -> {

@@ -48,8 +48,12 @@ l'interface.
   lien : passer par `geckoDownload`.
   `manifest.firefox.json` est une rustine de `manifest.json` (RFC 7396 :
   `null` retire, une liste remplace), appliquée par `scripts/manifest.mts` ;
-  `test/manifest.test.ts` compare les permissions. Le paquet Firefox n'est
-  pas publié.
+  `test/manifest.test.ts` compare les permissions. Le paquet
+  Firefox sort signé par Mozilla avec chaque release (note 0096,
+  `scripts/sign-firefox.mts`, étape de `release.yml` avant la publication) ;
+  si Mozilla ne signe pas, la release sort quand même, avec le XPI de la
+  précédente. Un numéro ne se signe qu'une fois : refaire un tag sur un autre
+  commit après la signature demande un nouveau numéro.
 - **Build** : `npm run build` = WebAssembly (`cargo build --profile wasm`
   puis `wasm-bindgen --target web`), `ng build` (popup `index.html`,
   réglages `options.html`, administration `admin.html`, accueil
@@ -58,12 +62,20 @@ l'interface.
   `npm run build:firefox` : `dist/firefox`, sans `offscreen`. Les deux
   échouent si un paquet contient du code de l'autre famille
   (`build-extension.mjs`).
+  **Reproductible** : Mozilla refait le paquet Firefox sur ARM64 et ne doit
+  trouver aucune différence (`BUILD-FIREFOX.md`, travail « reconstruit » de
+  la CI). Rust et Node sont donc fixés (`rust-toolchain.toml`,
+  `.node-version`), les chemins de la machine retirés du WebAssembly
+  (`build-wasm.mjs`), et `rustc-reproducible.sh` remplace l'empreinte que
+  Cargo donne à chaque crate, qui dépend de l'architecture hôte et change
+  l'ordre du code. Cargo ne voit pas une modification de ce script : effacer
+  `target/wasm32-unknown-unknown` après l'avoir touché.
   `npm run deploy -- <dossier>` (`scripts/deploy.sh`) construit et copie
   dans le dossier chargé par le navigateur (jamais de chemin personnel dans
   le dépôt : dossier en argument ou `OT_EXT_DIR`). Prérequis :
   cible `wasm32-unknown-unknown`, `wasm-bindgen-cli` de la version du
-  `Cargo.lock`, Node 24.
-- **Mises à jour** (note 0091, `updater.ts`, sans API Chrome) : version
+  `Cargo.lock`, Node 24 (celui de `.node-version` pour une release).
+- **Mises à jour** (note 0091, `updater.ts`, sans API du navigateur) : version
   prête du Web Store (`runtime.onUpdateAvailable`), ou, non empaquetée
   (`management.getSelf`), `manifest.json` du dossier différent de celui
   chargé (`version` et `version_name`, relu toutes les 30 s par l'alarme,

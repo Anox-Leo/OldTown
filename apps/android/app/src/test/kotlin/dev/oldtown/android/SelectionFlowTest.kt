@@ -44,7 +44,6 @@ import dev.oldtown.android.ui.LocalPresence
 import dev.oldtown.android.ui.LocalThumbnails
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.core.OtException
-import dev.oldtown.core.Received
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -67,7 +66,6 @@ class SelectionFlowTest {
     private var hub by mutableStateOf(Sample.hub)
     private var left = 0
     private var back: OnBackPressedDispatcher? = null
-    private val replies = mutableListOf<Received>()
     private val forwards = mutableListOf<List<ForwardItem>>()
     private val deletions = mutableListOf<Pair<List<String>, Boolean>>()
     private var refusal: OtException? = null
@@ -86,7 +84,6 @@ class SelectionFlowTest {
                 channel,
                 onBack = { left += 1 },
                 onOpened = {},
-                onReply = { replies += it },
                 onForward = { forwards += it },
                 onDelete = { ids, everyone ->
                     deletions += ids to everyone
@@ -271,8 +268,8 @@ class SelectionFlowTest {
         compose.onNodeWithContentDescription("Répondre").assertDoesNotExist()
         tapLine("b5")
         tapIcon("Répondre")
-        assertEquals(listOf("b4"), replies.map { it.msgId })
         assertNoSelection()
+        compose.onNode(hasText("Parfait, merci !") and hasAnyAncestor(hasTestTag("reply-bar"))).assertIsDisplayed()
     }
 
     @Test
@@ -342,17 +339,17 @@ class SelectionFlowTest {
     }
 
     @Test
-    fun aDeletionThatFailsSaysSoAndCanBeRetried() {
-        refusal = OtException.Offline("relais injoignable")
+    fun aDeletionForEveryoneThatFailsSaysSoAndKeepsTheMessage() {
+        refusal = OtException.RecipientOutdated("aucun appareil à jour")
         show()
         hold("Parfait, merci !")
         tapIcon("Supprimer")
         compose.onNodeWithText("Pour tous").performClick()
         compose.onNodeWithTag("brief").assertIsDisplayed()
-        refusal = null
-        compose.onNodeWithText("Réessayer").performClick()
-        assertEquals(listOf(listOf("b4") to true, listOf("b4") to true), deletions)
-        compose.onNodeWithTag("brief").assertDoesNotExist()
+        compose.onNodeWithText("Bob Martin doit d'abord mettre OldTown à jour.").assertIsDisplayed()
+        compose.onNodeWithText("Réessayer").assertDoesNotExist()
+        compose.onNodeWithText("Parfait, merci !").assertIsDisplayed()
+        assertEquals(listOf(listOf("b4") to true), deletions)
     }
 
     @Test

@@ -492,10 +492,19 @@ object Notifications {
         if (shown.isEmpty()) return
         val state = RelayHub.state.value
         val read = notificationsToClear(shown, state.history, channel, state.device?.deviceId, until)
-        if (read.isEmpty()) return
+        if (read.isNotEmpty()) clearMessages(context, read, active.size)
+    }
+
+    fun clearDeleted(context: Context, msgIds: Set<String>) {
+        val active = activeMessages(context)
+        val shown = active.mapNotNull { it.notification.extras.getString(EXTRA_MSG_ID) }.filter { it in msgIds }
+        if (shown.isNotEmpty()) clearMessages(context, shown, active.size)
+    }
+
+    private fun clearMessages(context: Context, msgIds: List<String>, active: Int) {
         val manager = NotificationManagerCompat.from(context)
-        for (msgId in read) manager.cancel(idOf(msgId))
-        if (active.size <= read.size) manager.cancel(SUMMARY_ID)
+        for (msgId in msgIds) manager.cancel(idOf(msgId))
+        if (active <= msgIds.size) manager.cancel(SUMMARY_ID)
     }
 
     private fun trimMessages(context: Context) {

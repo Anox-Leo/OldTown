@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -182,6 +183,7 @@ fun PhotoViewer(
     start: Int,
     onDownload: (FileView) -> Unit,
     onDismiss: () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
     actions: @Composable RowScope.(FileView) -> Unit = {},
 ) {
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
@@ -211,6 +213,7 @@ fun PhotoViewer(
                 Spacer(Modifier.weight(1f))
                 photos.getOrNull(pager.currentPage)?.let { actions(it) }
             }
+            overlay()
         }
     }
 }
