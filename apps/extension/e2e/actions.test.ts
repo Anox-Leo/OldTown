@@ -220,6 +220,8 @@ describe(`sélection, ${family}`, () => {
     await session.tap('popup', FORWARD);
     await session.shows('popup', 'Transférer', 'Mes appareils');
     await session.strike('popup', 'Escape');
+    await session.selected('popup', mine.msgId);
+    await session.strike('popup', 'Escape');
     await session.selected('popup');
     await session.strike('popup', 'Escape');
     await session.gone('popup');
