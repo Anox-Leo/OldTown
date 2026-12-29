@@ -381,8 +381,8 @@ describe('App (popup)', () => {
       lostItems: 0,
       opened: {},
     });
-    const file = (name: string, cached?: boolean) => ({
-      msgId: name,
+    const file = (msgId: string, name: string, cached?: boolean) => ({
+      msgId,
       from: 'dev_tel',
       fromName: 'Téléphone',
       createdAt: new Date().toISOString(),
@@ -391,7 +391,7 @@ describe('App (popup)', () => {
       file: { blobId: `blob_${name}`, name, mime: 'image/jpeg', size: 1_572_864, cached },
       to: ['dev_me'],
     });
-    bg.items.set([file('photo.jpg', true), file('gros.mov')]);
+    bg.items.set([file('m1', 'photo.jpg', true), file('m2', 'gros.mov')]);
     TestBed.configureTestingModule({ providers: [{ provide: BackgroundService, useValue: bg }] });
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

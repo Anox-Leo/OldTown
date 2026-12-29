@@ -485,6 +485,13 @@ describe('sélection dans la conversation', () => {
     expect(document.activeElement).toBe(s.find('.composer textarea'));
   });
 
+  it('des messages de la même seconde se lisent dans l’ordre de leur envoi', () => {
+    const [first, second] = ['b1', 'b2'].map((msgId) => ({ ...sent, msgId, body: msgId }));
+    const s = show(BOB, [second, first] as Item[]);
+    const rows = [...s.el.querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset['row']);
+    expect(rows).toEqual(['b1', 'b2']);
+  });
+
   it('transférer : la sélection dans l’ordre de la conversation, puis elle se termine', () => {
     const s = show();
     s.click(s.box('b3'));

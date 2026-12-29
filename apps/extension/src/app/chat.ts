@@ -30,7 +30,7 @@ import {
 } from '../shared/api';
 import { isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
-import { canForward } from '../shared/forward';
+import { canForward, forwardOrder } from '../shared/forward';
 import { writeBlob } from '../shared/opfs';
 import {
   type Mosaic,
@@ -735,7 +735,8 @@ export const FOUND_MS = 1_500;
       font-size: 11px;
       line-height: 16px;
     }
-    .picked .time {
+    .picked .time,
+    .found .time {
       color: var(--fg);
     }
     .empty {
@@ -1050,10 +1051,7 @@ export class ChatComponent {
   });
   protected readonly visible = computed(() => {
     const me = this.state().device?.id;
-    return this.bg
-      .items()
-      .filter((i) => inChannel(i, this.channel(), me))
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    return forwardOrder(this.bg.items().filter((i) => inChannel(i, this.channel(), me)));
   });
   protected readonly uploads = computed(() =>
     this.state().transfers.filter((t) => t.direction === 'up' && t.channel === this.channel()),
