@@ -64,6 +64,12 @@ describe('plan d’un transfert', () => {
     expect(whole).toMatchObject({ name: '2 photos', text: 'Les photos' });
   });
 
+  it('un message part sans sa citation, et le plan sait d’où il vient', () => {
+    const reply = { msgId: 'm1', from: 'd-bob', excerpt: 'avant' };
+    const [part] = forwardParts([{ msgId: 'm9' }], [item('m9', 1, { body: 'Oui !', reply })]);
+    expect(part).toEqual({ msgId: 'm9', name: 'Message', text: 'Oui !', files: [] });
+  });
+
   it('le nom d’un fichier seul n’est pas un texte', () => {
     const old = item('m9', 1, { kind: 'file', body: 'a.jpg', file: file('a') });
     const [part] = forwardParts([{ msgId: 'm9' }], [old]);
@@ -224,6 +230,58 @@ describe('déroulé d’un transfert', () => {
     await settled();
     await forwarding.cancel(forwarding.views()[0]?.id ?? '');
     expect([forwarding.views(), stored(), forwarding.busy()]).toEqual([[], undefined, false]);
+  });
+
+  it('un message supprimé quitte le plan partout où il n’est pas scellé, la suite part', async () => {
+    let reach = (): void => undefined;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const erased: string[] = [];
+    const base = fakeHost().host;
+    const { forwarding, log, settled } = fakeHost({
+      seal: async (message, step, run) => {
+        if (message.files.length === 0) return base.seal(message, step, run);
+        reach();
+        await gate;
+        return base.seal(message, step, run);
+      },
+      erase: async (p) => void erased.push(p),
+    });
+    await forwarding.add(all, [ALICE, LAPTOP], '');
+    await reached;
+    expect(forwarding.blobIds()).toContain('a');
+    await forwarding.forget(new Set(['m2', 'm3']));
+    expect(forwarding.blobIds()).toEqual([]);
+    release();
+    await settled();
+    expect(log).toEqual([`${ALICE} avant`, `${LAPTOP} avant`]);
+    expect(new Set(erased.filter((p) => p !== FORWARD_COPIES)).size).toBe(4);
+    expect(forwarding.views()).toEqual([]);
+  });
+
+  it('déjà scellé, il part, mais sa copie d’ici n’est plus retenue ni renvoyée', async () => {
+    const { forwarding, log, settled, stored } = fakeHost();
+    await forwarding.add([{ msgId: 'm2' }], [ALICE], '');
+    await settled();
+    await forwarding.forget(new Set(['m2']));
+    expect(log).toEqual([`${ALICE} Les photos`]);
+    expect(forwarding.blobIds()).toEqual([]);
+    expect(JSON.stringify(stored()?.messages)).not.toContain('Les photos');
+    const id = stored()?.steps[0]?.id ?? '';
+    await forwarding.refused(id, new OtFailure('not_linked', 'hors réseau'));
+    await forwarding.retry(id);
+    await settled();
+    expect(forwarding.views()).toMatchObject([{ errorKind: 'file_unreadable' }]);
+    expect(log).toHaveLength(2);
+  });
+
+  it('le transfert lui-même supprimé ne revient pas dans la conversation', async () => {
+    const { forwarding, settled, stored } = fakeHost();
+    await forwarding.add([{ msgId: 'm1' }], [ALICE], '');
+    await settled();
+    await forwarding.forget(new Set([stored()?.steps[0]?.sealed?.item.msgId ?? '']));
+    expect(stored()).toBeUndefined();
   });
 
   it('plan impossible à ranger : la demande échoue et rien ne part', async () => {

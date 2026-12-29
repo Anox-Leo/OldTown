@@ -72,6 +72,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
           [presence]="presence()"
           (back)="leave()"
           (forward)="openForward($event)"
+          (remove)="remove($event.ids, $event.everyone, channel)"
         />
       }
     } @else {
@@ -432,6 +433,12 @@ export class HomeComponent {
 
   protected closeForward(): void {
     this.forwarding.set(undefined);
+  }
+
+  protected remove(ids: string[], everyone: boolean, channel: string): void {
+    const { user } = parseChannel(channel);
+    const name = this.state().people.find((p) => p.user === user)?.name;
+    void this.bg.run({ type: 'delete', ids, everyone, channel }, { place: 'delete', name });
   }
 
   protected leave(): void {

@@ -22,6 +22,7 @@ export interface ForwardFile {
 }
 
 export interface ForwardMessage {
+  msgId?: string;
   name: string;
   text?: string;
   files: ForwardFile[];
@@ -54,8 +55,9 @@ function partOf(item: Item, only: string[] | undefined): ForwardMessage {
   const text = only || item.file || !item.body.trim() ? undefined : item.body;
   const [first] = files;
   const name = !first ? MESSAGE : files.length === 1 ? first.name : postSummary(files);
-  if (only && files.length < new Set(only).size) return { name, files: [] };
+  if (only && files.length < new Set(only).size) return { msgId: item.msgId, name, files: [] };
   return {
+    msgId: item.msgId,
     name,
     ...(text === undefined ? {} : { text }),
     files: files.map((f) => ({
@@ -277,25 +279,31 @@ export class Forwarding {
 
   async cancel(id: string): Promise<void> {
     const step = this.step(id);
-    if (!step) return;
-    const { files } = this.messageOf(step);
-    this.dropped.add(id);
-    if (this.active?.id === id) this.active.cancel();
-    try {
-      await this.drop(id);
-    } finally {
-      this.dropped.delete(id);
-    }
-    void this.run();
-    await this.erase(step.paths);
-    this.abandon(step.paths, files);
+    if (step) await this.abandonSteps([step]);
+  }
+
+  async forget(ids: ReadonlySet<string>): Promise<void> {
+    const about = (m: ForwardMessage) => m.msgId !== undefined && ids.has(m.msgId);
+    const { messages, steps } = this.plan;
+    const unsealed = steps.filter((s) => !s.sealed && about(this.messageOf(s)));
+    const erased = steps.some((s) => s.sealed && ids.has(s.sealed.item.msgId));
+    if (unsealed.length === 0 && !erased && !Object.values(messages).some(about)) return;
+    await this.abandonSteps(unsealed, (plan) => ({
+      messages: Object.fromEntries(
+        Object.entries(plan.messages).map(([key, m]) => [
+          key,
+          about(m) ? { name: MESSAGE, files: [] } : m,
+        ]),
+      ),
+      steps: plan.steps.filter((s) => !(s.sealed && ids.has(s.sealed.item.msgId))),
+    }));
   }
 
   async accepted(msgId: string): Promise<void> {
     const step = this.sealedAs(msgId);
     if (!step?.sealed) return;
     const envs = step.sealed.envs.filter((env) => envelopeId(env) !== msgId);
-    if (envs.length === 0) await this.drop(step.id);
+    if (envs.length === 0) await this.drop([step.id]);
     else {
       const sealed = { ...step.sealed, envs };
       await this.edit((plan) => patched(plan, step.id, { sealed }));
@@ -397,14 +405,38 @@ export class Forwarding {
     }
   }
 
-  private async drop(id: string): Promise<void> {
-    await this.edit((plan) =>
-      withSteps(
+  private async abandonSteps(
+    steps: readonly ForwardStep[],
+    also?: (plan: ForwardPlan) => ForwardPlan,
+  ): Promise<void> {
+    const files = steps.map((s) => this.messageOf(s).files);
+    const ids = steps.map((s) => s.id);
+    for (const id of ids) this.dropped.add(id);
+    if (this.active && ids.includes(this.active.id)) this.active.cancel();
+    try {
+      await this.drop(ids, also);
+    } finally {
+      for (const id of ids) this.dropped.delete(id);
+    }
+    void this.run();
+    for (const [i, step] of steps.entries()) {
+      await this.erase(step.paths);
+      this.abandon(step.paths, files[i] ?? []);
+    }
+  }
+
+  private async drop(
+    ids: readonly string[],
+    also: (plan: ForwardPlan) => ForwardPlan = (plan) => plan,
+  ): Promise<void> {
+    await this.edit((before) => {
+      const plan = also(before);
+      return withSteps(
         plan,
-        plan.steps.filter((s) => s.id !== id),
-      ),
-    );
-    this.queued.delete(id);
+        plan.steps.filter((s) => !ids.includes(s.id)),
+      );
+    });
+    for (const id of ids) this.queued.delete(id);
     this.host.prune();
   }
 

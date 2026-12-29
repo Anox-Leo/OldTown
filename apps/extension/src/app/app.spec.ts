@@ -11,10 +11,12 @@ import {
   type StateView,
 } from '../shared/api';
 import { platform } from '../platform';
+import { withoutMessages } from '../shared/deletion';
 import { detailOf } from '../shared/failure';
 import { kindOf, userError } from '../shared/user-error';
 import { App } from './app';
 import { BackgroundService, type Place } from './background.service';
+import { FOUND_MS } from './chat';
 import { Drafts } from './draft';
 import { PanelService } from './panel';
 
@@ -990,6 +992,15 @@ describe('envoi d’un brouillon', () => {
     expect([textOf(BOB), names(BOB)]).toEqual(['le toit', ['a.pdf', 'b.pdf']]);
   });
 
+  it('la réponse part avec les fichiers ; refusé, elle revient', async () => {
+    const reply = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
+    const { bg, draft, done } = await preparing({ 'send-post': refused });
+    draft.reply.set(reply);
+    await done();
+    expect(posts(bg)).toMatchObject([{ text: 'le toit', reply }]);
+    expect(draft.reply()).toEqual(reply);
+  });
+
   it('un texte remis par la popup pendant la préparation attend le prochain envoi', async () => {
     const { bg, draft, done } = await preparing();
     draft.append('la cave');
@@ -1013,15 +1024,230 @@ describe('envoi d’un brouillon', () => {
     vi.spyOn(platform, 'filePanel').mockReturnValue(give);
     const { bg, fixture, el } = mount({});
     openChat(fixture, 'Bob');
+    const reply = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
     TestBed.inject(Drafts).of(BOB).text.set('le toit');
+    TestBed.inject(Drafts).of(BOB).reply.set(reply);
     const clip = el.querySelector<HTMLButtonElement>('[aria-label="Joindre des fichiers"]');
     clip?.click();
     clip?.click();
     enter(el);
-    expect(give.mock.calls).toEqual([[{ channel: BOB, text: 'le toit', files: [] }]]);
+    expect(give.mock.calls).toEqual([[{ channel: BOB, text: 'le toit', files: [], reply }]]);
     expect(bg.sent.filter((r) => r.type === 'send')).toEqual([]);
     given();
     await vi.waitFor(() => expect(TestBed.inject(Drafts).of(BOB).busy()).toBe(false));
+  });
+});
+
+describe('répondre et supprimer dans la conversation', () => {
+  const BOB = 'user:usr_bob';
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute)).toISOString();
+  const message = (msgId: string, minute: number, over: Partial<Item> = {}): Item => ({
+    msgId,
+    from: 'dev_bob',
+    fromName: 'Pixel',
+    createdAt: at(minute),
+    kind: 'text',
+    body: msgId,
+    fromUser: 'usr_bob',
+    ...over,
+  });
+  const asked = message('m1', 1, { body: 'On part à 8 h ?' });
+  const quote = { msgId: 'm1', from: 'dev_bob', excerpt: 'On part à 8 h ?' };
+  const answer = message('m2', 2, {
+    from: 'dev_me',
+    fromUser: undefined,
+    toUser: 'usr_bob',
+    outgoing: true,
+    body: 'Oui !',
+    reply: quote,
+  });
+  const photo = { blobId: 'b1', name: 'a.jpg', mime: 'image/jpeg', size: 9 };
+  const pdf = { blobId: 'b2', name: 'a.pdf', mime: 'application/pdf', size: 9 };
+  let still = false;
+  const scrolled = vi.fn();
+
+  beforeEach(() => {
+    still = false;
+    scrolled.mockClear();
+    vi.stubGlobal('chrome', {});
+    vi.stubGlobal('matchMedia', () => ({ matches: still }));
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function chat(items: Item[] = [asked, answer], state: Partial<StateView> = {}) {
+    const app = mount(state, items);
+    document.body.append(app.el);
+    openChat(app.fixture, 'Bob');
+    const row = (id: string) => app.el.querySelector(`[data-row="${id}"]`) as HTMLElement;
+    const click = (target: Element | null | undefined) => {
+      if (!target) throw new Error('rien à cliquer');
+      (target as HTMLElement).click();
+      app.fixture.detectChanges();
+    };
+    const pick = (id: string, action: string) => {
+      click(row(id).querySelector('[role="checkbox"]'));
+      click(app.el.querySelector(`app-selection-bar [aria-label="${action}"]`));
+    };
+    const field = () => app.el.querySelector('.composer textarea') as HTMLTextAreaElement;
+    const enter = async () => {
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+      await settle(app.fixture);
+    };
+    const bar = () => app.el.querySelector('app-reply-bar');
+    return { ...app, row, click, pick, field, enter, bar, draft: TestBed.inject(Drafts).of(BOB) };
+  }
+
+  it('la citation est en tête de bulle, avant le texte, les photos et le fichier', () => {
+    const { row } = chat([
+      asked,
+      answer,
+      message('m3', 3, { kind: 'post', body: 'Tiens', files: [photo], reply: quote }),
+      message('m4', 4, { kind: 'file', body: 'a.pdf', file: pdf, reply: quote }),
+    ]);
+    for (const id of ['m2', 'm3', 'm4']) {
+      const first = row(id).querySelector('.bubble')?.firstElementChild;
+      expect(first?.tagName).toBe('APP-QUOTE');
+      expect(first?.querySelector('.author')?.textContent).toBe('Bob');
+      expect(first?.querySelector('.excerpt')?.textContent).toBe('On part à 8 h ?');
+    }
+    expect(row('m1').querySelector('app-quote')).toBeNull();
+  });
+
+  it('un message d’une autre conversation ne s’affiche jamais dans une citation', () => {
+    const elsewhere = message('m9', 0, { fromUser: 'usr_carol', from: 'dev_c', body: 'secret' });
+    const { row, el } = chat([
+      elsewhere,
+      { ...answer, reply: { msgId: 'm9', from: 'dev_bob', excerpt: 'annoncé' } },
+    ]);
+    expect(row('m2').querySelector('.excerpt')?.textContent).toBe('annoncé');
+    expect(row('m2').querySelector('app-quote button')).toBeNull();
+    expect(el.textContent).not.toContain('secret');
+  });
+
+  it.each([
+    ['défile', false, 'smooth'],
+    ['saute, sans mouvement,', true, 'auto'],
+  ])('cliquer sur la citation %s jusqu’au message, teinté un instant', (_, calm, behavior) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    still = calm;
+    const { row, click, fixture } = chat();
+    click(row('m2').querySelector('app-quote button'));
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior });
+    expect(scrolled.mock.contexts[0]).toBe(row('m1'));
+    expect(row('m1').classList).toContain('found');
+    expect(row('m2').classList).not.toContain('found');
+    vi.advanceTimersByTime(FOUND_MS);
+    fixture.detectChanges();
+    expect(row('m1').classList).not.toContain('found');
+  });
+
+  it('en mode sélection, cliquer sur une citation coche sa ligne', () => {
+    const { row, click } = chat();
+    click(row('m1').querySelector('[role="checkbox"]'));
+    click(row('m2').querySelector('app-quote button'));
+    expect(row('m2').classList).toContain('picked');
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('Répondre montre la barre, la croix l’annule', () => {
+    const { pick, bar, field, click, draft } = chat();
+    pick('m1', 'Répondre');
+    expect(draft.reply()).toEqual(quote);
+    expect(bar()?.textContent).toContain('Bob');
+    expect(bar()?.textContent).toContain('On part à 8 h ?');
+    expect(document.activeElement).toBe(field());
+    click(bar()?.querySelector('button'));
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('un texte part avec sa réponse, qui quitte le brouillon', async () => {
+    const { pick, enter, bg, draft, bar } = chat();
+    pick('m1', 'Répondre');
+    draft.text.set('Oui !');
+    await enter();
+    const sent = bg.sent.filter((r) => r.type === 'send');
+    expect(sent).toEqual([{ type: 'send', text: 'Oui !', to: BOB, reply: quote }]);
+    expect(bar()).toBeNull();
+    draft.text.set('Et la suite');
+    await enter();
+    expect(bg.sent.filter((r) => r.type === 'send')[1]).toEqual({
+      type: 'send',
+      text: 'Et la suite',
+      to: BOB,
+    });
+  });
+
+  it('refusé, le texte garde sa réponse', async () => {
+    const { pick, enter, bg, draft, bar } = chat();
+    bg.fail = { send: new RequestError('refusé', 'not_linked') };
+    pick('m1', 'Répondre');
+    draft.text.set('Oui !');
+    await enter();
+    expect([draft.text(), draft.reply()]).toEqual(['Oui !', quote]);
+    expect(bar()).not.toBeNull();
+  });
+
+  it('une autre réponse choisie pendant l’envoi reste', async () => {
+    const { pick, enter, bg, draft } = chat();
+    let done = (): void => undefined;
+    vi.spyOn(bg, 'request').mockImplementation(
+      () => new Promise<never>((resolve) => (done = () => resolve(undefined as never))),
+    );
+    pick('m1', 'Répondre');
+    draft.text.set('Oui !');
+    await enter();
+    draft.reply.set({ ...quote, msgId: 'm2' });
+    done();
+    await vi.waitFor(() => expect(draft.busy()).toBe(false));
+    expect(draft.reply()?.msgId).toBe('m2');
+  });
+
+  it('le modal de suppression mène à la requête, avec le nom de la personne', () => {
+    const { pick, bg, click, el } = chat();
+    const run = vi.spyOn(bg, 'run');
+    const choose = (label: string) =>
+      click([...el.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === label));
+    pick('m2', 'Supprimer');
+    choose('Pour tous');
+    pick('m1', 'Supprimer');
+    choose('Pour moi');
+    const place = { place: 'delete', name: 'Bob' };
+    expect(run.mock.calls.filter(([r]) => r.type === 'delete')).toEqual([
+      [{ type: 'delete', ids: ['m2'], everyone: true, channel: BOB }, place],
+      [{ type: 'delete', ids: ['m1'], everyone: false, channel: BOB }, place],
+    ]);
+  });
+
+  it('une suppression sans accusé se voit sur son message', () => {
+    const { row } = chat([asked, answer], { deleting: ['m2'] });
+    expect(row('m2').querySelector('.time')?.textContent).toContain('suppression en attente');
+    expect(row('m1').querySelector('.time')?.textContent).not.toContain('en attente');
+  });
+
+  it('le message cité disparaît : la citation et la barre le disent', () => {
+    const { pick, bg, fixture, row, bar, el } = chat();
+    pick('m1', 'Répondre');
+    const gone = new Set(['m1']);
+    bg.items.set(withoutMessages(bg.items(), gone));
+    TestBed.inject(Drafts).forget(gone);
+    fixture.detectChanges();
+    expect(row('m2').querySelector('.excerpt')?.textContent).toBe('Message supprimé');
+    expect(bar()?.querySelector('.excerpt')?.textContent).toBe('Message supprimé');
+    expect(el.textContent).not.toContain('On part à 8 h ?');
   });
 });
 

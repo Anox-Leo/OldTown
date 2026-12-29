@@ -34,6 +34,12 @@ interface Origin {
   to_user?: string;
 }
 
+export interface WireQuote {
+  msg_id: string;
+  from: string;
+  excerpt: string;
+}
+
 export type CoreEvent =
   | ({
       type: 'message';
@@ -43,8 +49,10 @@ export type CoreEvent =
       created_at: string;
       kind: 'text' | 'link';
       body: string;
+      reply?: WireQuote;
       to?: string[];
     } & Origin)
+  | { type: 'deleted'; messages: string[]; from_user?: string; from_service?: boolean }
   | { type: 'rejected'; msg_id: string; from: string; reason: string }
   | { type: 'group_changed'; epoch: number }
   | { type: 'pairing_completed'; device_id: string; name: string }
@@ -100,6 +108,7 @@ export type CoreEvent =
         thumb?: string;
         duration_ms?: number;
       }[];
+      reply?: WireQuote;
       to?: string[];
     } & Origin);
 
@@ -305,7 +314,7 @@ export class RelayClient {
 
   private async emit(event: ClientEvent): Promise<void> {
     const item = carriesItem(event);
-    const attempts = item ? EVENT_ATTEMPTS : 1;
+    const attempts = item || event.type === 'deleted' ? EVENT_ATTEMPTS : 1;
     for (let attempt = 1; ; attempt++) {
       try {
         await this.deps.onEvent(event);
