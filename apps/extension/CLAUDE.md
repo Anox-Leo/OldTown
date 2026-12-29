@@ -114,9 +114,9 @@ l'interface.
   l'a changé. L'historique (contenu en clair), les envois de fichiers en
   cours (`outgoing.json`, des noms) et la dernière ouverture des
   conversations des personnes (`opened.json`, non-lus), le compte des
-  éléments reçus perdus (`lost.json`), les transferts (`forwards.json`) et
-  les suppressions pour tous en attente (`deletions.json`) sont rangés de
-  la même façon.
+  éléments reçus perdus (`lost.json`), les transferts (`forwards.json`),
+  les suppressions pour tous en attente (`deletions.json`) et les
+  identifiants supprimés (`erased.json`) sont rangés de la même façon.
   En clair dans `chrome.storage.local` : seulement `device` (id, nom, URL),
   `recipient`, `outbox` (enveloppes chiffrées) et `seen` (`msg_id`).
   Dans le `localStorage` des pages : seulement `theme` (choix d'affichage,
@@ -277,7 +277,9 @@ l'interface.
     interrompue, elle repart avec la même enveloppe si elle était scellée.
     Hors connexion, les fichiers attendent sans bloquer les mises à jour. Un
     échec n'arrête pas les autres et se voit dans la conversation de
-    destination (`TransferView.channel`).
+    destination (`TransferView.channel`). Un non-admin transfère 60 messages
+    par minute au plus (`Pace`), la moitié de la limite du relais ; un refus
+    pour débit (`tooFast`, reconnu au texte de l'erreur) fait une pause.
   - *Répondre* (`quote.ts`, `Draft.reply`) : la réponse suit le brouillon,
     jusqu'au volet de Firefox. `sealReply` rend une enveloppe pour les
     appareils à jour et une sans citation pour les autres ; la première est
@@ -291,7 +293,14 @@ l'interface.
     redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
     échoue tout de suite. `Engine.erase` retire dans l'ordre transferts
     liés, élément et extraits, clé et copie ; un message supprimé pendant
-    sa livraison n'est pas annoncé (`unlessErased`).
+    sa livraison n'est pas annoncé (`unlessErased`). Les 1 000 derniers
+    identifiants supprimés (`erased.json`) empêchent un message en retard de
+    revenir, et `keep` ignore un élément reçu qui reprend l'identifiant d'un
+    autre expéditeur : sinon une personne effacerait mes envois.
+  - Un envoi en plusieurs enveloppes (repli pour un appareil ancien) reste
+    « en attente » jusqu'à la dernière acceptée (`Item.awaited`). La
+    conversation trie par date, puis par `msgId` (`forwardOrder`) : la date
+    est arrondie à la seconde.
 - **Photos dans une bulle** (`chat.ts`) : l'original par son adresse
   `f/…` dès qu'il est copié ici (`originalOf`), la vignette dessous en
   attendant, ou seule s'il ne l'est pas ou ne se charge pas. Une photo
