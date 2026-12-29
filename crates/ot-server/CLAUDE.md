@@ -17,7 +17,7 @@ journal de roster de chaque personne (étape 10, notes 0052 et 0053). Binaire
 - Ne dépend que de `ot-proto`. **Ne lit jamais `payload`**, pas même
   `payload.enc`, et ne dépendra jamais de `ot-crypto`.
 - Une session par appareil (registre `registry.rs`, note 0009). `ping`
-  (session authentifiée) reçoit `pong` : maintien de l'extension Chrome,
+  (session authentifiée) reçoit `pong` : maintien de l'extension de navigateur,
   dont le service worker s'arrête après 30 s sans message (note 0023). Les
   transferts de fichiers HTTP (étape 5) s'authentifient sans y entrer.
 - Fichiers (`blobs.rs`) : chaque requête signée (`auth::verify_http`, nonces

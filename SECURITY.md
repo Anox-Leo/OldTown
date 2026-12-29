@@ -26,10 +26,11 @@ vulnerability*), not a public issue.
 | The admin, who also hosts the relay | See everyone's metadata (who writes to whom, when, sizes), certify people, set links, revoke. Not read what other people write, unless they send it to the admin. Whoever runs a code bridge for someone reads that person's mailbox. |
 | A relay showing a false directory | Hide a directory update (a removed device keeps receiving while the relay delivers to it), or deliver a message from a certified person who is not linked. Not invent a person or a device, replace a certificate, shorten or fork a roster log: clients check every certificate and log entry against the admin's anchor, and report a fork of their own roster. |
 | Whoever intercepts an invitation | Take the invited person's place if they use it first, within 48 h; the admin sees the name of the device that joined, chosen by that device, and can revoke it. The secret in the link (128 bits) never reaches the relay; the token is single use. |
-| Whoever controls the invitation page (the Netlify account, or this repository) | Read the invitations opened in a browser and take the invited person's place, or offer another APK to a new phone. Not read a message, nor reach an installed app: Android refuses an update signed by another key, and the genuine app refuses an invitation to another network. As served, the page loads nothing from elsewhere and sends the invitation nowhere: it stays after the `#`, which browsers do not send. |
+| Whoever controls the invitation page (the Netlify account, or this repository) | Read the invitations opened in a browser and take the invited person's place, or offer another APK or extension to a new device. Not read a message, nor reach an installed app: Android refuses an update signed by another key, and the genuine app refuses an invitation to another network. As served, the page loads nothing from elsewhere and sends the invitation nowhere: it stays after the `#`, which browsers do not send. |
 | Whoever forges an invitation link | Not lead to another network: the page, the Android app and the extension only accept invitations carrying the anchor of a network they were built for, and a link that copies this anchor but names another relay cannot complete, since the welcome must come from the directory of that anchor. Choose the first names it shows: they are not signed. A name that is too long or looks like an address is ignored, nothing is joined before a tap on *Entrer*, and the first message goes to the person of the verified directory. |
 | Whoever holds the release signing key (CI secrets) | Sign an APK that Android accepts over the installed app, but not have it installed by OldTown: a phone installs only the SHA-256 its admin approved. Conversely, the admin's approval does not protect against a malicious release the admin chooses to approve. |
 | The Chrome Web Store, or whoever holds the publisher account or its service account key (CI secrets) | Have a modified extension installed by the browser on every computer that got it from the store, with no approval on the device. Google reviews each version. An extension loaded unpacked is not concerned: it only reloads what is written in its own folder. |
+| Mozilla, or whoever holds the developer account or its API keys (CI secrets) | Sign an extension that Firefox accepts as OldTown, or block a version. Not have it installed by the browsers that already have OldTown without also publishing a release of this repository: Firefox looks for updates there, and checks the SHA-256 and the signature. Mozilla reads no message. |
 | A stolen device | Everything its person can do, until it is removed (group key rotated without it, then revoked on the relay). A stolen admin device can also invite people and change links until it is removed; the certificates it signed are then re-signed by another admin device or lapse. Android keys are encrypted by an Android Keystore key and excluded from backups, but usable while the phone is locked. Extension keys are encrypted by a non-extractable WebCrypto key of the same browser profile: whoever opens the computer session can use them. |
 
 ## In place
@@ -109,7 +110,9 @@ vulnerability*), not a public issue.
   permissions requested origin by origin; received files decrypted on the
   fly and shown sandboxed, never written to disk unless downloaded; *Save
   as* on such a tab goes through the `downloads` permission, from a local
-  `blob:` copy.
+  `blob:` copy. In Firefox, which cannot serve a file from the extension, a
+  page of the extension shows it: only images, PDF, text, audio and video,
+  by the type fixed in the extension, never HTML nor SVG.
 - One-time codes: otp-relay opens the mailbox read-only (`BODY.PEEK`, never
   marks mail read), keeps the app password in a `0600` file, masks codes in
   its logs and serves them on a `0600` Unix socket checked by peer UID; it
@@ -122,6 +125,8 @@ vulnerability*), not a public issue.
 - Supply chain: `cargo deny` in CI (advisories, licenses, sources), CI
   actions pinned by commit. The signing key and the publishing tokens are
   only given to one job, after an approval; that job builds nothing. The
+  Firefox package is reproducible: CI builds it on two architectures and
+  compares them, and Mozilla receives the source code with each version. The
   invitation page goes online the same way, never on a merge, and links the
   APK of one version, whose published files can no longer change. An
   administrator of the repository can still change these rules.
@@ -165,7 +170,8 @@ vulnerability*), not a public issue.
   the relay, then every person must be invited again. Keep at least two
   admin devices.
 - An Android update is downloaded from GitHub, which sees each updating
-  phone's IP address. A phone installed from another key (a debug build, a
-  personal key) can never update this way without being reinstalled.
+  phone's IP address. So is an update of the extension in Firefox. A phone
+  installed from another key (a debug build, a personal key) can never
+  update this way without being reinstalled.
 - Automatic code filling needs access to all HTTPS pages (optional, granted
   on a click): a flaw in the extension would then reach every such page.

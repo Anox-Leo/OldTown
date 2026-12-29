@@ -1,7 +1,7 @@
 # ot-wasm
 
 `ot-core` sans réseau (fonction `net` désactivée) et `ot-proto`, compilés en
-WebAssembly pour l'extension Chrome (note 0023). Exposé par `wasm-bindgen` :
+WebAssembly pour l'extension de navigateur (note 0023). Exposé par `wasm-bindgen` :
 `Vault` (coffre en mémoire, `SecretStore` du cœur, avec relevé des
 changements, signature des requêtes HTTP `signHttp`, `pendingInvite` :
 hôte et date de l'invitation en attente), `Core`

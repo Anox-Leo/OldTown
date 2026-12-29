@@ -1,6 +1,6 @@
 name: Extension
 
-# Extension Chrome (étape 4) : seulement quand l'extension, ses jetons de
+# Extension, Chromium et Firefox : seulement quand l'extension, ses jetons de
 # design ou le cœur Rust changent, sous Linux. Vérifie les jetons générés,
 # construit le WebAssembly, lance lint et tests (dont un vrai relais et la
 # CLI), et produit l'extension non empaquetée, pour Chromium et pour Firefox.

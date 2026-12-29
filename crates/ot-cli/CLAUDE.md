@@ -38,7 +38,7 @@ annonce `post-v1`, et `listen` télécharge chaque fichier d'un `post`).
   et à jour de chaque personne (note 0079) : pas d'option `--device`.
 - Chaque commande ponctuelle ouvre une session et coupe brièvement un
   `ot listen` de la même identité (note 0009). Sur un ordinateur qui a aussi
-  l'extension Chrome, la CLI est un appareil distinct (note 0017).
+  l'extension de navigateur, la CLI est un appareil distinct (note 0017).
 - Tests : unitaires dans les modules ; `tests/files.rs` lance le binaire
   `ot` pour deux appareils contre un relais en processus ; `tests/people.rs`
   et `tests/otp.rs` font le parcours de l'étape 10 par les commandes
