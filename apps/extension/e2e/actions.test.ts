@@ -596,3 +596,27 @@ describe(`suppression, ${family}`, () => {
     90_000,
   );
 });
+
+describe(`ordre, ${family}`, () => {
+  it('des messages transférés à la suite se lisent dans l’ordre, jusqu’au dernier', async () => {
+    const text = await textFrom(computer, NAME, 'Le programme');
+    const file = await cached(await fileFrom(computer, NAME, 'programme.bin', randomBytes(900)));
+    await session.openPopupOn('ordinateur');
+    await session.pick('popup', text, file);
+    await session.forward('popup', 'À relire', 'Bob');
+    await nothingLeft();
+    await session.openPopupOn('Bob');
+    const rows = (await session.rows('popup')).slice(-3);
+    const items = await session.ask<Item[]>({ type: 'history' });
+    const shown = rows.map(({ id }) => items.find((i) => i.msgId === id));
+    expect(shown.map((i) => i?.body || (i && filesOf(i)[0]?.name))).toEqual([
+      'Le programme',
+      'programme.bin',
+      'À relire',
+    ]);
+    await eventually(
+      'dernier message visible',
+      async () => (await session.rows('popup')).at(-1)?.visible,
+    );
+  });
+});
