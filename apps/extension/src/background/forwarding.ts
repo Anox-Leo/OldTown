@@ -1,0 +1,438 @@
+import { type ForwardItem, type Item, type TransferView, filesOf } from '../shared/api';
+import { OtFailure, failedWith } from '../shared/failure';
+import { forwardOrder } from '../shared/forward';
+import { postSummary } from '../shared/post';
+import { type ErrorKind, kindOf } from '../shared/user-error';
+
+export const FORWARD_COPIES = 'outgoing/forward';
+const MESSAGE = 'Message';
+const AWAKE_MS = 10_000;
+
+export interface ForwardFile {
+  msgId: string;
+  blobId: string;
+  name: string;
+  mime: string;
+  size: number;
+  thumb?: string;
+  durationMs?: number;
+  mine?: boolean;
+  cached?: boolean;
+  alone?: boolean;
+}
+
+export interface ForwardMessage {
+  name: string;
+  text?: string;
+  files: ForwardFile[];
+}
+
+export interface SealedForward {
+  item: Item;
+  envs: string[];
+}
+
+export interface ForwardStep {
+  id: string;
+  to: string;
+  message: string;
+  paths: string[];
+  sealed?: SealedForward;
+  error?: string;
+  errorKind?: ErrorKind;
+}
+
+export interface ForwardPlan {
+  messages: Record<string, ForwardMessage>;
+  steps: ForwardStep[];
+}
+
+const EMPTY: ForwardPlan = { messages: {}, steps: [] };
+
+function partOf(item: Item, only: string[] | undefined): ForwardMessage {
+  const files = filesOf(item).filter((f) => !only || only.includes(f.blobId));
+  const text = only || item.file || !item.body.trim() ? undefined : item.body;
+  const [first] = files;
+  const name = !first ? MESSAGE : files.length === 1 ? first.name : postSummary(files);
+  if (only && files.length < new Set(only).size) return { name, files: [] };
+  return {
+    name,
+    ...(text === undefined ? {} : { text }),
+    files: files.map((f) => ({
+      msgId: item.msgId,
+      blobId: f.blobId,
+      name: f.name,
+      mime: f.mime,
+      size: f.size,
+      ...(f.thumb ? { thumb: f.thumb } : {}),
+      ...(f.durationMs !== undefined ? { durationMs: f.durationMs } : {}),
+      ...(item.outgoing ? { mine: true } : {}),
+      ...(f.cached ? { cached: true } : {}),
+      ...(item.file ? { alone: true } : {}),
+    })),
+  };
+}
+
+export function forwardParts(
+  items: readonly ForwardItem[],
+  history: readonly Item[],
+): ForwardMessage[] {
+  const wanted = new Map(items.map((i) => [i.msgId, i.blobIds]));
+  const found = forwardOrder(history.filter((i) => wanted.has(i.msgId)));
+  const lost = wanted.size - found.length;
+  return [
+    ...Array.from({ length: lost }, (): ForwardMessage => ({ name: MESSAGE, files: [] })),
+    ...found.map((i) => partOf(i, wanted.get(i.msgId))),
+  ];
+}
+
+export function forwardPlan(
+  messages: readonly ForwardMessage[],
+  channels: readonly string[],
+  note: string,
+  newId: () => string = () => crypto.randomUUID(),
+): ForwardPlan {
+  const text = note.trim();
+  const all = [...messages, ...(text ? [{ name: MESSAGE, text, files: [] }] : [])].map(
+    (m): [string, ForwardMessage] => [newId(), m],
+  );
+  return {
+    messages: Object.fromEntries(all),
+    steps: [...new Set(channels)].flatMap((to) =>
+      all.map(([message, m]) => ({
+        id: `forward-${newId()}`,
+        to,
+        message,
+        paths: m.files.map(() => `${FORWARD_COPIES}/${newId()}`),
+      })),
+    ),
+  };
+}
+
+function join(a: ForwardPlan, b: ForwardPlan): ForwardPlan {
+  return { messages: { ...a.messages, ...b.messages }, steps: [...a.steps, ...b.steps] };
+}
+
+function withSteps(plan: ForwardPlan, steps: ForwardStep[]): ForwardPlan {
+  const used = new Set(steps.map((s) => s.message));
+  const messages = Object.entries(plan.messages).filter(([key]) => used.has(key));
+  return { messages: Object.fromEntries(messages), steps };
+}
+
+function patched(plan: ForwardPlan, id: string, change: Partial<ForwardStep>): ForwardPlan {
+  if (!plan.steps.some((s) => s.id === id)) return plan;
+  return { ...plan, steps: plan.steps.map((s) => (s.id === id ? { ...s, ...change } : s)) };
+}
+
+const NO_ERROR = { error: undefined, errorKind: undefined };
+
+export function envelopeId(env: string): string {
+  return (JSON.parse(env) as { msg_id: string }).msg_id;
+}
+
+export class ForwardRun {
+  done = 0;
+  over = false;
+  readonly kept: string[] = [];
+  copying: Promise<void> = Promise.resolve();
+  private stop: (e: Error) => void = () => undefined;
+  readonly stopped = new Promise<never>((_, reject) => (this.stop = reject));
+
+  constructor(
+    readonly id: string,
+    private readonly onProgress: () => void,
+  ) {
+    this.stopped.catch(() => undefined);
+  }
+
+  progress(done: number): void {
+    this.done = done;
+    this.onProgress();
+  }
+
+  cancel(): void {
+    this.over = true;
+    this.stop(new OtFailure('interrupted', 'transfert annulé'));
+  }
+
+  check(): void {
+    if (this.over) throw new OtFailure('interrupted', 'transfert annulé');
+  }
+}
+
+export interface ForwardHost {
+  write(task: () => Promise<void>): Promise<void>;
+  history(): Promise<Item[]>;
+  save(plan: ForwardPlan | undefined): Promise<void>;
+  online(): boolean;
+  seal(message: ForwardMessage, step: ForwardStep, run: ForwardRun): Promise<SealedForward>;
+  commit(sealed: SealedForward, paths: readonly string[]): Promise<void>;
+  withdraw(item: Item): Promise<void>;
+  release(kept: readonly string[]): void;
+  erase(path: string): Promise<void>;
+  abandon(path: string, size: number): Promise<void>;
+  prune(): void;
+  changed(): void;
+  stayAwake(): void;
+  log(message: string, error?: unknown): void;
+}
+
+export class Forwarding {
+  private plan = EMPTY;
+  private active?: ForwardRun;
+  private working = false;
+  private closed = false;
+  private readonly queued = new Set<string>();
+  private readonly dropped = new Set<string>();
+  private swept: Promise<void> = Promise.resolve();
+
+  constructor(private readonly host: ForwardHost) {}
+
+  load(plan: ForwardPlan): void {
+    this.plan = plan;
+  }
+
+  sweep(): Promise<void> {
+    this.swept = this.erase([FORWARD_COPIES]);
+    return this.swept;
+  }
+
+  busy(): boolean {
+    return this.working;
+  }
+
+  has(id: string): boolean {
+    return this.step(id) !== undefined;
+  }
+
+  blobIds(): string[] {
+    return [
+      ...Object.values(this.plan.messages).flatMap((m) => m.files),
+      ...this.plan.steps.flatMap((s) => (s.sealed ? filesOf(s.sealed.item) : [])),
+    ].map((f) => f.blobId);
+  }
+
+  views(): TransferView[] {
+    return this.plan.steps.flatMap((s): TransferView[] => {
+      const { name, files } = this.messageOf(s);
+      if (!s.errorKind && (s.sealed || files.length === 0)) return [];
+      const run = this.active?.id === s.id ? this.active : undefined;
+      const waiting = !s.errorKind && !run && !this.host.online();
+      return [
+        {
+          id: s.id,
+          direction: 'up',
+          name,
+          done: run?.done ?? 0,
+          total: files.reduce((n, f) => n + f.size, 0),
+          channel: s.to,
+          ...(s.errorKind ? { error: s.error, errorKind: s.errorKind } : {}),
+          ...(waiting ? { error: 'en attente de la connexion', errorKind: 'offline' } : {}),
+        },
+      ];
+    });
+  }
+
+  async add(items: readonly ForwardItem[], to: readonly string[], note: string): Promise<void> {
+    await this.host.write(async () => {
+      const added = forwardPlan(forwardParts(items, await this.host.history()), to, note);
+      const next = join(this.plan, added);
+      await this.host.save(next);
+      this.plan = next;
+    });
+    this.host.changed();
+    void this.run();
+  }
+
+  async resume(relayAccess: boolean): Promise<void> {
+    if (relayAccess && this.plan.steps.some((s) => s.errorKind === 'relay_access')) {
+      await this.edit((plan) => ({
+        ...plan,
+        steps: plan.steps.map((s) => (s.errorKind === 'relay_access' ? { ...s, ...NO_ERROR } : s)),
+      }));
+    }
+    await this.run();
+  }
+
+  async run(): Promise<void> {
+    if (this.working || this.closed || !this.next()) return;
+    this.working = true;
+    this.host.stayAwake();
+    const awake = setInterval(() => this.host.stayAwake(), AWAKE_MS);
+    try {
+      await this.swept;
+      for (let step = this.next(); step; step = this.next()) await this.serve(step);
+    } finally {
+      clearInterval(awake);
+      this.working = false;
+    }
+  }
+
+  async retry(id: string): Promise<void> {
+    if (this.active?.id === id) throw new OtFailure('busy', 'transfert déjà en cours');
+    this.queued.delete(id);
+    await this.edit((plan) => patched(plan, id, NO_ERROR));
+    void this.run();
+  }
+
+  async cancel(id: string): Promise<void> {
+    const step = this.step(id);
+    if (!step) return;
+    const { files } = this.messageOf(step);
+    this.dropped.add(id);
+    if (this.active?.id === id) this.active.cancel();
+    try {
+      await this.drop(id);
+    } finally {
+      this.dropped.delete(id);
+    }
+    void this.run();
+    await this.erase(step.paths);
+    this.abandon(step.paths, files);
+  }
+
+  async accepted(msgId: string): Promise<void> {
+    const step = this.sealedAs(msgId);
+    if (!step?.sealed) return;
+    const envs = step.sealed.envs.filter((env) => envelopeId(env) !== msgId);
+    if (envs.length === 0) await this.drop(step.id);
+    else {
+      const sealed = { ...step.sealed, envs };
+      await this.edit((plan) => patched(plan, step.id, { sealed }));
+    }
+  }
+
+  async refused(msgId: string, error: unknown): Promise<void> {
+    const step = this.sealedAs(msgId);
+    if (!step?.sealed) return;
+    const { item } = step.sealed;
+    await this.edit((plan) => patched(plan, step.id, { ...failedWith(error), sealed: undefined }));
+    await this.host.withdraw(item);
+  }
+
+  async reset(): Promise<void> {
+    for (const { id } of this.plan.steps) this.dropped.add(id);
+    this.active?.cancel();
+    this.queued.clear();
+    await this.host.write(async () => {
+      this.plan = EMPTY;
+      await this.host.save(undefined);
+    });
+    this.dropped.clear();
+    await this.sweep();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.active?.cancel();
+  }
+
+  private step(id: string): ForwardStep | undefined {
+    return this.plan.steps.find((s) => s.id === id);
+  }
+
+  private messageOf(step: ForwardStep): ForwardMessage {
+    return this.plan.messages[step.message] ?? { name: MESSAGE, files: [] };
+  }
+
+  private sealedAs(msgId: string): ForwardStep | undefined {
+    return this.plan.steps.find((s) => s.sealed?.envs.some((env) => envelopeId(env) === msgId));
+  }
+
+  private next(): ForwardStep | undefined {
+    if (this.closed) return undefined;
+    const step = this.plan.steps.find(
+      (s) => !s.errorKind && !this.dropped.has(s.id) && !(s.sealed && this.queued.has(s.id)),
+    );
+    const uploads = step && !step.sealed && this.messageOf(step).files.length > 0;
+    return uploads && !this.host.online() ? undefined : step;
+  }
+
+  private async serve(step: ForwardStep): Promise<void> {
+    const run = new ForwardRun(step.id, () => this.host.changed());
+    this.active = run;
+    const { files } = this.messageOf(step);
+    let sealing: Promise<unknown> = Promise.resolve();
+    try {
+      let sealed = step.sealed;
+      if (!sealed) {
+        const work = this.host.seal(this.messageOf(step), step, run);
+        sealing = work.catch(() => undefined);
+        sealed = await Promise.race([work, run.stopped]);
+        const ready = sealed;
+        await this.edit((plan) => patched(plan, step.id, { sealed: ready }));
+        run.check();
+      }
+      this.queued.add(step.id);
+      await this.host.commit(sealed, step.paths);
+    } catch (e) {
+      this.queued.delete(step.id);
+      if (!run.over && !this.waits(step.id, e)) await this.fail(step.id, e);
+    } finally {
+      void sealing.then(() => {
+        this.host.release(run.kept);
+        if (run.over && !this.closed) this.abandon(step.paths, files);
+      });
+      await run.copying.catch(() => undefined);
+      await this.erase(step.paths);
+      this.active = undefined;
+    }
+  }
+
+  private waits(id: string, error: unknown): boolean {
+    const step = this.step(id);
+    const uploads = step && !step.sealed && this.messageOf(step).files.length > 0;
+    return !!uploads && !this.host.online() && ['offline', 'interrupted'].includes(kindOf(error));
+  }
+
+  private async fail(id: string, error: unknown): Promise<void> {
+    this.host.log('message non transféré', error);
+    const change = (plan: ForwardPlan) => patched(plan, id, failedWith(error));
+    try {
+      await this.edit(change);
+    } catch (e) {
+      this.host.log('échec d’un transfert non rangé', e);
+      this.plan = change(this.plan);
+      this.host.changed();
+    }
+  }
+
+  private async drop(id: string): Promise<void> {
+    await this.edit((plan) =>
+      withSteps(
+        plan,
+        plan.steps.filter((s) => s.id !== id),
+      ),
+    );
+    this.queued.delete(id);
+    this.host.prune();
+  }
+
+  private async edit(change: (plan: ForwardPlan) => ForwardPlan): Promise<void> {
+    await this.host.write(async () => {
+      const next = change(this.plan);
+      if (this.closed || next === this.plan) return;
+      await this.host.save(next.steps.length > 0 ? next : undefined);
+      this.plan = next;
+    });
+    this.host.changed();
+  }
+
+  private abandon(paths: readonly string[], files: readonly ForwardFile[]): void {
+    for (const [i, path] of paths.entries()) {
+      void this.host
+        .abandon(path, files[i]?.size ?? 0)
+        .catch((e: unknown) => this.host.log('dépôt annulé', e));
+    }
+  }
+
+  private async erase(paths: readonly string[]): Promise<void> {
+    for (const path of paths) {
+      try {
+        await this.host.erase(path);
+      } catch (e) {
+        this.host.log('copie d’un transfert non effacée', e);
+      }
+    }
+  }
+}

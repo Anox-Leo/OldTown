@@ -1,4 +1,5 @@
-import { type ErrorKind, isErrorKind } from './user-error';
+import type { TransferView } from './api';
+import { type ErrorKind, isErrorKind, kindOf } from './user-error';
 
 export class OtFailure extends Error {
   constructor(
@@ -12,6 +13,12 @@ export class OtFailure extends Error {
 
 export function detailOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+export function failedWith(error: unknown): Pick<TransferView, 'error' | 'errorKind'> {
+  if (error === undefined) return {};
+  const kind = kindOf(error);
+  return { error: detailOf(error), errorKind: kind === 'internal' ? 'interrupted' : kind };
 }
 
 const LEGACY_FILE_ERRORS: readonly [string, ErrorKind][] = [
