@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ot_crypto::{ExchangeKeyPair, GroupKey, Roster};
-use ot_proto::{DeviceId, Envelope, b64};
+use ot_proto::{DeviceId, Envelope, UserId, b64};
 
 use crate::directory::DirectoryState;
 use crate::files::{PendingUpload, StoredFile};
@@ -332,6 +332,8 @@ pub struct Quarantined {
     #[serde(with = "time::serde::rfc3339")]
     pub received_at: OffsetDateTime,
     pub env: Envelope,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deleted_by: Vec<UserId>,
 }
 
 #[derive(Default)]

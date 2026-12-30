@@ -56,7 +56,9 @@ avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
   corps `file` (offre rangée **avant** l'acquittement, puis `Event::File`
   sans clé). Une offre téléchargée reste, marquée `retrieved` et absente de
   `files()`, pour un nouveau téléchargement tant que le relais garde le
-  fichier (`OT_BLOB_KEEP`). Toute écriture de cet état passe par la tâche du client
+  fichier (`OT_BLOB_KEEP`). Une autre personne ne remplace jamais l'offre d'un
+  blob qui ne vient pas d'elle (`add_offer`) : tout son message est rejeté ;
+  mon offre, elle, remplace toujours la sienne. Toute écriture de cet état passe par la tâche du client
   (`Command::WithSecure`) : jamais d'accès concurrent. `transfer.rs` fait les
   transferts en parallèle (4), réessaie tant que le transfert progresse, et
   lit et écrit par `ChunkSource` et `ChunkSink`, fournis par l'appli et
@@ -113,7 +115,10 @@ avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
   autre personne ce qu'elle a envoyé. Le cœur retire les offres de
   `files.json` et les messages encore en quarantaine, puis émet
   `Event::Deleted` ; l'appli applique la même règle à son historique
-  (`their_devices` : les appareils de cette autre personne). L'annuaire est
+  (`their_devices` : les appareils de cette autre personne). Un message en
+  quarantaine d'un appareil encore inconnu garde qui l'a supprimé
+  (`Quarantined::deleted_by`) et tombe à sa sortie si c'était son auteur.
+  L'annuaire est
   relu avant l'envoi, sinon mes appareils sont inconnus au démarrage.
 - Photo de profil (note 0082, `secure/profile.rs`, `profiles.rs`) : rangée
   dans `profiles.json` (`mine`, sans identifiant de personne, et `people`),

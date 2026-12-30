@@ -747,6 +747,30 @@ fn another_person_empties_only_the_quotes_of_their_own_messages() {
     assert_eq!(excerpt(), "");
 }
 
+#[test]
+fn a_reused_id_never_replaces_the_message_of_someone_else() {
+    let local = Local::new(Arc::new(TestStore::default()));
+    let id = ot_core::Ulid::from(1u128);
+    let text = id.to_string();
+    let (bob, carol) = (ot_core::UserId::generate(), ot_core::UserId::generate());
+    let by = |user: &ot_core::UserId| ot_core::Origin {
+        from_user: Some(user.clone()),
+        ..Default::default()
+    };
+    assert!(local.push_history(stored(&text, None, None)).unwrap());
+    assert!(!local.push_history(stored(&text, Some(bob.as_str()), None)).unwrap());
+    assert!(local.delete_history(&[id], &by(&bob), &[]).unwrap().is_empty());
+    let items = local.history().unwrap();
+    assert_eq!((items.len(), items[0].outgoing), (1, true), "mon envoi reste");
+
+    local.remove_history(&text).unwrap();
+    assert!(local.push_history(stored(&text, Some(bob.as_str()), None)).unwrap());
+    assert!(!local.push_history(stored(&text, Some(carol.as_str()), None)).unwrap());
+    let again = Received { body: "corrigé".into(), ..stored(&text, Some(bob.as_str()), None) };
+    assert!(local.push_history(again).unwrap(), "le même expéditeur, rejoué");
+    assert_eq!(local.history().unwrap()[0].body, "corrigé");
+}
+
 #[tokio::test]
 async fn reply_and_delete_between_my_phones() {
     let (url, relay_store) = relay().await;

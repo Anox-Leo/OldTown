@@ -140,6 +140,8 @@ pub enum Effect {
     Send(Envelope),
 }
 
+const BLOB_TAKEN: &str = "fichier déjà annoncé par un autre expéditeur";
+
 enum Reject {
     Ignored(&'static str),
     Reason(String),
@@ -1379,7 +1381,9 @@ impl Secure {
             return Ok(());
         };
         let mut files = self.keyring.load_files().map_err(keyring_err)?;
-        add_offer(&mut files, stored, now);
+        if !add_offer(&mut files, stored, now) {
+            return Err(ClientError::Invalid(BLOB_TAKEN.to_owned()));
+        }
         self.keyring.save_files(&files).map_err(keyring_err)
     }
 
@@ -1783,7 +1787,9 @@ impl Secure {
                 .ok_or("corps de fichier attendu")?;
         let file = stored.info();
         let mut files = self.keyring.load_files().map_err(|e| Reject::Reason(e.0))?;
-        add_offer(&mut files, stored, now);
+        if !add_offer(&mut files, stored, now) {
+            return Err(BLOB_TAKEN.into());
+        }
         self.keyring.save_files(&files).map_err(|e| Reject::Reason(e.0))?;
         fx.push(Effect::Emit(Event::File(ReceivedFile { seq, file, to: env.to.clone() })));
         Ok(Handled::Done)
@@ -1815,7 +1821,9 @@ impl Secure {
             )
             .ok_or("corps de fichier attendu")?;
             items.push(PostItem { file: stored.info(), thumb, duration_ms });
-            add_offer(&mut offers, stored, now);
+            if !add_offer(&mut offers, stored, now) {
+                return Err(BLOB_TAKEN.into());
+            }
         }
         self.keyring.save_files(&offers).map_err(|e| Reject::Reason(e.0))?;
         fx.push(Effect::Emit(Event::Post(ReceivedPost {
@@ -1964,25 +1972,42 @@ impl Secure {
     }
 
     fn forget_quarantined(&mut self, messages: &[Ulid], by: &Origin, fx: &mut Vec<Effect>) {
-        let theirs = |q: &Quarantined| {
-            by.from_user.is_none()
-                || self.sender(&q.env.from).is_some_and(|(_, sent)| by.may_delete(&sent))
-        };
-        let (gone, kept): (Vec<_>, Vec<_>) = self
-            .quarantine
-            .iter()
-            .cloned()
-            .partition(|q| messages.contains(&q.env.msg_id) && theirs(q));
-        if !gone.is_empty() {
-            self.quarantine = kept;
+        let mut changed = false;
+        let mut kept = std::mem::take(&mut self.quarantine);
+        kept.retain_mut(|q| {
+            if !messages.contains(&q.env.msg_id) {
+                return true;
+            }
+            let keep = match (&by.from_user, self.sender(&q.env.from)) {
+                (None, _) => false,
+                (Some(_), Some((_, sent))) => !by.may_delete(&sent),
+                (Some(user), None) => {
+                    if !q.deleted_by.contains(user) {
+                        q.deleted_by.push(user.clone());
+                        changed = true;
+                    }
+                    true
+                }
+            };
+            changed |= !keep;
+            keep
+        });
+        self.quarantine = kept;
+        if changed {
             self.save_quarantine(fx);
         }
+    }
+
+    fn deleted_by_sender(&self, q: &Quarantined) -> bool {
+        self.sender(&q.env.from)
+            .and_then(|(_, sent)| sent.from_user)
+            .is_some_and(|user| q.deleted_by.contains(&user))
     }
 
     fn put_aside(&mut self, seq: i64, env: Envelope, now: OffsetDateTime, fx: &mut Vec<Effect>) {
         tracing::debug!(seq, msg_id = %env.msg_id, "clé, expéditeur ou destinataire inconnu, message mis de côté");
         self.quarantine.retain(|q| now - q.received_at < RETIRED_KEY_LIFETIME);
-        self.quarantine.push(Quarantined { seq, received_at: now, env });
+        self.quarantine.push(Quarantined { seq, received_at: now, env, deleted_by: Vec::new() });
         let excess = self.quarantine.len().saturating_sub(MAX_QUARANTINE);
         for dropped in self.quarantine.drain(..excess) {
             tracing::warn!(msg_id = %dropped.env.msg_id, "quarantaine pleine, message abandonné");
@@ -2015,6 +2040,10 @@ impl Secure {
             self.save_quarantine(fx);
             let mut changed = false;
             for q in ready {
+                if self.deleted_by_sender(&q) {
+                    tracing::debug!(msg_id = %q.env.msg_id, "supprimé par son auteur avant d'être lu");
+                    continue;
+                }
                 changed |= self.process_one(q.seq, q.env, now, fx);
             }
             if !changed {
@@ -3149,6 +3178,73 @@ mod tests {
         let fx = p.read_all_effects().remove(1);
         assert_eq!(posts(&fx).iter().map(|m| m.msg_id).collect::<Vec<_>>(), [kept.msg_id]);
         assert_eq!(p.a[1].keyring.load_files().unwrap().len(), 1, "la clé du fichier non plus");
+    }
+
+    #[test]
+    fn a_message_deleted_before_its_device_is_known_never_shows_up() {
+        let mut p = People::new(1, 2);
+        p.users[0].devices[0] = full(&p.a[0]);
+        for i in 0..2 {
+            p.users[1].devices[i] = full(&p.b[i]);
+        }
+        p.read_all();
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        let gone = p.b[1].secure.seal_content_to(&Content::text("regretté"), &alice).unwrap();
+        let kept = p.b[1].secure.seal_content_to(&Content::text("gardé"), &alice).unwrap();
+        let delete = p.b[0].secure.seal_delete(&[gone.msg_id], Some(&alice)).unwrap().remove(0);
+
+        let new_device = p.b[1].id.clone();
+        let him = p.a[0].secure.people.iter_mut().find(|x| x.id == bob).unwrap();
+        let whole = him.roster.clone();
+        him.roster.members.retain(|m| m.device_id != new_device);
+        for env in [gone, kept.clone(), delete.clone(), delete] {
+            assert!(messages(&p.a[0].receive(env)).is_empty());
+        }
+        let carol = Origin { from_user: Some(UserId::generate()), ..Origin::default() };
+        p.a[0].secure.forget_quarantined(&[kept.msg_id], &carol, &mut Vec::new());
+        let waiting = p.a[0].keyring.load_quarantine().unwrap();
+        let claims: Vec<_> = waiting.iter().map(|q| q.deleted_by.clone()).collect();
+        assert_eq!(claims, [vec![bob.clone()], vec![carol.from_user.unwrap()]]);
+
+        let him = p.a[0].secure.people.iter_mut().find(|x| x.id == bob).unwrap();
+        him.roster = whole;
+        let shown = messages(&p.read_all_effects().remove(0));
+        assert_eq!(shown.iter().map(|m| m.content.body.as_str()).collect::<Vec<_>>(), ["gardé"]);
+        assert!(p.a[0].keyring.load_quarantine().unwrap().is_empty());
+    }
+
+    #[test]
+    fn another_person_cannot_take_over_the_key_of_my_file() {
+        let mut p = People::new(2, 1);
+        for i in 0..2 {
+            p.users[0].devices[i] = full(&p.a[i]);
+        }
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let (alice, bob) = (p.alice.clone(), p.bob.clone());
+        let mine = attachment("a.jpg", "image/jpeg", None);
+        let to = p.a[1].secure.recipients(&bob).unwrap();
+        let sent =
+            p.a[1].secure.seal_post(None, std::slice::from_ref(&mine), None, to, true).unwrap();
+        p.a[0].receive(sent[0].clone());
+        let before = p.a[0].keyring.load_files().unwrap();
+
+        let mut forged = attachment("faux.jpg", "image/jpeg", None);
+        forged.meta.blob_id = mine.meta.blob_id;
+        let files = [attachment("autre.jpg", "image/jpeg", None), forged.clone()];
+        let to = p.b[0].secure.recipients(&alice).unwrap();
+        let post = p.b[0].secure.seal_post(None, &files, None, to.clone(), true).unwrap().remove(0);
+        let file = p.b[0].secure.seal_to_devices(to, true, &forged.meta.body()).unwrap();
+        for env in [post, file] {
+            let fx = p.a[0].receive(env.clone());
+            assert_eq!(rejected(&fx).len(), 1, "{fx:?}");
+            assert!(posts(&fx).is_empty());
+            let delete = p.b[0].secure.seal_delete(&[env.msg_id], Some(&alice)).unwrap().remove(0);
+            p.a[0].receive(delete);
+            let left = p.a[0].keyring.load_files().unwrap();
+            assert_eq!(left.len(), 1, "rien du message refusé n'est rangé");
+            assert_eq!((&left[0].name, left[0].nonce), (&before[0].name, before[0].nonce));
+        }
     }
 
     #[test]
