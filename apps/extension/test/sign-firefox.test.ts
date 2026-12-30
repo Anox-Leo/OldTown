@@ -33,13 +33,6 @@ const cut = () =>
     }),
   );
 const old = new Uint8Array([1, 2]);
-const oldList = {
-  addons: {
-    'extension@oldtown': {
-      updates: [{ version: '1.4.0', update_link: 'https://exemple.net', update_hash: hash(old) }],
-    },
-  },
-};
 
 const usual = {
   [`GET ${VERSION}`]: [status(404), waiting, signed],
@@ -54,7 +47,6 @@ const usual = {
 };
 const previous = {
   [`GET ${GITHUB}oldtown.xpi`]: [new Response(old)],
-  [`GET ${GITHUB}firefox-updates.json`]: [oldList],
 };
 
 let dir: string;
@@ -118,7 +110,7 @@ describe('signature par Mozilla', () => {
     expect(token(KEYS, 1_800_000_000_000)).not.toContain(claims);
   });
 
-  it('envoie le paquet et ses sources, attend, et prépare trois fichiers', async () => {
+  it('envoie le paquet et ses sources, attend, et prépare le XPI de la release', async () => {
     const m = mozilla(usual);
     const files = await m.run();
     expect(m.calls).toEqual([
@@ -145,21 +137,7 @@ describe('signature par Mozilla', () => {
     const { version } = JSON.parse(put?.body as string);
     expect(version.upload).toBe('u1');
     expect(version.approval_notes).toContain(hash(ZIP));
-    expect(files['oldtown.xpi']).toEqual(SIGNED);
-    expect(JSON.parse(Buffer.from(files['firefox-updates.json'] ?? []).toString())).toEqual({
-      addons: {
-        'extension@oldtown': {
-          updates: [
-            {
-              version: '1.5.0',
-              update_link:
-                'https://github.com/exemple/oldtown/releases/download/v1.5.0/oldtown.xpi',
-              update_hash: hash(SIGNED),
-            },
-          ],
-        },
-      },
-    });
+    expect(files).toEqual({ 'oldtown.xpi': SIGNED });
   });
 
   it('reprend une version déjà envoyée, sans la renvoyer', async () => {
@@ -167,14 +145,14 @@ describe('signature par Mozilla', () => {
       [`GET ${VERSION}`]: [waiting, signed],
       [`GET ${SIGNED_URL}`]: usual[`GET ${SIGNED_URL}`] ?? [],
     });
-    expect(Object.keys(await m.run())).toHaveLength(2);
+    expect(await m.run()).toEqual({ 'oldtown.xpi': SIGNED });
     expect(m.calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
     expect(m.lines[0]).toContain('déjà chez Mozilla');
   });
 
   it('complète une version envoyée sans ses sources', async () => {
     const m = mozilla({ ...usual, [`GET ${VERSION}`]: [{ ...waiting, source: null }, signed] });
-    expect(Object.keys(await m.run())).toHaveLength(2);
+    expect(await m.run()).toEqual({ 'oldtown.xpi': SIGNED });
     expect(m.calls.filter((c) => !c.startsWith('GET'))).toEqual([`PATCH ${VERSION}`]);
   });
 
@@ -269,11 +247,7 @@ describe('signature par Mozilla', () => {
   ])('%s : la release reprend la version précédente', async (_name, answers, reason) => {
     const m = mozilla({ ...usual, ...answers, ...previous });
     const files = await m.run();
-    expect(Object.keys(files).sort()).toEqual(['firefox-updates.json', 'oldtown.xpi']);
-    expect(files['oldtown.xpi']).toEqual(old);
-    expect(JSON.parse(Buffer.from(files['firefox-updates.json'] ?? []).toString())).toEqual(
-      oldList,
-    );
+    expect(files).toEqual({ 'oldtown.xpi': old });
     const warning = m.lines.find((line) => line.startsWith('::warning'));
     expect(warning).toContain(reason);
     expect(m.lines.join('\n')).not.toContain(KEYS.secret);
@@ -292,10 +266,7 @@ describe('signature par Mozilla', () => {
     expect(await first.run({})).toEqual({});
     expect(first.lines.join()).not.toContain('::warning');
     const later = mozilla(previous);
-    expect(Object.keys(await later.run({})).sort()).toEqual([
-      'firefox-updates.json',
-      'oldtown.xpi',
-    ]);
+    expect(await later.run({})).toEqual({ 'oldtown.xpi': old });
     expect([...first.calls, ...later.calls].every((c) => c.startsWith(`GET ${GITHUB}`))).toBe(true);
   });
 
@@ -309,16 +280,14 @@ describe('signature par Mozilla', () => {
   it('GitHub se coupe puis répond : la version précédente est reprise', async () => {
     const m = mozilla({
       [`GET ${VERSION}`]: [status(401)],
-      [`GET ${GITHUB}oldtown.xpi`]: [cut, status(502), new Response(old)],
-      [`GET ${GITHUB}firefox-updates.json`]: [new TypeError('coupure'), oldList],
+      [`GET ${GITHUB}oldtown.xpi`]: [cut, status(502), new TypeError('coupure'), new Response(old)],
     });
     expect((await m.run())['oldtown.xpi']).toEqual(old);
   });
 
   it.each([
     ['injoignable', { [`GET ${GITHUB}oldtown.xpi`]: [status(502)] }],
-    ['incomplète', { [`GET ${GITHUB}firefox-updates.json`]: [status(404)] }],
-    ['incohérente', { [`GET ${GITHUB}oldtown.xpi`]: [new Response(SIGNED)] }],
+    ['refusée', { [`GET ${GITHUB}oldtown.xpi`]: [status(403)] }],
   ])('version précédente %s : la release s’arrête, à relancer', async (_name, answers) => {
     const m = mozilla({ [`GET ${VERSION}`]: [status(401)], ...previous, ...answers });
     await expect(m.run()).rejects.toThrow(/précédente/);

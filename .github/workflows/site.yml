@@ -11,6 +11,7 @@ on:
       - "apps/site/**"
       - "apps/shared/invite-links.json"
       - "apps/shared/known-networks.json"
+      - "apps/extension/manifest.firefox.json"
       - "netlify.toml"
       - "design/**"
       - "!**.md"

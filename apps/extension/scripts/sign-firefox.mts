@@ -9,7 +9,6 @@ const POLL_MS = 10_000;
 const DEADLINE_MS = 15 * 60_000;
 const REQUEST_MS = 60_000;
 const XPI_NAME = 'oldtown.xpi';
-const UPDATES = 'firefox-updates.json';
 const PREVIOUS_MS = 2 * 60_000;
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -30,11 +29,6 @@ export interface SignDeps {
   wait(ms: number): Promise<unknown>;
   now(): number;
   log(line: string): void;
-}
-
-export interface ReleaseFile {
-  name: string;
-  data: Bytes;
 }
 
 interface Answer {
@@ -176,68 +170,37 @@ export async function sign(
   return xpi;
 }
 
-interface Updates {
-  addons: Record<
-    string,
-    { updates: { version: string; update_link: string; update_hash: string }[] }
-  >;
-}
-
-export function updates(version: string, xpi: Bytes, repository: string): Updates {
-  const update_link = `https://github.com/${repository}/releases/download/v${version}/${XPI_NAME}`;
-  return {
-    addons: { [GUID]: { updates: [{ version, update_link, update_hash: sha256(xpi) }] } },
-  };
-}
-
-export async function previous(repository: string, deps: SignDeps): Promise<ReleaseFile[]> {
+export async function previous(repository: string, deps: SignDeps): Promise<Bytes | undefined> {
   const until = deps.now() + PREVIOUS_MS;
-  const files: ReleaseFile[] = [];
-  for (const name of [XPI_NAME, UPDATES]) {
-    const url = `https://github.com/${repository}/releases/latest/download/${name}`;
-    const ask = () => deps.fetch(url, { signal: AbortSignal.timeout(REQUEST_MS) });
-    const { status, body } = await insist('release précédente', ask, until, deps);
-    if (status === 404 && files.length === 0) {
-      deps.log('Aucune version Firefox précédente à reprendre.');
-      return [];
-    }
-    if (status !== 200) throw new Error(`release précédente, ${name} : HTTP ${status}`);
-    files.push({ name, data: body });
+  const url = `https://github.com/${repository}/releases/latest/download/${XPI_NAME}`;
+  const ask = () => deps.fetch(url, { signal: AbortSignal.timeout(REQUEST_MS) });
+  const { status, body } = await insist('release précédente', ask, until, deps);
+  if (status === 404) {
+    deps.log('Aucune version Firefox précédente à reprendre.');
+    return undefined;
   }
-  const [xpi, list] = files as [ReleaseFile, ReleaseFile];
-  const { addons } = JSON.parse(Buffer.from(list.data).toString()) as Updates;
-  const [last] = addons[GUID]?.updates ?? [];
-  if (last?.update_hash !== sha256(xpi.data)) {
-    throw new Error('release précédente : le XPI ne correspond pas à son empreinte');
-  }
-  deps.log(`Version Firefox ${last.version} reprise de la release précédente.`);
-  return files;
+  if (status !== 200) throw new Error(`release précédente, ${XPI_NAME} : HTTP ${status}`);
+  deps.log('Version Firefox reprise de la release précédente.');
+  return body;
 }
 
-export async function releaseFiles(
+export async function releasePackage(
   submission: Submission,
   keys: MozillaKeys | undefined,
   repository: string,
   deps: SignDeps,
-): Promise<ReleaseFile[]> {
+): Promise<Bytes | undefined> {
   if (!keys) {
     deps.log('Pas de clés Mozilla : rien n’est envoyé.');
     return previous(repository, deps);
   }
-  const { version } = submission;
-  let xpi: Bytes;
   try {
-    xpi = await sign(submission, keys, deps);
+    return await sign(submission, keys, deps);
   } catch (e) {
     const reason = String(e instanceof Error ? e.message : e).replace(/\s+/g, ' ');
-    deps.log(`::warning title=Firefox::${version} non signée : ${reason.slice(0, 500)}`);
+    deps.log(`::warning title=Firefox::${submission.version} non signée : ${reason.slice(0, 500)}`);
     return previous(repository, deps);
   }
-  const list = `${JSON.stringify(updates(version, xpi, repository), null, 2)}\n`;
-  return [
-    { name: XPI_NAME, data: xpi },
-    { name: UPDATES, data: new Uint8Array(Buffer.from(list)) },
-  ];
 }
 
 export async function main(
@@ -254,9 +217,8 @@ export async function main(
   const read = async (file: string) => new Uint8Array(await readFile(file));
   const submission = { version, zip: await read(zip), source: await read(source) };
   const keys = issuer && secret ? { issuer, secret } : undefined;
-  for (const { name, data } of await releaseFiles(submission, keys, repository, deps)) {
-    await writeFile(path.join(out, name), data);
-  }
+  const xpi = await releasePackage(submission, keys, repository, deps);
+  if (xpi) await writeFile(path.join(out, XPI_NAME), xpi);
 }
 
 if (import.meta.main) {

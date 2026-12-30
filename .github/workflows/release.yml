@@ -9,16 +9,17 @@ name: Release
 # publication. Le dernier travail attend une approbation : il utilise
 # l'environnement « release ». Une fois approuvé, il signe l'APK, fait signer
 # la version Firefox par Mozilla (note 0096), publie la release (immuable),
-# puis met en ligne la page d'invitation et envoie l'extension au Chrome Web
-# Store (note 0091). S'il échoue en route, le relancer : ce qui est fait n'est
-# pas refait.
+# puis met en ligne la page d'invitation, avec l'annonce que lisent les Firefox
+# installés, et envoie l'extension au Chrome Web Store (note 0091). S'il échoue
+# en route, le relancer : ce qui est fait n'est pas refait.
 #
-# Sept fichiers, dont deux noms à ne pas changer : oldtown-vX.Y.Z.apk, que les
-# téléphones installés cherchent dans SHA256SUMS, et firefox-updates.json, que
-# lisent les Firefox installés. Si Mozilla refuse ou dépasse 15 minutes, la
-# release sort avec le XPI et l'annonce de la version précédente. Un numéro
-# signé l'est pour un seul paquet : un tag refait sur un autre commit garde lui
-# aussi l'ancien XPI.
+# La release ne contient que des fichiers à télécharger par une personne ; ce
+# que lit une machine va sur le site. Seule exception : SHA256SUMS, que lisent
+# les applis Android jusqu'à la 1.4.0, à retirer à la release d'après. Le nom
+# oldtown-vX.Y.Z.apk ne change pas : les applis installées le cherchent. Si
+# Mozilla refuse ou dépasse 15 minutes, la release sort avec le XPI de la
+# version précédente. Un numéro signé l'est pour un seul paquet : un tag refait
+# sur un autre commit garde lui aussi l'ancien XPI.
 #
 # Environnement « release » (Settings → Environments) : approbation requise,
 # tags v*.*.* et page-* seulement. Ses secrets, à ne pas mettre dans le dépôt,

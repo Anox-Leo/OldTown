@@ -3,6 +3,7 @@ export const VERSION = '1.4.0';
 const RELEASE = `https://github.com/Anox-Leo/OldTown/releases/download/v${VERSION}`;
 export const APK_URL = `${RELEASE}/oldtown-v${VERSION}.apk`;
 export const XPI_URL = `${RELEASE}/oldtown.xpi`;
+export const UPDATES_PATH = '/firefox-updates.json';
 export const FIREFOX_READY = true;
 export const STORE_URL =
   'https://chromewebstore.google.com/detail/hfndliclmlfjgflbncekdpndcohninii';
