@@ -78,6 +78,7 @@ extension() {
   cargo build --locked -p ot-server -p ot-cli
   cd apps/extension
   [ -d node_modules ] || npm ci
+  npm run wasm
   npm run lint
   npm test
 }
