@@ -87,7 +87,12 @@ pub fn mime(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()) {
         Some("jpg") => "image/jpeg",
         Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("webm") => "video/webm",
         Some("txt") => "text/plain",
+        Some("html") => "text/html",
+        Some("zip") => "application/zip",
         _ => "application/octet-stream",
     }
 }
