@@ -113,7 +113,7 @@ pub enum ClientError {
     #[error("client arrêté")]
     Closed,
     #[error(
-        "cet appareil n'a pas de groupe : `ot group init` sur le premier appareil, `ot pair join` sur les autres"
+        "cet appareil n'a pas de groupe : `ot group init` si c'est le premier, sinon l'ajouter depuis un autre appareil"
     )]
     NoGroup,
     #[error("{0} n'est pas membre du groupe")]

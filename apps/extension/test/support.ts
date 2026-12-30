@@ -9,7 +9,7 @@ import type { ByteSource } from '../src/background/transfer';
 import type { FileSink } from '../src/shared/opfs';
 import { ROOT } from './processes';
 
-export { Cli, ROOT, Relay, binary, eventually } from './processes';
+export { Peer, ROOT, Relay, binary, eventually } from './processes';
 
 let wasmReady = false;
 

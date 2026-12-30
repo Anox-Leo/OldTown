@@ -1,7 +1,7 @@
 # OldTown — consignes pour les agents
 
 Système maison d'échange de textes, liens, fichiers et codes à usage unique
-entre mes appareils (Android, navigateur, terminal) et avec les personnes
+entre mes appareils (Android, navigateur) et avec les personnes
 que j'invite, via un relais auto-hébergé, joignable par Tailscale ou
 publiquement derrière un frontal TLS. Le contenu est chiffré de bout en
 bout : le relais ne voit jamais le clair.

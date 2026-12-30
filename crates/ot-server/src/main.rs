@@ -387,6 +387,9 @@ async fn user(db: &Path, cmd: UserCommand) -> Result<()> {
     let store = Store::open(db).await.with_context(|| format!("ouverture de {}", db.display()))?;
     match cmd {
         UserCommand::List => {
+            if let Some(network) = store.network().await? {
+                println!("Réseau {network}");
+            }
             for u in store.users().await? {
                 let cert = if u.cert.is_some() { "certifiée" } else { "sans certificat" };
                 println!(
@@ -464,7 +467,10 @@ async fn admin(db: &Path, cmd: AdminCommand) -> Result<()> {
     }
     let n = store.admin_reset().await?;
     println!("certificat de l'admin oublié ; {n} personne(s) en attente");
-    eprintln!("Sur un appareil de l'admin : `ot admin init`, puis réinviter chaque personne.");
+    eprintln!(
+        "Sur un appareil de l'admin : « Publier l'annuaire » dans les réglages, puis réinviter \
+         chaque personne."
+    );
     store.close().await;
     Ok(())
 }

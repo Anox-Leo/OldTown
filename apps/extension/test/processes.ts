@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 export const ROOT = path.resolve(__dirname, '../../..');
@@ -133,7 +134,7 @@ export class Relay {
   }
 }
 
-export class Cli {
+export class Peer {
   readonly home: string;
 
   constructor(
@@ -144,16 +145,13 @@ export class Cli {
   }
 
   run(...args: string[]): Promise<{ stdout: string; stderr: string }> {
-    return run(binary('ot'), ['--home', this.home, ...args], { timeout: 60_000 });
+    return run(binary('ot-peer'), ['--home', this.home, ...args], { timeout: 60_000 });
   }
 
   async setupGroup(): Promise<string> {
-    const { stdout } = await this.run('init', '--server', this.relay.url, '--name', this.name);
-    const pk = /Clé publique\s*:\s*(\S+)/.exec(stdout)?.[1];
-    if (!pk) throw new Error(`ot init : ${stdout}`);
-    const id = await this.relay.addDevice(this.name, pk);
-    await this.run('init', '--device-id', id);
-    await this.run('group', 'init');
+    const { stdout } = await this.run('init', this.relay.url, this.name);
+    const id = await this.relay.addDevice(this.name, stdout.trim());
+    await this.run('register', id);
     return id;
   }
 
@@ -162,7 +160,7 @@ export class Cli {
     ready: Promise<void>;
     stop(): void;
   } {
-    const proc = spawn(binary('ot'), ['--home', this.home, 'listen', '--json', ...args], {
+    const proc = spawn(binary('ot-peer'), ['--home', this.home, 'listen', ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const messages: Record<string, unknown>[] = [];
@@ -173,52 +171,27 @@ export class Cli {
         log += chunk.toString('utf8');
         if (log.includes('connecté,')) resolve();
       });
-      proc.on('exit', (code) =>
-        reject(new Error(`ot listen terminé (${code}) avant la connexion`)),
-      );
+      proc.on('exit', (code) => reject(new Error(`listen terminé (${code}) avant la connexion`)));
     });
     ready.catch(() => undefined);
-    let buf = '';
-    proc.stdout.on('data', (chunk: Buffer) => {
-      buf += chunk.toString('utf8');
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (line) messages.push(JSON.parse(line) as Record<string, unknown>);
-      }
-    });
+    onLines(proc, (line) => messages.push(JSON.parse(line) as Record<string, unknown>));
     return { messages, ready, stop: () => proc.kill() };
   }
 
-  spawn(...args: string[]): { out: () => string; done: Promise<string>; stop(): void } {
-    const proc = spawn(binary('ot'), ['--home', this.home, ...args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let out = '';
-    proc.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
-    proc.stderr.on('data', (c: Buffer) => (out += c.toString('utf8')));
-    const done = new Promise<string>((resolve, reject) => {
-      proc.on('exit', (code) =>
-        code === 0 ? resolve(out) : reject(new Error(`ot ${args.join(' ')} : ${out}`)),
-      );
-    });
-    done.catch(() => undefined);
-    return { out: () => out, done, stop: () => proc.kill() };
-  }
-
-  async pairNew(): Promise<{ code: string; done: Promise<string> }> {
-    const proc = spawn(binary('ot'), ['--home', this.home, 'pair', 'new'], {
+  async announce(...args: string[]): Promise<{ line: string; done: Promise<void> }> {
+    const proc = spawn(binary('ot-peer'), ['--home', this.home, ...args], {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
-    let out = '';
-    const done = new Promise<string>((resolve, reject) => {
+    const done = new Promise<void>((resolve, reject) => {
       proc.on('exit', (code) =>
-        code === 0 ? resolve(out) : reject(new Error(`ot pair new : ${out}`)),
+        code === 0 ? resolve() : reject(new Error(`${args[0]} terminé (${code})`)),
       );
     });
-    proc.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
-    const code = await eventually('code d’appairage', () => /\b(ot1-\S+)/.exec(out)?.[1]);
-    return { code, done };
+    const line = new Promise<string>((resolve) => onLines(proc, resolve));
+    return { line: await Promise.race([line, done.then(() => line)]), done };
   }
+}
+
+function onLines(proc: ChildProcess, heard: (line: string) => void): void {
+  if (proc.stdout) createInterface({ input: proc.stdout }).on('line', heard);
 }

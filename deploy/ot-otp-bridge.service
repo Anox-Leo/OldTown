@@ -1,5 +1,5 @@
 [Unit]
-Description=OldTown : codes d'otp-relay vers mes appareils
+Description=OldTown : codes d'otp-relay vers des personnes
 Wants=otp-relay.service
 After=otp-relay.service network-online.target
 StartLimitIntervalSec=0

@@ -15,7 +15,7 @@ import {
   inChannel,
   userChannel,
 } from '../src/shared/api';
-import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
+import { Peer, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 const files = new MemFiles();
@@ -35,20 +35,20 @@ function open(browser = profile(), anyNetwork = true): Promise<Engine> {
   });
 }
 
-async function pairWith(phone: Cli, engine: Engine, relay: Relay, name: string): Promise<void> {
+async function pairWith(phone: Peer, engine: Engine, relay: Relay, name: string): Promise<void> {
   const state = await engine.setupOffer(relay.url, name, 'desktop');
   if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
-  await phone.run('pair', 'sponsor', state.pending.text);
+  await phone.run('sponsor', state.pending.text);
   await eventually('groupe adopté', () => engine.state().phase === 'ready' || undefined);
 }
 
 async function received(
-  cli: Cli,
+  cli: Peer,
   pred: (m: Record<string, unknown>) => boolean,
 ): Promise<Record<string, unknown>> {
   const listen = cli.listen();
   try {
-    return await eventually('message reçu par la CLI', () => listen.messages.find(pred), 30_000);
+    return await eventually('message reçu', () => listen.messages.find(pred), 30_000);
   } finally {
     listen.stop();
   }
@@ -56,10 +56,10 @@ async function received(
 
 describe('extension, appareil de l’admin', () => {
   let relay: Relay;
-  let phone: Cli;
+  let phone: Peer;
   let phoneId: string;
   let engine: Engine;
-  let bob: Cli;
+  let bob: Peer;
   let bobUser = '';
   const pushes: Push[] = [];
   const browser = profile();
@@ -67,10 +67,10 @@ describe('extension, appareil de l’admin', () => {
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    phone = new Cli(relay, 'alice-phone');
+    phone = new Peer(relay, 'alice-phone');
     phoneId = await phone.setupGroup();
     await relay.renameUser('owner', 'Alice');
-    await phone.run('admin', 'init');
+    await phone.run('admin-init');
     engine = await open(browser);
     engine.onChange((p) => pushes.push(p));
   }, 60_000);
@@ -98,14 +98,14 @@ describe('extension, appareil de l’admin', () => {
     await expect(engine.adminInit()).rejects.toThrow(/déjà publié/);
   }, 60_000);
 
-  it('invite Bob, qui rejoint par la CLI ; l’extension le certifie', async () => {
+  it('invite Bob, qui rejoint ; l’extension le certifie', async () => {
     const me = engine.state().me as string;
     const invitation = await engine.invite('Bob', [me]);
     expect(invitation.link).toMatch(/^https:\/\/[^/]+\/i\/#s=.+&h=Alice&g=Bob$/);
     expect(invitation.code).toMatch(/^ot2-/);
     expect(invitation.qr.modules.length).toBe(invitation.qr.size ** 2);
-    bob = new Cli(relay, 'bob-cli');
-    await bob.run('invite', 'join', invitation.link, '--name', 'bob-cli');
+    bob = new Peer(relay, 'bob-cli');
+    await bob.run('join-invite', invitation.link, 'bob-cli');
     const joined = pushes.find((p) => p.type === 'person-joined');
     expect(joined).toMatchObject({ type: 'person-joined', name: 'Bob', deviceName: 'bob-cli' });
     bobUser = invitation.user;
@@ -272,10 +272,12 @@ describe('extension, appareil de l’admin', () => {
       return alice && !alice.devices.some((d) => d.device_id === phoneId) ? true : undefined;
     });
     expect(engine.state().alerts.filter((a) => a.kind !== 'keys_changed')).toEqual([]);
-    const seen = await bob.run('users');
-    expect(seen.stdout).toContain('Alice (admin)');
-    expect(seen.stdout).toContain('alice-chrome');
-    expect(seen.stdout).not.toContain('alice-tel');
+    const { stdout } = await bob.run('people');
+    const people = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as object);
+    expect(people).toContainEqual({ name: 'Alice', role: 'admin', devices: ['alice-chrome'] });
   }, 90_000);
 
   it('révoque Robert', async () => {
@@ -288,16 +290,16 @@ describe('extension, appareil de l’admin', () => {
 
 describe('extension invitée', () => {
   let relay: Relay;
-  let alice: Cli;
+  let alice: Peer;
   let engine: Engine;
 
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    alice = new Cli(relay, 'alice-laptop');
+    alice = new Peer(relay, 'alice-laptop');
     await alice.setupGroup();
     await relay.renameUser('owner', 'Alice');
-    await alice.run('admin', 'init');
+    await alice.run('admin-init');
     engine = await open();
   }, 60_000);
 
@@ -307,11 +309,7 @@ describe('extension invitée', () => {
   });
 
   it('rejoint par le lien, est certifiée et écrit à l’admin', async () => {
-    const invite = alice.spawn('admin', 'invite', 'Carol', '--link', 'Alice');
-    const link = await eventually(
-      'lien d’invitation',
-      () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invite.out())?.[1],
-    );
+    const { line: link, done: joined } = await alice.announce('invite', 'Carol', 'Alice');
     const official = await open(profile(), false);
     await expect(official.setupInvite(link, 'carol-chrome')).rejects.toMatchObject({
       kind: 'bad_code',
@@ -324,7 +322,7 @@ describe('extension invitée', () => {
     const since = state.pending?.kind === 'invite' ? (state.pending.since ?? 0) : 0;
     expect(since).toBeGreaterThanOrEqual(before);
     expect(since).toBeLessThanOrEqual(Date.now());
-    await invite.done;
+    await joined;
     const ready = await eventually(
       'certifiée',
       () => {

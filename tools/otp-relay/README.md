@@ -40,7 +40,8 @@ The socket contract is described in [PROTOCOL.md](PROTOCOL.md).
    otp-relay tail                               # shows codes live
    ```
 5. **Bridge to OldTown:** see `deploy/ot-otp-bridge.service` at the root of
-   the repository (`ot otp-bridge --to <device>`).
+   the repository (`ot otp-bridge --to-user <person>`), on a
+   [service device](../../README.md#6-services-optional).
 
 ## Commands
 

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Engine } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
 import { userChannel } from '../src/shared/api';
-import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
+import { Peer, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 const PER_MINUTE = 60;
@@ -31,13 +31,13 @@ describe('limite d’envois d’un vrai relais', () => {
     loadWasm();
     process.env['OT_USER_SEND_RATE'] = String(PER_MINUTE);
     relay = await Relay.start();
-    const phone = new Cli(relay, 'telephone');
+    const phone = new Peer(relay, 'telephone');
     await phone.setupGroup();
-    await phone.run('admin', 'init');
+    await phone.run('admin-init');
     alice = await open();
     const state = await alice.setupOffer(relay.url, 'alice-chrome');
     if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
-    await phone.run('pair', 'sponsor', state.pending.text);
+    await phone.run('sponsor', state.pending.text);
     const me = await eventually('annuaire lu', () => alice.state().me);
     const invitation = await alice.invite('Bob', [me]);
     bob = await open();

@@ -453,10 +453,9 @@ async fn the_admin_root_is_adopted_and_created_only_on_request() {
     assert!(matches!(again, Err(ClientError::Invalid(_))), "déjà publiée : {again:?}");
 
     assert_eq!(within(c2.admin_root(false)).await.unwrap(), AdminRoot::Ready(alice.clone()));
-    assert!(
-        a2.keyring.load_directory().unwrap().anchor.is_some(),
-        "adoptée par le second appareil"
-    );
+    let adopted = a2.keyring.load_directory().unwrap().anchor.expect("adoptée par le second");
+    let network: String = adopted.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(store.network().await.unwrap(), Some(network));
     assert_eq!(within(c2.admin_root(false)).await.unwrap(), AdminRoot::Ready(alice));
 }
 

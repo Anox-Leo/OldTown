@@ -1511,7 +1511,7 @@ dependencies = [
  "clap",
  "directories",
  "ot-core",
- "ot-proto",
+ "ot-peer",
  "ot-server",
  "qrcode",
  "serde",
@@ -1520,7 +1520,6 @@ dependencies = [
  "time",
  "tokio",
  "toml",
- "tracing-subscriber",
  "zeroize",
 ]
 
@@ -1586,6 +1585,19 @@ dependencies = [
  "time",
  "tokio",
  "uniffi",
+ "zeroize",
+]
+
+[[package]]
+name = "ot-peer"
+version = "1.4.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ot-core",
+ "serde",
+ "serde_json",
+ "tokio",
  "zeroize",
 ]
 

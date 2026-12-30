@@ -19,7 +19,7 @@ import {
 import { IndexedDbKeySource, SecretStore } from '../src/background/secrets';
 import { type FileView, type Item, filesOf, userChannel } from '../src/shared/api';
 import { OtFailure } from '../src/shared/failure';
-import { Cli, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
+import { Peer, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
 
 const eventually: typeof within = (what, check, timeout = 6_000) => within(what, check, timeout);
 
@@ -491,8 +491,8 @@ type Step = (method: string, url: string) => Promise<Response | undefined> | und
 
 describe('transfert contre un vrai relais', () => {
   let relay: Relay;
-  let phone: Cli;
-  let bob: Cli;
+  let phone: Peer;
+  let bob: Peer;
   let bobChannel = '';
   let engine: Engine;
   let kv = new MemoryKV();
@@ -608,7 +608,7 @@ describe('transfert contre un vrai relais', () => {
   }
 
   async function listening<T>(
-    cli: Cli,
+    cli: Peer,
     task: (messages: Record<string, unknown>[]) => Promise<T>,
   ): Promise<T> {
     const listen = cli.listen();
@@ -625,18 +625,18 @@ describe('transfert contre un vrai relais', () => {
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    phone = new Cli(relay, 'telephone');
+    phone = new Peer(relay, 'telephone');
     await phone.setupGroup();
     await relay.renameUser('owner', 'Alice');
-    await phone.run('admin', 'init');
+    await phone.run('admin-init');
     engine = await open();
     const state = await engine.setupOffer(relay.url, 'chrome');
     if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
-    await phone.run('pair', 'sponsor', state.pending.text);
+    await phone.run('sponsor', state.pending.text);
     await eventually('annuaire lu', () => engine.state().me);
     const invitation = await engine.invite('Bob', [engine.state().me as string]);
-    bob = new Cli(relay, 'bob-cli');
-    await bob.run('invite', 'join', invitation.link, '--name', 'bob-cli');
+    bob = new Peer(relay, 'bob-cli');
+    await bob.run('join-invite', invitation.link, 'bob-cli');
     bobChannel = userChannel(invitation.user);
     await eventually(
       'Bob dans l’annuaire',
@@ -687,7 +687,7 @@ describe('transfert contre un vrai relais', () => {
         const [sent] = atBob[1]?.['files'] as { blob_id: string; name: string }[];
         expect(sent?.name).toBe('plage.jpg');
         const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-fwd-dl-'));
-        await bob.run('download', String(sent?.blob_id), '--to', dir);
+        await bob.run('download', String(sent?.blob_id), dir);
         expect(Buffer.compare(readFileSync(path.join(dir, 'plage.jpg')), data)).toBe(0);
       }),
     );

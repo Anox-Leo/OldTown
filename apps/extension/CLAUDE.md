@@ -418,12 +418,12 @@ l'interface.
   `test/platform.test.ts` (les deux familles, faux `chrome`),
   `test/files.test.ts` et `test/people.test.ts` (étape 10 : admin,
   invitée) contre un vrai `ot-server`
-  avec la CLI `ot` comme parrain : binaires de `target/debug`, ou
+  avec `ot-peer` comme téléphone : binaires de `target/debug`, ou
   `OT_BIN_DIR`), puis `ng test`
   (interface). `npm run lint` = ESLint, Prettier et `tsc` du service worker
   et des tests.
 - **Parcours** (`e2e/`, note 0096) : `npm run e2e` lance l'extension
-  construite (`dist/` tel quel : construire d'abord) dans un vrai navigateur, avec un vrai relais et la CLI comme
+  construite (`dist/` tel quel : construire d'abord) dans un vrai navigateur, avec un vrai relais et `ot-peer` comme
   téléphone. `E2E_BROWSER=chromium` (par défaut, Playwright,
   `npx playwright install chromium`) ou `firefox` (geckodriver,
   `FIREFOX_BIN` et `GECKODRIVER_BIN`). `journey.test.ts` est commun aux

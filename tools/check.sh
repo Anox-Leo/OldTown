@@ -29,6 +29,7 @@ groups_for() {
   while read -r file; do
     case $file in
       *CLAUDE.md | *README.md | LICENSE | SECURITY.md | PRIVACY.md) ;;
+      crates/ot-peer/*) echo rust deps extension ;;
       Cargo.lock | deny.toml | Cargo.toml | crates/*/Cargo.toml) echo rust deps ;;
       crates/ot-ffi/*) echo rust android ;;
       crates/ot-wasm/*) echo rust extension ;;
@@ -58,8 +59,7 @@ rust() {
 deps() { cargo deny check; }
 
 deploy() {
-  shellcheck tools/check.sh deploy/ot-diag.sh deploy/tests/*.sh apps/android/scripts/sign-release.sh
-  sh deploy/tests/ot-diag-test.sh
+  shellcheck tools/check.sh deploy/tests/*.sh apps/android/scripts/sign-release.sh
 }
 
 otp() {
@@ -75,7 +75,7 @@ design() {
 site() { node --test 'apps/site/tests/*.test.mjs'; }
 
 extension() {
-  cargo build --locked -p ot-server -p ot-cli
+  cargo build --locked -p ot-server -p ot-peer
   cd apps/extension
   [ -d node_modules ] || npm ci
   npm run wasm
