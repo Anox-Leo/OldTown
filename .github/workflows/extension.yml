@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   tests:
-    name: Lint et tests
+    name: Tests de l'extension
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   app:
-    name: Lint et tests
+    name: Appli Android
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
