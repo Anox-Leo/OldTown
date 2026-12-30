@@ -7,7 +7,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "apps/site/**"
       - "apps/shared/invite-links.json"
       - "apps/shared/known-networks.json"
@@ -16,22 +16,15 @@ on:
       - "design/**"
       - "tools/design-tokens/**"
       - "branding/**"
+      - "!**.md"
       - ".github/workflows/site.yml"
   pull_request:
-    paths:
-      - "apps/site/**"
-      - "apps/shared/invite-links.json"
-      - "apps/shared/known-networks.json"
-      - "tools/publish-page/**"
-      - "netlify.toml"
-      - "design/**"
-      - "tools/design-tokens/**"
-      - "branding/**"
-      - ".github/workflows/site.yml"
+    paths: *paths
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: site-${{ github.ref }}
+  group: site-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -51,12 +44,7 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: apps/extension/package-lock.json
-      - name: Jetons de design
-        run: |
-          node tools/design-tokens/gen.mjs --check
-          node --test 'tools/design-tokens/*.test.mjs'
-      - name: Fonctions pures et fichiers
-        run: node --test 'apps/site/tests/*.test.mjs' 'tools/publish-page/*.test.mjs'
+      - run: tools/check.sh design site
       - name: Chromium
         working-directory: apps/extension
         run: |

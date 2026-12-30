@@ -13,7 +13,7 @@ Its SHA-256 is in the notes to reviewers of the version.
 - **Node.js**, the exact version of `.node-version`, and the npm that comes
   with it. Angular 22 refuses Node.js older than 24.15.
 - **Rust**, through [rustup](https://rustup.rs). The exact version is in
-  `rust-toolchain.toml`: rustup installs it at the first command.
+  `rust-toolchain.toml`, at the root: rustup installs it at the first command.
 - **wasm-bindgen-cli**, the exact version of `wasm-bindgen` in `Cargo.lock`.
 
 From the root of the source archive:

@@ -4,9 +4,9 @@ Appli Android (étape 3) : Kotlin, Jetpack Compose, `minSdk` 33, `targetSdk`
 et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 (`crates/ot-ffi`, UniFFI) ; Kotlin ne fait qu'afficher, stocker et relayer.
 
-- **Build** : `./gradlew lint test assembleDebug` (et
-  `connectedDebugAndroidTest` avec un téléphone ou un émulateur). Gradle
-  appelle `cargo ndk` (tâche `cargoNdk`, profil `android`) puis
+- **Validation** : `./gradlew lintDebug testDebugUnitTest`, sans NDK.
+  **Build** : `./gradlew assembleDebug` (et `connectedDebugAndroidTest`
+  avec un téléphone ou un émulateur). Gradle appelle `cargo ndk` (tâche `cargoNdk`, profil `android`) puis
   `uniffi-bindgen` (tâche `uniffiBindings`, liaisons dans
   `app/build/generated/uniffi`, **jamais versionnées**). Prérequis : JDK 21,
   SDK API 37, NDK r29 (`ndkVersion`), cibles Rust Android, `cargo-ndk`.
@@ -377,9 +377,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
 - Nouvelle dépendance : licence compatible, version dans
   `gradle/libs.versions.toml`, justifiée dans le compte rendu. Polices et
   icônes tierces : licence dans `third_party/`.
-- CI : `.github/workflows/android.yml` (Linux, filtré sur `apps/android/**`,
-  `branding/**`, `crates/**`, `Cargo.toml`, `Cargo.lock` et le workflow),
-  produit l'APK de debug.
+- CI : `.github/workflows/android.yml`, lint et tests JVM ; l'APK de debug
+  vient de la suite complète (`complet.yml`).
 - **Pas de commentaires** (note 0072, comme l'extension, note 0066) : le
   pourquoi va dans une note de `docs/decisions/`, le quoi dans les noms et
   les tests, un raccourci dans une issue. `NoCommentsTest` (JVM) échoue sur

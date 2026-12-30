@@ -64,7 +64,7 @@ l'interface.
   (`build-extension.mjs`).
   **Reproductible** : Mozilla refait le paquet Firefox sur ARM64 et ne doit
   trouver aucune différence (`BUILD-FIREFOX.md`, travail « reconstruit » de
-  la CI). Rust et Node sont donc fixés (`rust-toolchain.toml`,
+  la CI). Rust et Node sont donc fixés (`rust-toolchain.toml` à la racine,
   `.node-version`), les chemins de la machine retirés du WebAssembly
   (`build-wasm.mjs`), et `rustc-reproducible.sh` remplace l'empreinte que
   Cargo donne à chaque crate, qui dépend de l'architecture hôte et change
@@ -439,8 +439,10 @@ l'interface.
   met pas d'image dans le presse-papiers : son collage y est simulé. La
   copie essayée a `http://127.0.0.1/*` d'avance, pour le relais : le
   parcours ne prouve donc pas `activeTab`. La CI le
-  passe sur Chromium, Firefox et Firefox ESR, et `npm run lint:firefox`
-  (validation de Mozilla, sans erreur ni avertissement). Toute
+  passe sur Chromium et Firefox, sans `hold.test.ts`, que `E2E_FULL=1`
+  ajoute ; la suite complète (`complet.yml`) prend aussi Firefox ESR.
+  `npm run lint:firefox` : validation de Mozilla, sans erreur ni
+  avertissement. Toute
   fonction qui diffère d'un navigateur à l'autre y ajoute son cas.
 - **Captures** (Playwright, dépendance de développement) : `npm run capture`
   construit la popup (`ng build` en développement, dans `dist/captures`),

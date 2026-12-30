@@ -6,7 +6,8 @@ name: Release
 # l'APK, sans aucun secret. Le brouillon et les fichiers (artefacts de
 # l'exécution) se relisent alors.
 #
-# Le dernier travail attend une approbation : il utilise l'environnement
+# La suite complète (complet.yml) tourne en même temps : sans elle, pas de
+# publication. Le dernier travail attend une approbation : il utilise l'environnement
 # « release ». Une fois approuvé, il signe l'APK, fait signer la version
 # Firefox par Mozilla (note 0096), publie la release (immuable), puis met en
 # ligne la page d'invitation et envoie l'extension au Chrome Web Store (note
@@ -80,6 +81,11 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --verify-tag --title "OldTown $TAG" --generate-notes
 
+  tests:
+    name: Suite complète
+    needs: draft
+    uses: ./.github/workflows/complet.yml
+
   binaries:
     name: Binaires (${{ matrix.name }})
     needs: draft
@@ -99,9 +105,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+      - run: rustup toolchain install
       - name: Compilation
         shell: bash
         run: |
@@ -127,10 +131,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install
       # Le générateur doit avoir exactement la version de la crate
       # wasm-bindgen du Cargo.lock.
       - name: wasm-bindgen-cli
@@ -174,10 +175,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-          targets: aarch64-linux-android,x86_64-linux-android
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
       - name: cargo-ndk
         run: cargo install --locked cargo-ndk
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -192,7 +191,7 @@ jobs:
 
   publish:
     name: Publication (à approuver)
-    needs: [binaries, extension, android]
+    needs: [tests, binaries, extension, android]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
