@@ -184,7 +184,7 @@ function onPush(e: Engine, push: Push): void {
   if (push.type === 'state') void updateMenus(push.state);
   if (push.type === 'item') void during(arrive(e, push.item));
   if (push.type === 'deleted') void clearAll(push.ids);
-  if (push.type === 'delete-refused' && pages.size === 0) void during(deleteRefused(e, push));
+  if (push.type === 'delete-refused') void during(deleteRefused(e, push));
   if (['state', 'item', 'deleted'].includes(push.type)) void updateBadge(e.state());
   if (push.type === 'person-joined') void personJoined(push);
   if (push.type === 'read') void clearRead(e, push.channel, push.until);
@@ -566,9 +566,15 @@ async function deleteRefused(
   e: Engine,
   { user, error, kind }: Extract<Push, { type: 'delete-refused' }>,
 ): Promise<void> {
+  const { page, panel } = await watched();
+  if (page !== undefined || panel !== undefined) return;
   const { admin } = e.state();
-  const name = e.person(user)?.name ?? '';
-  const shown = userError(kind, { place: 'delete', admin, device: 'computer', name }, error);
+  const name = e.person(user)?.name;
+  const shown = userError(
+    kind,
+    { place: 'delete', admin, device: 'computer', ...(name ? { name } : {}) },
+    error,
+  );
   if (shown.text) await problem(shown.text, 'OldTown');
 }
 

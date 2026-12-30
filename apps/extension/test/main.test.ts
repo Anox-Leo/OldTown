@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { type Mock, afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Item, Push, Request, StateView } from '../src/shared/api';
+import { type Item, POPUP_PORT, type Push, type Request, type StateView } from '../src/shared/api';
 
 const engine = vi.hoisted(() => ({
   listeners: [] as ((push: unknown) => void)[],
@@ -25,7 +25,7 @@ vi.mock('../src/background/engine', () => ({
       state: () => engine.state,
       history: async () => engine.history,
       wasErased: (id: string) => engine.erased.has(id),
-      person: () => ({ name: 'Bob' }),
+      person: (user: string) => (user === 'u-bob' ? { name: 'Bob' } : undefined),
       setRecipient: async () => undefined,
       ensureConnected: () => undefined,
       deleteMessages: engine.deleteMessages,
@@ -187,6 +187,26 @@ describe('service worker : messages supprimés', () => {
     });
     await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]?.[1].message).toBe("Bob doit d'abord mettre OldTown à jour.");
+  });
+
+  it('un refus se dit aussi derrière un onglet qu’on ne regarde pas, même sans connaître le nom', async () => {
+    const url = 'chrome-extension://x/options.html';
+    const onDisconnect = event();
+    onConnect.fire({
+      name: POPUP_PORT,
+      sender: { id: 'x', url },
+      onMessage: event(),
+      onDisconnect,
+      postMessage: () => undefined,
+      disconnect: () => undefined,
+    });
+    views = async () => [{ contextType: 'TAB', documentUrl: url, tabId: 7, windowId: 1 }];
+    push({ type: 'delete-refused', user: 'u-inconnu', error: 'non', kind: 'recipient_outdated' });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.[1].message).toBe(
+      "Cette personne doit d'abord mettre OldTown à jour.",
+    );
+    onDisconnect.fire();
   });
 
   it('la popup demande : suppression et réponse arrivent entières au moteur', async () => {
