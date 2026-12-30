@@ -1,17 +1,17 @@
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use ot_core::{DeviceId, Identity, KeyringError, SecretStore, StoreKeyring, Ulid};
-use ot_proto::b64;
+use ot_core::proto::b64;
+use ot_core::{DeviceId, Identity, KeyringError, SecretStore, StoreKeyring};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 const CONFIG: &str = "config.toml";
 const KEY: &str = "device.key";
-const SEEN: &str = "seen.json";
 const OTP_SENT: &str = "otp-sent.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,19 +78,6 @@ impl Home {
         write_atomic(&self.0.join(KEY), text.as_bytes(), true)
     }
 
-    pub fn load_seen(&self) -> Vec<Ulid> {
-        let Ok(text) = fs::read_to_string(self.0.join(SEEN)) else {
-            return Vec::new();
-        };
-        let ids: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
-        ids.iter().filter_map(|s| Ulid::from_string(s).ok()).collect()
-    }
-
-    pub fn save_seen<'a>(&self, seen: impl Iterator<Item = &'a Ulid>) -> Result<()> {
-        let ids: Vec<String> = seen.map(Ulid::to_string).collect();
-        write_atomic(&self.0.join(SEEN), serde_json::to_string(&ids)?.as_bytes(), false)
-    }
-
     pub fn load_otp_sent(&self) -> crate::otp::Sent {
         let text = fs::read_to_string(self.0.join(OTP_SENT)).unwrap_or_default();
         crate::otp::Sent::from_json(&text)
@@ -155,13 +142,9 @@ fn write_atomic(path: &Path, data: &[u8], private: bool) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
     if private {
-        use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    #[cfg(not(unix))]
-    let _ = private;
     let mut file = opts.open(&tmp).with_context(|| format!("écriture de {}", tmp.display()))?;
     file.write_all(data)?;
     file.sync_all()?;
@@ -174,9 +157,8 @@ fn write_atomic(path: &Path, data: &[u8], private: bool) -> Result<()> {
 mod tests {
     use super::*;
     use ot_core::Keyring;
-    use ot_core::names::GROUP;
-    #[cfg(unix)]
-    use ot_core::names::{EXCHANGE_KEY, QUARANTINE, ROSTER};
+    use ot_core::names::{EXCHANGE_KEY, GROUP, QUARANTINE, ROSTER};
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn roundtrip() {
@@ -188,12 +170,7 @@ mod tests {
         let id = Identity::generate();
         home.save_key(&id).unwrap();
         assert_eq!(home.load_key().unwrap().public_key(), id.public_key());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(home.path().join(KEY)).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
+        assert_eq!(mode(&home.path().join(KEY)), 0o600);
 
         let config = Config {
             server_url: "ws://relais:7878".into(),
@@ -208,15 +185,9 @@ mod tests {
         let text = fs::read_to_string(home.path().join(CONFIG)).unwrap();
         assert!(text.contains("role = \"service\""), "{text}");
         assert_eq!(home.load_config().unwrap().unwrap().role, Some(ot_core::Role::Service));
-
-        let seen = [Ulid::from_parts(1, 2), Ulid::from_parts(3, 4)];
-        home.save_seen(seen.iter()).unwrap();
-        assert_eq!(home.load_seen(), seen);
     }
 
-    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
-        use std::os::unix::fs::PermissionsExt;
         fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
@@ -240,7 +211,6 @@ mod tests {
         );
         assert_eq!(keyring.load_group_keys().unwrap().unwrap().current, 1);
 
-        #[cfg(unix)]
         for name in [EXCHANGE_KEY, GROUP, ROSTER, QUARANTINE] {
             assert_eq!(mode(&home.path().join(name)), 0o600, "{name}");
         }
@@ -269,10 +239,10 @@ mod tests {
         for bad in ["", "../x", "a/b", ".cache", "é"] {
             assert!(store.put(bad, b"x").is_err(), "{bad:?}");
         }
-        store.put("seen.json", b"[]").unwrap();
-        assert_eq!(&store.get("seen.json").unwrap().unwrap()[..], b"[]");
-        store.delete("seen.json").unwrap();
-        store.delete("seen.json").unwrap();
-        assert!(store.get("seen.json").unwrap().is_none());
+        store.put("files.json", b"[]").unwrap();
+        assert_eq!(&store.get("files.json").unwrap().unwrap()[..], b"[]");
+        store.delete("files.json").unwrap();
+        store.delete("files.json").unwrap();
+        assert!(store.get("files.json").unwrap().is_none());
     }
 }

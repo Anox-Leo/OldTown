@@ -6,6 +6,7 @@ members = [
     "crates/ot-core",
     "crates/ot-server",
     "crates/ot-cli",
+    "crates/ot-peer",
     "crates/ot-ffi",
     "crates/ot-wasm",
 ]
@@ -21,8 +22,8 @@ rust-version = "1.88"
 ot-proto = { path = "crates/ot-proto" }
 ot-crypto = { path = "crates/ot-crypto" }
 ot-core = { path = "crates/ot-core" }
+ot-peer = { path = "crates/ot-peer" }
 ot-server = { path = "crates/ot-server" }
-ot-ffi = { path = "crates/ot-ffi" }
 
 aead-stream = "0.6"
 anyhow = "1"

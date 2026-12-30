@@ -1,9 +1,8 @@
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { type Server, createServer } from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { Cli, Relay, eventually } from '../test/processes';
+import { Peer, Relay, eventually } from '../test/processes';
 
 export const TEXT = 'Voilà un texte accentué, reçu depuis un téléphone : é è à ç œ.';
 
@@ -56,21 +55,6 @@ function samples(dir: string): Samples {
   return files;
 }
 
-async function relayCodes(cli: Cli, to: string, socket: string, line: object): Promise<void> {
-  const server: Server = createServer((client) => {
-    for (const l of [{ type: 'hello', protocol: 1, daemon: 'e2e', code_ttl: 600 }, line])
-      client.write(`${JSON.stringify(l)}\n`);
-  });
-  await new Promise<void>((resolve) => server.listen(socket, resolve));
-  const bridge = cli.spawn('otp-bridge', '--to', to, '--socket', socket);
-  try {
-    await eventually('code relayé', () => /exemple\.net envoyé/.test(bridge.out()) || undefined);
-  } finally {
-    bridge.stop();
-    server.close();
-  }
-}
-
 interface Message {
   body?: string;
   name?: string;
@@ -79,14 +63,14 @@ interface Message {
   to_user?: string;
 }
 
-function correspondent(cli: Cli, to: '--to' | '--to-user'): Correspondent {
+function correspondent(peer: Peer, to: '--to' | '--to-user'): Correspondent {
   return {
-    approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
-    send: async (name, text) => void (await cli.run('send', to, name, text)),
-    sendFile: async (name, file) => void (await cli.run('send', to, name, '--file', file)),
+    approve: async (offer) => void (await peer.run('sponsor', offer)),
+    send: async (name, text) => void (await peer.run('send', to, name, text)),
+    sendFile: async (name, file) => void (await peer.run('send', to, name, '--file', file)),
     listen: async () => {
-      const dir = mkdtempSync(path.join(cli.home, 'recus-'));
-      const { messages, ready, stop } = cli.listen('--download-dir', dir);
+      const dir = mkdtempSync(path.join(peer.home, 'recus-'));
+      const { messages, ready, stop } = peer.listen('--download-dir', dir);
       await ready;
       return {
         heard: () =>
@@ -107,12 +91,12 @@ function correspondent(cli: Cli, to: '--to' | '--to-user'): Correspondent {
 }
 
 async function listening<T>(
-  cli: Cli,
+  peer: Peer,
   act: () => Promise<void>,
   heard: (messages: Record<string, unknown>[], dir: string) => T | undefined,
 ): Promise<T> {
-  const dir = path.join(cli.home, 'recus');
-  const listen = cli.listen('--download-dir', dir);
+  const dir = path.join(peer.home, 'recus');
+  const listen = peer.listen('--download-dir', dir);
   try {
     await listen.ready;
     await act();
@@ -124,11 +108,11 @@ async function listening<T>(
 
 export async function startPhone(): Promise<Phone> {
   const relay = await Relay.start();
-  const cli = new Cli(relay, 'telephone');
-  await cli.setupGroup();
+  const peer = new Peer(relay, 'telephone');
+  await peer.setupGroup();
   let administers = false;
   return {
-    ...correspondent(cli, '--to'),
+    ...correspondent(peer, '--to'),
     relayUrl: relay.url,
     samples: samples(relay.dir),
     file: (name, content) => {
@@ -142,48 +126,46 @@ export async function startPhone(): Promise<Phone> {
       db.close();
     },
     relayFrozen: (act) => relay.frozen(act),
-    sendCode: (to, code, verified) =>
-      relayCodes(cli, to, path.join(relay.dir, `${code}.sock`), {
-        type: 'otp',
-        id: `e2e-${code}`,
+    sendCode: async (to, code, verified) => {
+      const otp = {
         code,
         display: code,
-        confidence: 0.9,
-        sender: { name: 'Exemple', domain: 'exemple.net' },
+        sender_name: 'Exemple',
+        sender_domain: 'exemple.net',
         sender_verified: verified,
-        expires_at: new Date(Date.now() + 600_000).toISOString(),
-      }),
+        expires_at: Math.floor(Date.now() / 1000) + 600,
+      };
+      await peer.run('send-code', to, JSON.stringify(otp));
+    },
     receivedText: (text, act) =>
-      listening(cli, act, (messages) => messages.some((m) => m['body'] === text) || undefined).then(
-        () => undefined,
-      ),
+      listening(
+        peer,
+        act,
+        (messages) => messages.some((m) => m['body'] === text) || undefined,
+      ).then(() => undefined),
     receivedFile: (name, act) =>
-      listening(cli, act, (messages, dir) => {
+      listening(peer, act, (messages, dir) => {
         const file = path.join(dir, name);
         const announced = messages.some((m) => JSON.stringify(m).includes(name));
         return announced && existsSync(file) ? readFileSync(file) : undefined;
       }),
     pairComputer: async () => {
-      const { code, done } = await cli.pairNew();
-      const computer = new Cli(relay, 'ordinateur');
-      await computer.run('pair', 'join', code, '--server', relay.url, '--name', 'ordinateur');
+      const { line: code, done } = await peer.announce('pair');
+      const computer = new Peer(relay, 'ordinateur');
+      await computer.run('join', code, relay.url, 'ordinateur');
       await done;
       return correspondent(computer, '--to');
     },
     invite: async (name) => {
       if (!administers) {
         await relay.renameUser('owner', OWNER);
-        await cli.run('admin', 'init');
+        await peer.run('admin-init');
         administers = true;
       }
-      const invitation = cli.spawn('admin', 'invite', name, '--link', OWNER);
-      const link = await eventually(
-        'lien d’invitation',
-        () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invitation.out())?.[1],
-      );
-      const person = new Cli(relay, name.toLowerCase());
-      await person.run('invite', 'join', link, '--name', `appareil de ${name}`);
-      await invitation.done;
+      const { line: link, done } = await peer.announce('invite', name, OWNER);
+      const person = new Peer(relay, name.toLowerCase());
+      await person.run('join-invite', link, `appareil de ${name}`);
+      await done;
       return correspondent(person, '--to-user');
     },
     dispose: () => relay.dispose(),

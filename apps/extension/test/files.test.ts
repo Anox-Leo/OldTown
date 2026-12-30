@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Engine, NO_RECIPIENT, NO_RELAY_ACCESS, keepThumbs } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
-import { Cli, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
+import { Peer, MemFiles, MemoryKV, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 const TRANSFER = { chunkSize: 64 * 1024, retryInitial: 20, retryMax: 200 };
@@ -24,9 +24,9 @@ function sample(len: number): Uint8Array {
   return out;
 }
 
-describe('fichiers entre l’extension et la CLI', () => {
+describe('fichiers entre l’extension et le téléphone', () => {
   let relay: Relay;
-  let phone: Cli;
+  let phone: Peer;
   let engine: Engine;
   const phoneId = () =>
     engine.state().group?.members.find((m) => m.name === 'telephone')?.device_id ?? '';
@@ -47,12 +47,12 @@ describe('fichiers entre l’extension et la CLI', () => {
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    phone = new Cli(relay, 'telephone');
+    phone = new Peer(relay, 'telephone');
     await phone.setupGroup();
     engine = await open();
     const state = await engine.setupOffer(relay.url, 'chrome');
     if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
-    await phone.run('pair', 'sponsor', state.pending.text);
+    await phone.run('sponsor', state.pending.text);
     await eventually('groupe adopté', () => engine.state().phase === 'ready' || undefined);
   });
 
@@ -87,7 +87,7 @@ describe('fichiers entre l’extension et la CLI', () => {
         size: 700_000,
       });
       const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-dl-'));
-      await phone.run('download', String(announced['blob_id']), '--to', dir);
+      await phone.run('download', String(announced['blob_id']), dir);
       expect(Buffer.compare(readFileSync(path.join(dir, 'rapport.pdf')), data)).toBe(0);
     } finally {
       listen.stop();
@@ -126,7 +126,7 @@ describe('fichiers entre l’extension et la CLI', () => {
         'notes.txt',
       ]);
       const dir = mkdtempSync(path.join(tmpdir(), 'ot-ext-post-'));
-      await phone.run('download', String(got[2]?.['blob_id']), '--to', dir);
+      await phone.run('download', String(got[2]?.['blob_id']), dir);
       expect(Buffer.compare(readFileSync(path.join(dir, 'notes.txt')), b)).toBe(0);
     } finally {
       listen.stop();

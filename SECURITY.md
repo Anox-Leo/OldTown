@@ -18,7 +18,7 @@ vulnerability*), not a public issue.
 | The network between a device and the relay | Nothing useful: TLS (`wss`, HTTPS), and the content is end-to-end encrypted anyway. A TLS-intercepting proxy sees frames and metadata, never content. |
 | The relay, or whoever reads its database | See metadata: device names and public keys, who writes to whom, when, sizes (files to the nearest 1 MiB chunk). Not read, alter, replay under another id, redirect or forge a message (associated data, member signatures). For files: neither name, type nor content; an altered, moved, removed or added chunk is rejected. |
 | A malicious relay during pairing | Refuse the pairing, not hijack it: without the one-time secret of the code or QR (128 bits) it can neither read the request nor forge the answer. |
-| A relay adding a device of its own | Make it appear in `ot devices` (flagged "outside the group"); it receives nothing readable and its messages are rejected. |
+| A relay adding a device of its own | Nothing useful: it receives nothing readable and its messages are rejected. |
 | Anyone who can reach the relay | Open at most 16 unauthenticated connections per IP (256 in total), 10 s each; fail authentication, try pairing tokens (80 bits, 10 minutes, single use) or sign file requests badly 30 times in a row, then once every 10 s, before being refused. |
 | A device of my group | Read and write like my other devices, add a device, rotate the group key: a group serves one person. |
 | Another person on the same relay | Read and write in their own group; write to the people they are linked to and see their names, profile photos, reachable devices and presence. Not read my group, invite, link or see anyone else: the relay refuses (`forbidden`, `not_allowed`). |
@@ -145,8 +145,6 @@ vulnerability*), not a public issue.
   WebCrypto.
 - The host running otp-relay holds a mailbox app password, which grants
   full access to the mailbox, not just to codes.
-- An `ot otp-bridge` sending to my devices (`--to`) holds my group key; as a
-  service (`--to-user`) it holds none.
 - The admin is trusted for names and links: a person's name is the one the
   admin signed, and the relay host sees who is linked to whom.
 - An invitation sent by SMS or chat can be read by the operator until it is

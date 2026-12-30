@@ -406,7 +406,7 @@ describe(`réponse, ${family}`, () => {
 
   const quote = () => ({ msgId: asked.msgId, from: asked.from, excerpt: asked.body });
 
-  it('la réponse porte la citation, qui mène au message ; la CLI reçoit le texte seul', async () => {
+  it('la réponse porte la citation, qui mène au message ; un appareil sans citations reçoit le texte seul', async () => {
     await hearing([toBob], async (there) => {
       await session.openPopupOn('Bob');
       await session.replyTo('popup', asked);

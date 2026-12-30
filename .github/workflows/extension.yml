@@ -84,7 +84,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/extension/package-lock.json
       - name: Relais et CLI du parcours
-        run: cargo build --locked -p ot-server -p ot-cli
+        run: cargo build --locked -p ot-server -p ot-peer
       - name: Paquets
         working-directory: apps/extension
         run: |
@@ -110,9 +110,9 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: relais-et-cli
+          name: relais-et-telephone
           path: |
-            target/debug/ot
+            target/debug/ot-peer
             target/debug/ot-server
           retention-days: 1
 
@@ -182,9 +182,9 @@ jobs:
           path: apps/extension/dist/${{ matrix.name == 'Chromium' && 'extension' || 'firefox' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: relais-et-cli
+          name: relais-et-telephone
           path: target/debug
-      - run: chmod +x target/debug/ot target/debug/ot-server
+      - run: chmod +x target/debug/ot-peer target/debug/ot-server
       - name: npm ci
         working-directory: apps/extension
         run: npm ci

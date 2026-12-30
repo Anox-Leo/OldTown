@@ -1,101 +1,20 @@
-use std::io::{IsTerminal, Read};
-use std::time::Duration;
+use anyhow::{Result, bail};
+use ot_core::{Person, UserId};
 
-use anyhow::{Context, Result, anyhow, bail};
-use ot_core::proto::{AdminUser, DeviceKind, UserState};
-use ot_core::{
-    Client, DeviceId, DeviceProfile, DeviceSettings, Event, Events, Identity, InviteCode,
-    InviteUri, Person, Role, Target, TlsRoots, UserId,
-};
-use time::UtcOffset;
-use time::macros::format_description;
-
-use crate::files::{Config, Home};
-use crate::{
-    AdminCommand, COMMAND_TIMEOUT, LinkCommand, OnOff, ServiceCommand, connected, print_qr,
-    registered, start, within,
-};
-
-const JOIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-
-pub fn role_name(role: Role) -> &'static str {
-    match role {
-        Role::Admin => "admin",
-        Role::Member => "membre",
-        Role::Service => "service",
+pub fn find<'a>(people: &'a [Person], name: &str) -> Result<&'a Person> {
+    if people.is_empty() {
+        bail!(
+            "annuaire vide : ajouter d'abord cette machine à un service \
+             (`ot pair join --qr --service`)"
+        );
     }
-}
-
-fn kind_name(kind: Option<DeviceKind>) -> &'static str {
-    match kind {
-        Some(DeviceKind::Phone) => "téléphone",
-        Some(DeviceKind::Tablet) => "tablette",
-        Some(DeviceKind::Laptop) => "portable",
-        Some(DeviceKind::Desktop) => "ordinateur",
-        Some(DeviceKind::Browser) => "navigateur",
-        Some(DeviceKind::Cli) => "ligne de commande",
-        Some(DeviceKind::Unknown) | None => "appareil",
-    }
-}
-
-pub fn profile(d: &DeviceProfile) -> String {
-    let mut parts = vec![kind_name(d.kind)];
-    if d.default {
-        parts.push("par défaut");
-    }
-    if !d.reachable {
-        parts.push("injoignable");
-    }
-    if !d.up_to_date {
-        parts.push("pas à jour");
-    }
-    parts.push(if d.online { "en ligne" } else { "hors ligne" });
-    parts.join(", ")
-}
-
-fn pick<'a, T>(
-    items: &'a [T],
-    name: &str,
-    what: &str,
-    id: impl Fn(&T) -> String,
-    label: impl Fn(&T) -> String,
-) -> Result<&'a T> {
-    let name = name.trim();
-    if let Some(item) = items.iter().find(|i| id(i) == name) {
-        return Ok(item);
-    }
-    let found: Vec<&T> = items.iter().filter(|i| label(i) == name).collect();
-    match found.as_slice() {
-        [one] => Ok(one),
-        [] => {
-            let names: Vec<String> = items.iter().map(&label).collect();
-            if names.is_empty() {
-                bail!("{what} introuvable : {name}")
-            }
-            bail!("{what} introuvable : {name} (choix : {})", names.join(", "))
-        }
-        many => {
-            let ids: Vec<String> = many.iter().map(|i| id(i)).collect();
-            bail!("{what} : nom ambigu, {name} ; préciser l'identifiant ({})", ids.join(", "))
-        }
-    }
-}
-
-pub fn find_person<'a>(people: &'a [Person], name: &str) -> Result<&'a Person> {
-    pick(people, name, "personne", |p| p.id.to_string(), |p| p.name.clone())
-}
-
-fn find_user<'a>(users: &'a [AdminUser], name: &str) -> Result<&'a AdminUser> {
-    let live: Vec<AdminUser> =
-        users.iter().filter(|u| u.state != UserState::Revoked).cloned().collect();
-    let found = pick(&live, name, "personne", |u| u.id.to_string(), |u| u.name.clone())?;
-    users.iter().find(|u| u.id == found.id).context("personne disparue")
+    pick(people, name, |p| p.id.as_str(), |p| &p.name)
 }
 
 pub fn otp_recipients(people: &[Person], names: &[String]) -> Vec<UserId> {
     let mut users = Vec::new();
     for name in names {
-        match find_person(people, name) {
+        match find(people, name) {
             Ok(p) if p.muted => eprintln!("{} a coupé ce service : sautée", p.id),
             Ok(p) if !p.devices.iter().any(|d| d.reachable && d.up_to_date) => {
                 eprintln!("{} n'a aucun appareil joignable et à jour : sautée", p.id)
@@ -108,509 +27,43 @@ pub fn otp_recipients(people: &[Person], names: &[String]) -> Vec<UserId> {
     users
 }
 
-fn me<'a>(people: &'a [Person], device: &DeviceId) -> Option<&'a Person> {
-    people.iter().find(|p| p.roster.contains(device))
-}
-
-async fn directory(client: &Client) -> Result<Vec<Person>> {
-    let people = within(client.fresh_directory()).await?;
-    if people.is_empty() {
-        bail!(
-            "annuaire vide : cet appareil n'a pas d'annuaire (installation à une personne, ou \
-             `ot admin init` pas encore fait sur l'appareil de l'admin)"
-        );
-    }
-    Ok(people)
-}
-
-pub(crate) async fn target(client: &Client, user: &str) -> Result<UserId> {
-    let people = directory(client).await?;
-    Ok(find_person(&people, user)?.id.clone())
-}
-
-pub async fn send_to_user(home: &Home, text: Vec<String>, user: &str) -> Result<()> {
-    let body = if text.is_empty() {
-        if std::io::stdin().is_terminal() {
-            bail!("rien à envoyer : donner un texte ou passer par l'entrée standard");
-        }
-        let mut s = String::new();
-        std::io::stdin().read_to_string(&mut s)?;
-        s.trim_end_matches('\n').to_owned()
-    } else {
-        text.join(" ")
-    };
-    if body.is_empty() {
-        bail!("texte vide");
-    }
-    let content = ot_core::classify(&body);
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let user = target(&client, user).await?;
-        within(client.send_to(Target::Person { user }, &content)).await
-    }
-    .await;
-    client.shutdown().await;
-    eprintln!("envoyé ({})", res?.msg_id);
-    Ok(())
-}
-
-pub async fn users(home: &Home) -> Result<()> {
-    let (_, me_id) = registered(home)?;
-    let (client, mut events) = start(home)?;
-    let people = async {
-        connected(&mut events).await?;
-        directory(&client).await
-    }
-    .await;
-    client.shutdown().await;
-    let people = people?;
-    let mine = me(&people, &me_id).map(|p| p.id.clone());
-    for p in &people {
-        let role = match p.role {
-            Role::Member => String::new(),
-            r => format!(" ({})", role_name(r)),
-        };
-        let you = if Some(&p.id) == mine.as_ref() { "  (moi)" } else { "" };
-        let muted = if p.muted { "  coupé" } else { "" };
-        println!("{}{role}  {}{you}{muted}", p.name, p.id);
-        for d in &p.devices {
-            let this = if d.id == me_id { "  (cet appareil)" } else { "" };
-            println!("  {:<16} {}  {}{this}", d.name, d.id, profile(d));
-        }
-    }
-    Ok(())
-}
-
-pub async fn mute(home: &Home, service: &str, state: OnOff) -> Result<()> {
-    let muted = matches!(state, OnOff::On);
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let people = directory(&client).await?;
-        let p = find_person(&people, service)?;
-        if p.role != Role::Service {
-            bail!("{} n'est pas un service", p.name);
-        }
-        within(client.mute_service(&p.id, muted)).await?;
-        anyhow::Ok(p.name.clone())
-    }
-    .await;
-    client.shutdown().await;
-    let name = res?;
-    if muted {
-        println!("{name} coupé : ses envois ne vous arrivent plus.");
-    } else {
-        println!("{name} rouvert.");
-    }
-    Ok(())
-}
-
-async fn find_device(client: &Client, name: &str) -> Result<DeviceId> {
-    let members = within(client.group()).await?.map(|g| g.members).unwrap_or_default();
-    let mine = pick(&members, name, "appareil", |m| m.device_id.to_string(), |m| m.name.clone());
-    if let Ok(m) = &mine {
-        return Ok(m.device_id.clone());
-    }
-    let Ok(users) = within(client.users()).await else {
-        return mine.map(|m| m.device_id.clone());
-    };
-    let all: Vec<(String, DeviceId)> = users
-        .iter()
-        .filter(|u| u.state != UserState::Revoked)
-        .flat_map(|u| u.devices.iter().map(|d| (d.name.clone(), d.id.clone())))
-        .collect();
-    let found = pick(&all, name, "appareil", |d| d.1.to_string(), |d| d.0.clone())?;
-    Ok(found.1.clone())
-}
-
-async fn update(home: &Home, device: &str, settings: DeviceSettings) -> Result<()> {
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let id = find_device(&client, device).await?;
-        within(client.update_device(&id, settings)).await?;
-        anyhow::Ok(id)
-    }
-    .await;
-    client.shutdown().await;
-    eprintln!("profil de {} mis à jour", res?);
-    Ok(())
-}
-
-pub async fn device_kind(home: &Home, device: &str, kind: &str) -> Result<()> {
-    let kind =
-        kind.parse::<DeviceKind>().ok().filter(|k| *k != DeviceKind::Unknown).ok_or_else(|| {
-            anyhow!("nature inconnue : {kind} (phone, tablet, laptop, desktop, browser, cli)")
-        })?;
-    update(home, device, DeviceSettings { kind: Some(kind), ..DeviceSettings::default() }).await
-}
-
-pub async fn device_rename(home: &Home, device: &str, name: &str) -> Result<()> {
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let id = find_device(&client, device).await?;
-        tokio::time::timeout(COMMAND_TIMEOUT * 4, client.rename_device(&id, name))
-            .await
-            .context("pas de réponse du relais")??;
-        anyhow::Ok(id)
-    }
-    .await;
-    client.shutdown().await;
-    println!("{} s'appelle maintenant « {name} »", res?);
-    Ok(())
-}
-
-pub async fn device_principal(home: &Home, device: &str) -> Result<()> {
-    update(home, device, DeviceSettings { default: Some(true), ..DeviceSettings::default() }).await
-}
-
-pub async fn device_reachable(home: &Home, device: &str, state: OnOff) -> Result<()> {
-    let on = matches!(state, OnOff::On);
-    update(home, device, DeviceSettings { reachable: Some(on), ..DeviceSettings::default() }).await
-}
-
-pub async fn device_revoke(home: &Home, device: &str) -> Result<()> {
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        let id = find_device(&client, device).await?;
-        if &id == client.device_id() {
-            bail!("impossible de retirer cet appareil depuis lui-même");
-        }
-        tokio::time::timeout(COMMAND_TIMEOUT * 4, client.remove_device(&id))
-            .await
-            .context("pas de réponse du relais")??;
-        anyhow::Ok(id)
-    }
-    .await;
-    client.shutdown().await;
-    let id = res?;
-    println!("{id} retiré : il ne lit plus les messages suivants et le relais l'a révoqué.");
-    Ok(())
-}
-
-pub async fn invite_join(
-    home: &Home,
-    code: &str,
+fn pick<'a, T>(
+    items: &'a [T],
     name: &str,
-    server: Option<String>,
-    force: bool,
-) -> Result<()> {
-    if let Some(Config { device_id: Some(id), .. }) = home.load_config()?
-        && !force
-    {
-        bail!("cet appareil est déjà enregistré ({id}) ; --force pour repartir de zéro");
+    id: impl Fn(&T) -> &str,
+    label: impl Fn(&T) -> &str,
+) -> Result<&'a T> {
+    let name = name.trim();
+    if let Some(item) = items.iter().find(|i| id(i) == name) {
+        return Ok(item);
     }
-    let name = name.trim().to_owned();
-    if !ot_core::valid_device_name(&name) {
-        bail!("nom invalide : 1 à 64 caractères imprimables");
-    }
-    let (server, code, host) = if let Some(uri) = InviteUri::find(code)? {
-        (server.unwrap_or(uri.server_url), uri.code, uri.host)
-    } else if code.contains("://") {
-        bail!("lien d'invitation incomplet : le copier en entier, entre apostrophes");
-    } else {
-        let server = server.context("--server est requis avec un code ot2-… (pas avec un lien)")?;
-        (server, code.trim().to_owned(), None)
-    };
-    let parsed = InviteCode::parse(&code).map_err(|e| anyhow!("code d'invitation : {e}"))?;
-    let identity = Identity::generate();
-    let redeemed =
-        ot_core::redeem_invite(&server, &TlsRoots::default(), &identity, &name, &parsed).await?;
-
-    home.reset_group()?;
-    home.save_key(&identity)?;
-    home.save_config(&Config {
-        server_url: server,
-        device_name: name.clone(),
-        device_id: Some(redeemed.device_id.clone()),
-        role: None,
-    })?;
-    ot_core::ensure_exchange_key(&home.keyring())?;
-    ot_core::save_pending_invite(&home.keyring(), &parsed, &redeemed, &name, host.as_deref())?;
-    println!("Appareil « {name} » enregistré ({}).", redeemed.device_id);
-    println!("Demande envoyée à l'admin ; en attente de sa certification…");
-
-    let (client, mut events) = start(home)?;
-    let joined = tokio::time::timeout(JOIN_TIMEOUT, joined(&mut events)).await;
-    let res = match joined {
-        Ok(Ok(user)) => {
-            let me_id = redeemed.device_id.clone();
-            let visible = async {
-                loop {
-                    let people = client.directory().await.unwrap_or_default();
-                    if me(&people, &me_id).is_some() {
-                        return;
-                    }
-                    if !wait_directory(&mut events).await {
-                        return;
-                    }
-                }
-            };
-            if tokio::time::timeout(COMMAND_TIMEOUT, visible).await.is_err() {
-                eprintln!("⚠ mon journal sera publié au prochain lancement");
-            }
-            Ok(user)
+    let found: Vec<&T> = items.iter().filter(|i| label(i) == name).collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => {
+            let names: Vec<&str> = items.iter().map(&label).collect();
+            bail!("personne introuvable : {name} (choix : {})", names.join(", "))
         }
-        Ok(Err(e)) => Err(e),
-        Err(_) => Err(anyhow!(
-            "pas encore de réponse de l'admin : l'invitation reste en attente ; un prochain \
-             `ot listen` ici la terminera"
-        )),
-    };
-    client.shutdown().await;
-    let user = res?;
-    println!("Personne certifiée ({user}) : bienvenue.");
-    println!("Voir qui je peux joindre : ot users");
-    Ok(())
-}
-
-async fn joined(events: &mut Events) -> Result<UserId> {
-    loop {
-        match events.next().await {
-            Some(Event::Joined { user, .. }) => return Ok(user),
-            Some(Event::InviteFailed { reason }) => bail!("invitation refusée : {reason}"),
-            Some(Event::AuthFailed { message, .. }) => {
-                eprintln!("authentification refusée : {message}")
-            }
-            Some(Event::DirectoryRejected { user, reason }) => {
-                eprintln!("⚠ annuaire : {user} refusé : {reason}")
-            }
-            Some(Event::KeyringError { message }) => eprintln!("⚠ {message}"),
-            Some(_) => {}
-            None => bail!("client arrêté"),
+        many => {
+            let ids: Vec<&str> = many.iter().map(|i| id(i)).collect();
+            bail!("nom ambigu, {name} ; préciser l'identifiant ({})", ids.join(", "))
         }
     }
-}
-
-async fn wait_directory(events: &mut Events) -> bool {
-    loop {
-        match events.next().await {
-            Some(Event::DirectoryChanged) => return true,
-            Some(_) => {}
-            None => return false,
-        }
-    }
-}
-
-pub async fn admin(home: &Home, cmd: AdminCommand, offset: UtcOffset) -> Result<()> {
-    let (client, mut events) = start(home)?;
-    let res = async {
-        connected(&mut events).await?;
-        match cmd {
-            AdminCommand::Init => admin_init(&client).await,
-            AdminCommand::Invite { name, links, qr } => {
-                invite(&client, &mut events, Some((&name, links)), None, qr, offset).await
-            }
-            AdminCommand::Reinvite { person, qr } => {
-                invite(&client, &mut events, None, Some(&person), qr, offset).await
-            }
-            AdminCommand::Users => admin_users(&client).await,
-            AdminCommand::Link(LinkCommand::Add { from, to }) => {
-                link(&client, &from, &to, true).await
-            }
-            AdminCommand::Link(LinkCommand::Remove { from, to }) => {
-                link(&client, &from, &to, false).await
-            }
-            AdminCommand::Revoke { person } => {
-                let users = within(client.users()).await?;
-                let u = find_user(&users, &person)?;
-                within(client.revoke_user(&u.id)).await?;
-                println!("{} révoquée : appareils, liens et certificat retirés.", u.name);
-                Ok(())
-            }
-            AdminCommand::Rename { person, name } => {
-                let users = within(client.users()).await?;
-                let u = find_user(&users, &person)?;
-                within(client.rename_user(&u.id, &name)).await?;
-                println!("{} s'appelle maintenant {}.", u.name, name.trim());
-                Ok(())
-            }
-            AdminCommand::Service(ServiceCommand::Add { service, qr }) => {
-                let added = tokio::time::timeout(
-                    COMMAND_TIMEOUT * 4,
-                    client.add_service_device(&service, &qr),
-                )
-                .await
-                .context("pas de réponse du relais")??;
-                if added.created {
-                    println!("Service « {} » créé ({}).", service.trim(), added.user);
-                }
-                println!(
-                    "Appareil « {} » ({}) ajouté au service ; liens à poser : \
-                     ot admin link add '{}' <personne>",
-                    added.device_name,
-                    added.device_id,
-                    service.trim()
-                );
-                Ok(())
-            }
-        }
-    }
-    .await;
-    client.shutdown().await;
-    res
-}
-
-async fn admin_init(client: &Client) -> Result<()> {
-    let admin = within(client.admin_init()).await.map_err(|e| {
-        anyhow!("{e}\nSeul un appareil du groupe de l'admin (la personne migrée) le peut.")
-    })?;
-    println!("Annuaire ouvert : personne admin {admin}.");
-    println!("Inviter quelqu'un : ot admin invite <nom> --link <personne>");
-    Ok(())
-}
-
-async fn invite(
-    client: &Client,
-    events: &mut Events,
-    new: Option<(&str, Vec<String>)>,
-    again: Option<&str>,
-    qr: bool,
-    offset: UtcOffset,
-) -> Result<()> {
-    let users = within(client.users()).await?;
-    let invitation = match (new, again) {
-        (Some((name, links)), _) => {
-            let links = links
-                .iter()
-                .map(|l| find_user(&users, l).map(|u| u.id.clone()))
-                .collect::<Result<Vec<_>>>()?;
-            within(client.invite(name, links)).await?
-        }
-        (None, Some(person)) => {
-            let u = find_user(&users, person)?;
-            within(client.reinvite(&u.id)).await?
-        }
-        (None, None) => bail!("rien à inviter"),
-    };
-    let until = invitation
-        .expires_at
-        .to_offset(offset)
-        .format(&format_description!("[year]-[month]-[day] [hour]:[minute]"))?;
-    println!("Invitation valable jusqu'au {until}, une seule fois. Elle contient un secret : la");
-    println!("transmettre à cette personne seule, par un canal de confiance.");
-    println!();
-    println!("  {}", invitation.link);
-    println!();
-    println!("Sur son ordinateur :");
-    println!("  ot invite join '{}' --name <nom de l'appareil>", invitation.link);
-    if qr {
-        println!();
-        println!("Ou ce QR code :");
-        print_qr(&invitation.link)?;
-    }
-    println!();
-    println!("En attente de sa demande (Ctrl-C : l'invitation reste valable, un prochain");
-    println!("`ot listen` ici la certifiera)…");
-
-    let wait = async {
-        loop {
-            match events.next().await {
-                Some(Event::PersonJoined { user, name, device_name })
-                    if user == invitation.user =>
-                {
-                    return Ok((name, device_name));
-                }
-                Some(Event::InviteFailed { reason }) => eprintln!("⚠ invitation : {reason}"),
-                Some(Event::Disconnected { reason }) => {
-                    eprintln!("déconnecté : {reason} ; nouvel essai…")
-                }
-                Some(_) => {}
-                None => bail!("client arrêté"),
-            }
-        }
-    };
-    let (name, device_name) = tokio::select! {
-        r = wait => r?,
-        _ = tokio::signal::ctrl_c() => {
-            eprintln!("attente interrompue : l'invitation reste valable");
-            return Ok(());
-        }
-    };
-    println!("« {name} » a rejoint OldTown avec « {device_name} ».");
-    Ok(())
-}
-
-async fn admin_users(client: &Client) -> Result<()> {
-    let users = within(client.users()).await?;
-    let fmt = format_description!("[year]-[month]-[day] [hour]:[minute]");
-    let name_of = |id: &UserId| {
-        users.iter().find(|u| &u.id == id).map_or_else(|| id.to_string(), |u| u.name.clone())
-    };
-    for u in &users {
-        let state = match u.state {
-            UserState::Active => "",
-            UserState::Pending => "  en attente",
-            UserState::Revoked => "  révoquée",
-        };
-        println!("{} ({})  {}{state}", u.name, role_name(u.role), u.id);
-        for d in &u.devices {
-            let seen = if d.online {
-                "en ligne".to_owned()
-            } else {
-                d.last_seen_at
-                    .and_then(|ms| {
-                        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
-                            .ok()
-                    })
-                    .and_then(|t| t.format(&fmt).ok())
-                    .map_or_else(|| "hors ligne".to_owned(), |t| format!("vu le {t}"))
-            };
-            let mut flags = vec![kind_name(d.kind)];
-            if d.default {
-                flags.push("par défaut");
-            }
-            if !d.reachable {
-                flags.push("injoignable");
-            }
-            println!("  {:<16} {}  {}, {seen}", d.name, d.id, flags.join(", "));
-        }
-        if !u.links.is_empty() {
-            let links: Vec<String> = u.links.iter().map(&name_of).collect();
-            println!("  → {}", links.join(", "));
-        }
-        if !u.muted.is_empty() {
-            let muted: Vec<String> = u.muted.iter().map(&name_of).collect();
-            println!("  coupé : {}", muted.join(", "));
-        }
-    }
-    Ok(())
-}
-
-async fn link(client: &Client, from: &str, to: &str, allowed: bool) -> Result<()> {
-    let users = within(client.users()).await?;
-    let (a, b) = (find_user(&users, from)?, find_user(&users, to)?);
-    within(client.link_set(&a.id, &b.id, allowed)).await?;
-    let arrow = if a.role == Role::Service || b.role == Role::Service { "→" } else { "↔" };
-    let what = if allowed { "posé" } else { "retiré" };
-    println!("Lien {} {arrow} {} {what}.", a.name, b.name);
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn names(items: &[(&str, &str)]) -> Vec<(String, String)> {
-        items.iter().map(|(id, n)| ((*id).to_owned(), (*n).to_owned())).collect()
-    }
-
-    fn find<'a>(items: &'a [(String, String)], name: &str) -> Result<&'a (String, String)> {
-        pick(items, name, "personne", |i| i.0.clone(), |i| i.1.clone())
-    }
-
     #[test]
     fn names_resolve_by_id_then_unique_name() {
-        let items = names(&[("usr_1", "Bob"), ("usr_2", "Carol"), ("usr_3", "Carol")]);
-        assert_eq!(find(&items, "Bob").unwrap().0, "usr_1");
-        assert_eq!(find(&items, " usr_3 ").unwrap().0, "usr_3");
-        let err = find(&items, "Carol").unwrap_err().to_string();
+        let items = [("usr_1", "Bob"), ("usr_2", "Carol"), ("usr_3", "Carol")];
+        let find = |name| pick(&items, name, |i| i.0, |i| i.1);
+        assert_eq!(find("Bob").unwrap().0, "usr_1");
+        assert_eq!(find(" usr_3 ").unwrap().0, "usr_3");
+        let err = find("Carol").unwrap_err().to_string();
         assert!(err.contains("nom ambigu") && err.contains("usr_2, usr_3"), "{err}");
-        let err = find(&items, "Dave").unwrap_err().to_string();
+        let err = find("Dave").unwrap_err().to_string();
         assert!(err.contains("introuvable") && err.contains("Bob, Carol, Carol"), "{err}");
-        assert!(find(&[], "Dave").unwrap_err().to_string().ends_with("introuvable : Dave"));
     }
 }

@@ -4,6 +4,7 @@ use ot_proto::{
     AdminDevice, AdminUser, BlobId, DeviceId, DeviceKind, DirectoryDevice, DirectoryUser, Feature,
     Known, LogEntry, MAX_FEATURES, MAX_SIGNED_BYTES, Role, SignedBlob, UserId, UserState,
 };
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 use crate::store::{
@@ -162,6 +163,11 @@ impl Store {
         let id = admin_id(&mut conn).await?;
         drop(conn);
         self.user(&id).await?.ok_or_else(|| StoreError::UnknownUser("admin".into()))
+    }
+
+    pub async fn network(&self) -> Result<Option<String>> {
+        let cert = self.admin().await?.cert;
+        Ok(cert.map(|c| Sha256::digest(&c.data)[..16].iter().map(|b| format!("{b:02x}")).collect()))
     }
 
     pub async fn peer(&self, device: &DeviceId) -> Result<Option<Peer>> {

@@ -1,8 +1,8 @@
 # OldTown
 
 Send texts, links and files between your own devices (Android phone,
-Chromium-based browser on any computer, a terminal) through a relay you host
-yourself. Everything is end-to-end encrypted under a key that only your
+Chromium-based browser on any computer) through a relay you host yourself.
+Everything is end-to-end encrypted under a key that only your
 devices hold: the relay stores and forwards ciphertext and never sees the
 content. Optionally, the same relay serves people you invite: each keeps
 their own key, and writes only to the people they are linked to.
@@ -130,6 +130,9 @@ losing every admin device, `ot-server admin reset`.
 
 ### 2. First device: the command line
 
+`ot` creates the group, then hands over to the phone. Run it on your own
+computer rather than on the relay, which must never hold a key.
+
 ```sh
 cargo install --locked --git https://github.com/Anox-Leo/OldTown ot-cli   # installs `ot`
 ot init --server wss://relay.example.org --name laptop                    # prints a public key
@@ -139,8 +142,7 @@ ot group init                                                              # cre
 ```
 
 On Linux, without Rust: `ot` is in the relay's archive of the
-[latest release](https://github.com/Anox-Leo/OldTown/releases/latest). Run it
-on your own computer rather than on the relay, which must never hold a key.
+[latest release](https://github.com/Anox-Leo/OldTown/releases/latest).
 
 ### 3. Android phone
 
@@ -166,8 +168,8 @@ updates.
 
 </details>
 
-On a group member, run `ot pair new --qr` (or, from a phone already set up,
-*Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*); in the
+On the first device, run `ot pair new --qr` (or, from a phone already set
+up, *Mes appareils* → *Ajouter un appareil* → *Montrer un QR code*); in the
 app, *J'ai déjà OldTown sur un autre appareil*, then scan the QR code, or
 paste the copied code (*Coller le code*). The app guesses the device's name
 and whether it is a phone or a tablet; both can be changed later in *Mes
@@ -175,6 +177,9 @@ appareils*. Then tap *Me prévenir* to accept notifications and the battery
 optimization exemption: the app keeps a connection to the relay to receive
 messages. The app then offers to receive its new versions, which needs
 Android's permission to install apps.
+
+`ot` is no longer needed: remove its device from the phone, in *Mes
+appareils*.
 
 ### 4. Chrome or Brave extension
 
@@ -209,15 +214,7 @@ appareil* → *Montrer un QR code*). Without a camera, *Pas de caméra*: copy
 the address shown by the phone under *Scanner le nouvel appareil*, then scan
 the computer's QR code with the phone.
 
-### 5. More computers with the command line
-
-```sh
-ot pair join --qr --server wss://relay.example.org --name desktop
-```
-
-Scan the QR code shown in the terminal from the phone, as above.
-
-### 6. Other people (optional)
+### 5. Other people (optional)
 
 One relay can serve several people, each with their own devices and group
 key. The person who installed the relay is the **admin**: their signed
@@ -226,42 +223,23 @@ cannot slip in a device or a person.
 
 First set the admin's name on the relay, since it is signed once:
 `ots user rename owner Alice`. Then publish the directory from one admin
-device; the others adopt it by themselves:
-
-- **Android or extension**: settings → *Publier l'annuaire* (publish the
-  directory), which shows the name about to be signed;
-- **command line**: `ot admin init`.
+device, in the settings of the app or the extension: *Publier l'annuaire*
+shows the name about to be signed. The others adopt it by themselves.
 
 Invite someone from an admin device:
 
 - **Android**: settings → *Administration* → *Inviter*: a message to send
   with its link, or a QR code to scan in person;
 - **extension**: settings → *Administration* → *Personnes, invitations
-  et réseau*;
-- **command line**:
-
-```sh
-ot admin invite Bob --link Alice     # prints a web link (and --qr)
-```
+  et réseau*.
 
 The invitation holds a secret: give it to Bob only. Bob follows
-[Join someone's OldTown](#join-someones-oldtown); with the command line,
-`ot invite join '<link>' --name bob-laptop`. The admin's `ot admin invite` stays running until Bob's
-request arrives, then certifies him; interrupted, the invitation stays
-valid (48 h) and the next `ot listen` on that device completes it. The
+[Join someone's OldTown](#join-someones-oldtown), and an admin device
+certifies him as soon as it is online. An invitation is valid 48 h. The
 apps and the page accept invitations of the networks they were built for
 only: [use your own](#your-own-network) before inviting anyone. People can
 only write to people they are linked to. The apps show the admin each
-person's links as switches (Android) or as a grid (extension); with the
-command line:
-
-```sh
-ot admin users                       # everyone, their devices and links
-ot admin link add Bob Carol          # both ways between two people
-ot admin rename Bob Robert           # re-signs his certificate
-ot admin reinvite Robert             # lost all his devices: new invitation
-ot admin revoke Robert               # devices, links and certificate
-```
+person's links as switches (Android) or as a grid (extension).
 
 #### Your own network
 
@@ -269,7 +247,7 @@ The invitation page, the Android app and the extension refuse an invitation
 to a network they do not know, so that nobody can be led to someone else's
 relay. The published ones only know their author's network. To invite people
 to yours, build all three with its identifier, the 32 characters after
-`Réseau` in `ot group show` once the directory is published:
+`Réseau` in `ots user list` once the directory is published:
 
 1. put it in `apps/shared/known-networks.json`, in `KNOWN_NETWORKS` of
    `crates/ot-core/src/uri.rs` (as a number, `0x…_u128.to_be_bytes()`) and in
@@ -277,30 +255,27 @@ to yours, build all three with its identifier, the 32 characters after
 2. host your page and sign your app (see `apps/site` in
    [Repository](#repository)).
 
-An empty list in all three accepts every network. The command line never
-checks it. `ot-server admin reset` changes the identifier.
+An empty list in all three accepts every network. `ot-server admin reset`
+changes the identifier.
 
-### 7. Services (optional)
+### 6. Services (optional)
 
 A **service** is a person without a group key, run by the admin, whose
 devices send to people: one-time codes, alerts, reports. Links from a
 service go one way (service → person), and anyone can mute a service
-linked to them (`ot mute <service> on`). OldTown ships no ready-made
-service: write your own on this framework. For example, to relay codes
-from `otp-relay` to Bob:
+linked to them. OldTown ships no ready-made service: write your own on this
+framework. For example, to relay codes from `otp-relay` to Bob, or to send
+him an alert:
 
 ```sh
 ot pair join --qr --service --server wss://relay.example.org --name notifier-1
-#   then, on an admin device:
-ot admin service add Notifier --qr '<text of the QR>'
-ot admin link add Notifier Bob
-ot otp-bridge --to-user Bob          # on the service device (OT_OTP_TO_USER), to all his devices
+ot otp-bridge --to-user Bob          # or OT_OTP_TO_USER; to all his devices
+echo "disk full" | ot send --to-user Bob
 ```
 
-The first device creates the service; more devices can join it the same
-way. From the Android app: settings → *Administration* → *Service*, then
-scan the QR code of `ot pair join --qr --service`. `deploy/ot-diag.sh` needs a
-target: `OT_DIAG_TO` (my devices) or `OT_DIAG_TO_USER` (people).
+After the first command, scan the QR code from the admin's Android app:
+settings → *Administration* → *Service*, then link the service to Bob. The
+first device creates the service; more devices can join it the same way.
 
 ### Join someone's OldTown
 
@@ -366,31 +341,13 @@ The admin sees who writes to you and when, never what.
 - **One-time codes** (optional): [otp-relay](tools/otp-relay/README.md)
   watches a mailbox over IMAP IDLE and publishes the codes it finds on a
   local Unix socket; `ot otp-bridge` reads them and sends each one,
-  encrypted, to my devices or to a person (only the main device notifies).
+  encrypted, to a person's devices (only the main device notifies).
   The extension fills the page's code field by itself only when the
   sender is authenticated (DMARC), the active tab is on the sender's site
   (same registrable domain) and access to HTTPS pages was granted, in the
   settings or from the code's notification. Otherwise `Alt+Shift+O` fills
   it.
   Unit: `deploy/ot-otp-bridge.service`.
-- **Command line**:
-
-  ```sh
-  ot send --to phone "hello"             # to one of my devices (--to or --to-user is required)
-  ot send --to phone https://example.org # a link
-  ot send --file video.mp4 --to phone    # a file; run again to resume
-  ot send --file a.jpg --file b.pdf --to-user Bob "from Sunday"  # one message, caption included
-  ot listen --download-dir ~/Downloads   # receive, files included
-  ot otp-bridge --to brave               # relay one-time codes (OT_OTP_TO)
-  ot users                               # people I can reach, their devices
-  ot send --to-user Bob "hello"          # to all of Bob's devices (copy to mine)
-  ot send --to-user Bob --file photo.jpg
-  ot devices                             # my person's devices on the relay
-  ot device default phone                # my main device: the only one that notifies
-  ot device rename laptop "Work laptop"  # rename one of my devices (the admin: a service's too)
-  ot device revoke old-phone             # lost or retired: new group key without it, then revoked
-  ot group show                          # members and key fingerprints
-  ```
 
 ## How it works
 
@@ -435,9 +392,9 @@ inside the encrypted announcement.
 | IP addresses of connected devices (in memory, for rate limits) | Anything it could use to forge a message from a member |
 
 Removing a lost device takes one step, from any of your other devices
-(*Mes appareils* in the app or the extension, or `ot device revoke`): the
-group key is rotated without it, then the relay refuses it. Threat model
-and limits: [SECURITY.md](SECURITY.md).
+(*Mes appareils* in the app or the extension): the group key is rotated
+without it, then the relay refuses it. Threat model and limits:
+[SECURITY.md](SECURITY.md).
 
 ## Repository
 
@@ -447,7 +404,8 @@ and limits: [SECURITY.md](SECURITY.md).
 | `crates/ot-crypto` | Keys, encryption, signatures, pairing; frozen by `tests/vectors/` |
 | `crates/ot-core` | Client core: connection, queue, roster, pairing, files |
 | `crates/ot-server` | The relay (axum, SQLite); depends on `ot-proto` only, never on `ot-crypto` |
-| `crates/ot-cli` | The `ot` command line |
+| `crates/ot-cli` | The `ot` command line: creates the first device, runs services |
+| `crates/ot-peer` | Stand-in phone for the tests, never released |
 | `crates/ot-ffi` | UniFFI bridge used by the Android app |
 | `crates/ot-wasm` | The client core compiled to WebAssembly for the extension |
 | `apps/android` | Android app (Kotlin, Jetpack Compose) |

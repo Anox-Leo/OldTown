@@ -1,14 +1,10 @@
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
-import path from 'node:path';
-
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { Engine, NO_RECIPIENT } from '../src/background/engine';
 import { IndexedDbKeySource } from '../src/background/secrets';
 import { type Item, channelOf } from '../src/shared/api';
-import { Cli, MemoryKV, Relay, binary, eventually, loadWasm } from './support';
+import { MemoryKV, Peer, Relay, eventually, loadWasm } from './support';
 
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
 
@@ -30,7 +26,7 @@ function open(p: Profile): Promise<Engine> {
 
 describe('extension contre ot-server', () => {
   let relay: Relay;
-  let phone: Cli;
+  let phone: Peer;
   const chrome = profile();
   let engine: Engine;
   const idOf = (name: string) =>
@@ -39,7 +35,7 @@ describe('extension contre ot-server', () => {
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    phone = new Cli(relay, 'telephone');
+    phone = new Peer(relay, 'telephone');
     await phone.setupGroup();
   });
 
@@ -56,7 +52,7 @@ describe('extension contre ot-server', () => {
     expect(state.pending.text).toMatch(/^oldtown:\/\/sponsor\?o=/);
     expect(state.pending.qr.modules.length).toBe(state.pending.qr.size ** 2);
 
-    await phone.run('pair', 'sponsor', state.pending.text);
+    await phone.run('sponsor', state.pending.text);
     await eventually('groupe adopté', () => engine.state().phase === 'ready' || undefined);
     const group = engine.state().group;
     expect(group?.members.map((m) => m.name).sort()).toEqual(['chrome', 'telephone']);
@@ -146,46 +142,32 @@ describe('extension contre ot-server', () => {
     }
   });
 
-  it('reçoit un code relayé par ot otp-bridge (note 0045)', async () => {
-    const socket = path.join(relay.dir, 'otp-relay.sock');
-    const expires = new Date(Date.now() + 10 * 60_000);
-    const line = JSON.stringify({
-      type: 'otp',
-      id: 'e2e',
-      code: '482913',
-      display: 'G-482913',
-      confidence: 1,
-      sender: { name: 'Google', address: 'noreply@google.com', domain: 'google.com' },
-      sender_verified: true,
-      expires_at: expires.toISOString(),
-    });
-    const server = createServer((c) => c.write(`${line}\n`));
-    await new Promise<void>((r) => server.listen(socket, r));
+  it('reçoit un code (note 0045)', async () => {
+    const expires = Math.floor(Date.now() / 1000) + 600;
     const items: Item[] = [];
     engine.onChange((p) => p.type === 'item' && items.push(p.item));
-    const bridge = spawn(
-      binary('ot'),
-      ['--home', phone.home, 'otp-bridge', '--to', 'chrome', '--socket', socket],
-      { stdio: 'ignore' },
-    );
-    try {
-      const item = await eventually('code reçu', () => items.find((i) => i.kind === 'otp'));
-      expect(item).toMatchObject({
-        body: '482913',
-        fromName: 'telephone',
-        otp: {
-          display: 'G-482913',
-          senderName: 'Google',
-          senderDomain: 'google.com',
-          verified: true,
-          expiresAt: Math.floor(expires.getTime() / 1000) * 1000,
-        },
-      });
-      expect(channelOf(item, engine.state().device?.id)).toBe(item.from);
-    } finally {
-      bridge.kill();
-      server.close();
-    }
+    const otp = {
+      code: '482913',
+      display: 'G-482913',
+      sender_name: 'Google',
+      sender_domain: 'google.com',
+      sender_verified: true,
+      expires_at: expires,
+    };
+    await phone.run('send-code', 'chrome', JSON.stringify(otp));
+    const item = await eventually('code reçu', () => items.find((i) => i.kind === 'otp'));
+    expect(item).toMatchObject({
+      body: '482913',
+      fromName: 'telephone',
+      otp: {
+        display: 'G-482913',
+        senderName: 'Google',
+        senderDomain: 'google.com',
+        verified: true,
+        expiresAt: expires * 1000,
+      },
+    });
+    expect(channelOf(item, engine.state().device?.id)).toBe(item.from);
   });
 
   it('rien de lisible dans le profil Chrome', async () => {
@@ -248,8 +230,8 @@ describe('extension contre ot-server', () => {
     const other = profile();
     const second = await open(other);
     try {
-      const invitation = await phone.pairNew();
-      await second.setupCode(invitation.code, relay.url, 'chrome-pro');
+      const invitation = await phone.announce('pair');
+      await second.setupCode(invitation.line, relay.url, 'chrome-pro');
       expect(second.state().pending).toEqual({ kind: 'join' });
       await eventually('groupe adopté', () => second.state().phase === 'ready' || undefined);
       await invitation.done;
@@ -266,8 +248,8 @@ describe('extension contre ot-server', () => {
     const other = profile();
     const twin = await open(other);
     try {
-      const invitation = await phone.pairNew();
-      await twin.setupCode(invitation.code, relay.url, 'chrome');
+      const invitation = await phone.announce('pair');
+      await twin.setupCode(invitation.line, relay.url, 'chrome');
       expect(twin.state().device?.name).toBe('chrome 2');
       await eventually('groupe adopté', () => twin.state().phase === 'ready' || undefined);
       await invitation.done;
@@ -317,7 +299,7 @@ describe('extension contre ot-server', () => {
 
   it('un appareil retiré le sait et ne se reconnecte plus', async () => {
     await eventually('connexion', () => engine.state().connection === 'online' || undefined);
-    await phone.run('device', 'revoke', 'chrome');
+    await phone.run('revoke', 'chrome');
     await eventually('refus du relais', () =>
       engine.state().connection === 'auth_failed' ? true : undefined,
     );

@@ -2,84 +2,71 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::sync::Arc;
 use std::time::Duration;
 
-use ot_core::crypto::{GroupKey, Member};
-use ot_core::{GroupKeys, Keyring, KeyringError, Roster, SecretStore, StoreKeyring};
+use ot_peer::Peer;
 use ot_server::store::Store;
 use ot_server::{Config, Relay};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, Lines};
+use serde_json::Value;
+use tempfile::TempDir;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
-use zeroize::Zeroizing;
 
-struct Dir(PathBuf);
+const PATIENCE: Duration = Duration::from_secs(30);
 
-impl SecretStore for Dir {
-    fn get(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyringError> {
-        Ok(std::fs::read(self.0.join(name)).ok().map(Zeroizing::new))
+pub struct Net {
+    pub root: TempDir,
+    pub store: Store,
+    pub url: String,
+    pub alice: Peer,
+}
+
+impl Net {
+    pub async fn start() -> Self {
+        let root = TempDir::new().unwrap();
+        let (store, url) = relay(root.path()).await;
+        let alice = Peer::at(root.path().join("alice"));
+        let key = alice.init(&url, "alice-phone").unwrap();
+        alice.register(register(&store, "alice-phone", &key).await).unwrap();
+        let owner = store.admin().await.unwrap().id;
+        store.rename_user(&owner, "Alice").await.unwrap();
+        alice.admin_init().await.unwrap();
+        Self { root, store, url, alice }
     }
-    fn put(&self, name: &str, value: &[u8]) -> Result<(), KeyringError> {
-        std::fs::write(self.0.join(name), value).map_err(|e| KeyringError(e.to_string()))
+
+    pub async fn invite(&self, name: &str) -> Peer {
+        let peer = Peer::at(self.root.path().join(name));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let (invited, joined) = within(async {
+            tokio::join!(
+                self.alice.invite(name, "Alice", |link| tx.send(link.to_owned()).unwrap()),
+                async { peer.join_invite(&rx.await.unwrap(), &format!("{name}-phone")).await }
+            )
+        })
+        .await;
+        invited.unwrap();
+        joined.unwrap();
+        peer
     }
-    fn delete(&self, name: &str) -> Result<(), KeyringError> {
-        let _ = std::fs::remove_file(self.0.join(name));
-        Ok(())
+
+    pub async fn service(&self, name: &str, people: &[&str]) -> PathBuf {
+        let home = self.root.path().join(name);
+        let (child, mut lines) = spawn(
+            &home,
+            &["pair", "join", "--qr", "--service", "--server", &self.url, "--name", "machine"],
+        );
+        let offer = line_with(&mut lines, ot_core::OFFER_PREFIX).await;
+        within(self.alice.add_service(name, offer.trim())).await.unwrap();
+        finished(child).await;
+        for person in people {
+            within(self.alice.link(name, person)).await.unwrap();
+        }
+        home
     }
 }
 
-pub async fn ot_fails(home: &Path, args: &[&str]) -> String {
-    let out = run(home, args).await;
-    assert!(!out.status.success(), "ot {args:?} aurait dû échouer");
-    String::from_utf8(out.stderr).unwrap()
-}
-
-pub async fn ot_stdout(home: &Path, args: &[&str]) -> String {
-    String::from_utf8(ot(home, args).await.stdout).unwrap()
-}
-
-async fn run(home: &Path, args: &[&str]) -> Output {
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        Command::new(env!("CARGO_BIN_EXE_ot")).arg("--home").arg(home).args(args).output(),
-    )
-    .await
-    .expect("délai dépassé")
-    .unwrap()
-}
-
-pub async fn ot(home: &Path, args: &[&str]) -> Output {
-    let out = run(home, args).await;
-    assert!(
-        out.status.success(),
-        "ot {args:?} : {}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out
-}
-
-pub async fn device(store: &Store, root: &Path, url: &str, name: &str) -> (PathBuf, Member) {
-    let home = root.join(name);
-    let out = ot(&home, &["init", "--server", url, "--name", name]).await;
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    let key = stdout
-        .lines()
-        .find_map(|l| l.strip_prefix("Clé publique  : "))
-        .expect("clé publique affichée");
-    let key = ot_proto::b64::decode_array::<32>(key.trim()).unwrap();
-    let id = store.add_device(name, &key, 0).await.unwrap().id;
-    ot(&home, &["init", "--device-id", id.as_str()]).await;
-    let keyring = StoreKeyring::new(Arc::new(Dir(home.clone())));
-    let exchange = keyring.load_exchange_key().unwrap().unwrap();
-    let member = Member {
-        device_id: id,
-        name: name.into(),
-        sign_key: key,
-        exchange_key: exchange.public_key(),
-        added_epoch: 1,
-    };
-    (home, member)
+pub async fn within<T>(fut: impl Future<Output = T>) -> T {
+    tokio::time::timeout(PATIENCE, fut).await.expect("délai dépassé")
 }
 
 pub async fn relay(root: &Path) -> (Store, String) {
@@ -92,92 +79,79 @@ pub async fn relay(root: &Path) -> (Store, String) {
     (store, url)
 }
 
-pub fn group(devices: &[(&PathBuf, Member)]) {
-    let roster =
-        Roster { epoch: 1, version: 1, members: devices.iter().map(|(_, m)| m.clone()).collect() };
-    let keys = GroupKeys::new(1, GroupKey::generate());
-    for (home, _) in devices {
-        let keyring = StoreKeyring::new(Arc::new(Dir((*home).clone())));
-        keyring.save_group_keys(&keys).unwrap();
-        keyring.save_roster(&roster).unwrap();
-    }
+pub async fn register(store: &Store, name: &str, key: &str) -> ot_core::DeviceId {
+    let key = ot_core::proto::b64::decode_array::<32>(key).unwrap();
+    store.add_device(name, &key, 0).await.unwrap().id
+}
+
+pub async fn next(peer: &Peer) -> Value {
+    let mut got = Value::Null;
+    let heard = |line| {
+        got = line;
+        false
+    };
+    within(peer.listen(None, heard)).await.unwrap();
+    got
+}
+
+fn command(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ot"));
+    command.arg("--home").arg(home).args(args).env_remove("OT_OTP_TO_USER").kill_on_drop(true);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+}
+
+pub async fn ot(home: &Path, args: &[&str]) -> String {
+    let out = within(command(home, args).output()).await.unwrap();
+    checked(args, out)
+}
+
+pub async fn ot_reading(home: &Path, args: &[&str], input: &str) -> String {
+    let mut child = command(home, args).stdin(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).await.unwrap();
+    drop(stdin);
+    checked(args, within(child.wait_with_output()).await.unwrap())
+}
+
+fn checked(args: &[&str], out: Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "ot {args:?} : {err}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+pub async fn ot_fails(home: &Path, args: &[&str]) -> String {
+    let out = within(command(home, args).output()).await.unwrap();
+    assert!(!out.status.success(), "ot {args:?} aurait dû échouer");
+    String::from_utf8(out.stderr).unwrap()
 }
 
 pub fn spawn(home: &Path, args: &[&str]) -> (Child, Lines<BufReader<ChildStdout>>) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ot"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+    let mut child = command(home, args).spawn().unwrap();
     let lines = BufReader::new(child.stdout.take().unwrap()).lines();
     (child, lines)
 }
 
-pub async fn line_starting(lines: &mut Lines<BufReader<ChildStdout>>, prefix: &str) -> String {
-    tokio::time::timeout(Duration::from_secs(30), async {
+pub async fn line_with<R: AsyncRead + Unpin>(
+    lines: &mut Lines<BufReader<R>>,
+    text: &str,
+) -> String {
+    within(async {
         loop {
             let line = lines.next_line().await.unwrap().expect("sortie fermée trop tôt");
-            if line.trim().starts_with(prefix) {
-                return line.trim().to_owned();
+            if line.contains(text) {
+                return line;
             }
         }
     })
     .await
-    .expect("ligne attendue")
 }
 
 pub async fn finished(mut child: Child) {
-    let status = tokio::time::timeout(Duration::from_secs(30), child.wait())
-        .await
-        .expect("délai dépassé")
-        .unwrap();
-    if !status.success() {
-        let mut err = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            let _ = e.read_to_string(&mut err).await;
-        }
-        panic!("ot en tâche de fond : {status} {err}");
+    let status = within(child.wait()).await.unwrap();
+    let mut err = String::new();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = e.read_to_string(&mut err).await;
     }
-}
-
-pub async fn admin(store: &Store, root: &Path, url: &str) -> PathBuf {
-    let (home, _) = device(store, root, url, "alice-laptop").await;
-    let owner = store.admin().await.unwrap().id;
-    store.rename_user(&owner, "Alice").await.unwrap();
-    ot(&home, &["group", "init"]).await;
-    ot(&home, &["admin", "init"]).await;
-    home
-}
-
-pub async fn invite(
-    admin: &Path,
-    root: &Path,
-    name: &str,
-    links: &[&str],
-    device: &str,
-) -> PathBuf {
-    let mut args = vec!["admin", "invite", name];
-    for l in links {
-        args.extend(["--link", l]);
-    }
-    let (child, mut lines) = spawn(admin, &args);
-    let link = line_starting(&mut lines, ot_core::INVITE_PAGE).await;
-    let home = root.join(device);
-    ot(&home, &["invite", "join", &link, "--name", device]).await;
-    finished(child).await;
-    home
-}
-
-pub async fn service(admin: &Path, root: &Path, url: &str, service: &str, device: &str) -> PathBuf {
-    let home = root.join(device);
-    let (child, mut lines) =
-        spawn(&home, &["pair", "join", "--qr", "--service", "--server", url, "--name", device]);
-    let qr = line_starting(&mut lines, ot_core::OFFER_PREFIX).await;
-    ot(admin, &["admin", "service", "add", service, "--qr", &qr]).await;
-    finished(child).await;
-    home
+    assert!(status.success(), "ot en tâche de fond : {status} {err}");
 }

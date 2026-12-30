@@ -14,7 +14,7 @@ import {
   userChannel,
 } from '../src/shared/api';
 import type { Core } from '../src/wasm/ot_wasm.js';
-import { Cli, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
+import { Peer, MemFiles, MemoryKV, Relay, eventually as within, loadWasm } from './support';
 
 const eventually: typeof within = (what, check, timeout = 6_000) => within(what, check, timeout);
 const FAST = { backoffInitial: 50, backoffMax: 300, pingEvery: 200, idleTimeout: 2_000 };
@@ -187,8 +187,8 @@ const quoteOf = (item: Item, excerpt = item.body): Quote => ({
 
 describe('répondre et supprimer, entre extensions et contre un vrai relais', () => {
   let relay: Relay;
-  let phone: Cli;
-  let carol: Cli;
+  let phone: Peer;
+  let carol: Peer;
   const alice = new Browser();
   const laptop = new Browser();
   const bob = new Browser();
@@ -201,7 +201,7 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     await browser.open();
     const state = await browser.engine.setupOffer(relay.url, name);
     if (state.pending?.kind !== 'offer') throw new Error('offre attendue');
-    await phone.run('pair', 'sponsor', state.pending.text);
+    await phone.run('sponsor', state.pending.text);
     await eventually('annuaire lu', () => browser.engine.state().me);
   };
 
@@ -227,10 +227,10 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
   beforeAll(async () => {
     loadWasm();
     relay = await Relay.start();
-    phone = new Cli(relay, 'telephone');
+    phone = new Peer(relay, 'telephone');
     await phone.setupGroup();
     await relay.renameUser('owner', 'Alice');
-    await phone.run('admin', 'init');
+    await phone.run('admin-init');
     await pair(alice, 'alice-chrome');
     await pair(laptop, 'alice-portable');
     aliceUser = alice.engine.state().me as string;
@@ -241,8 +241,8 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     await bob.engine.setupInvite(forBob.link, 'bob-chrome');
     const forCarol = await alice.engine.invite('Carole', [aliceUser]);
     toCarol = userChannel(forCarol.user);
-    carol = new Cli(relay, 'carole-cli');
-    await carol.run('invite', 'join', forCarol.link, '--name', 'carole-cli');
+    carol = new Peer(relay, 'carole-cli');
+    await carol.run('join-invite', forCarol.link, 'carole-cli');
     await eventually(
       'chacun connaît les capacités des autres',
       () =>
@@ -301,7 +301,7 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     expect((await laptop.got('complétée')).reply).toEqual(quoteOf(asked));
   });
 
-  it('la CLI lit une réponse, sans montrer la citation', async () => {
+  it('un appareil sans citations lit la réponse', async () => {
     await carol.run('send', '--to-user', 'Alice', 'Tu viens ?');
     const asked = await alice.got('Tu viens ?');
     const listen = carol.listen();
