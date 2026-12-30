@@ -405,7 +405,7 @@ upload (or 24 h after the last recipient downloaded them, if that is later).
 It never holds a key: a compromised relay can drop or delay messages, not
 read, alter or forge them.
 
-![Deployment diagram](assets/diagrams/architecture.svg)
+![Deployment diagram](design/diagrams/architecture.svg)
 
 **Sending a message.** The sender encrypts and signs; the relay stores the
 envelope, delivers it when the recipient is online, and purges it once
@@ -413,20 +413,20 @@ acknowledged. The recipient accepts it only with a valid signature, from a
 member of its own group or from a person or service certified in the admin's
 directory.
 
-![Sequence diagram: sending a text](assets/diagrams/send-message.svg)
+![Sequence diagram: sending a text](design/diagrams/send-message.svg)
 
 **Adding a device.** The new device shows a QR code with its public keys and
 a one-time secret; a member scans it, has the relay register the device, and
 sends it the group key, encrypted for that device and bound to the secret.
 The secret never reaches the relay.
 
-![Sequence diagram: reverse QR pairing](assets/diagrams/pairing.svg)
+![Sequence diagram: reverse QR pairing](design/diagrams/pairing.svg)
 
 **Sending a file.** The file gets its own key and is uploaded in encrypted
 1 MiB chunks over signed HTTP requests (resumable); the key travels only
 inside the encrypted announcement.
 
-![Sequence diagram: file transfer](assets/diagrams/file-transfer.svg)
+![Sequence diagram: file transfer](design/diagrams/file-transfer.svg)
 
 | The relay sees | The relay never sees |
 | --- | --- |
@@ -456,9 +456,7 @@ and limits: [SECURITY.md](SECURITY.md).
 | `apps/shared` | Known networks and test cases shared by the app, the extension and the page |
 | `tools/otp-relay` | Daemon that finds one-time codes in a mailbox (Python) |
 | `deploy/` | systemd units, Caddyfile, Docker image and compose file |
-| `design/`, `tools/design-tokens` | Colors, type and spacing, and the generator of each client's theme |
-| `branding/` | Logo and icons |
-| `assets/diagrams/` | PlantUML sources of the diagrams above |
+| `design/` | Colors, type and spacing with the generator of each client's theme, logo and icons (`brand/`), PlantUML sources of the diagrams above (`diagrams/`) |
 
 The code is the detailed documentation and carries no comments; the
 per-component `CLAUDE.md` files (contributor notes, in French) explain the
@@ -486,7 +484,7 @@ plus `./gradlew lint test assembleDebug` in `apps/android` and
 of the wire or encrypted format must update the golden files or test
 vectors on purpose. Diagrams are rendered with
 `docker run --rm -v "$PWD:/data" -w /data plantuml/plantuml -tsvg *.puml`
-in `assets/diagrams/`.
+in `design/diagrams/`.
 
 A tag `vX.Y.Z` builds a release (`.github/workflows/release.yml`) without
 any secret. Its last job waits for an approval in the GitHub environment

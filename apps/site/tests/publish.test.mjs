@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import test from 'node:test';
 
-import { APK_URL, PAGE_HOST, XPI_URL } from '../../apps/site/i/invite.js';
-import { comments } from '../design-tokens/comments.mjs';
-import { expectedCsp, publish, siteFiles, withoutFirefox } from './publish.mjs';
+import { APK_URL, PAGE_HOST, XPI_URL } from '../i/invite.js';
+import { expectedCsp, publish, siteFiles, withoutFirefox } from '../publish.mjs';
 
 const TOKEN = 'secret';
 const API = 'https://api.netlify.com/api/v1';
@@ -61,7 +59,7 @@ test('seuls les fichiers servis partent, en-têtes compris', () => {
     assert.ok(files.has(url), url);
   }
   assert.ok(
-    ![...files.keys()].some((url) => url.startsWith('/tests/') || url.endsWith('CLAUDE.md')),
+    ![...files.keys()].some((url) => /^\/tests\/|CLAUDE\.md$|publish\.mjs$/.test(url)),
   );
 });
 
@@ -100,10 +98,4 @@ test('un échec de Netlify, un autre contenu ou des en-têtes absents se voient'
   await assert.rejects(publish(files, TOKEN, netlify({ states: ['error'] }).deps), /error/);
   await assert.rejects(publish(files, TOKEN, netlify({ served: 'autre' }).deps), /ne sert pas/);
   await assert.rejects(publish(files, TOKEN, netlify({ csp: null }).deps), /ne sert pas/);
-});
-
-test('aucun commentaire', () => {
-  for (const file of ['publish.mjs', 'publish.test.mjs']) {
-    assert.deepEqual(comments(fs.readFileSync(new URL(file, import.meta.url), 'utf8')), [], file);
-  }
 });

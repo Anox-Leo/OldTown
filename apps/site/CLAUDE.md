@@ -1,7 +1,7 @@
 # apps/site
 
 Page d'invitation, servie par Netlify, jamais par le relais. Mise en ligne
-par `tools/publish-page/publish.mjs`, après approbation : à chaque release
+par `apps/site/publish.mjs`, après approbation : à chaque release
 (`release.yml`) ou, entre deux, sur un tag `page-*` (`page.yml`), jamais au
 merge. HTML, CSS et modules JavaScript livrés tels quels : aucune
 construction, aucune dépendance d'exécution.
@@ -23,7 +23,7 @@ construction, aucune dépendance d'exécution.
 - `i/drawings.js` : écrans du système dessinés en SVG, sans marque ni logo.
 - `i/page.js` : les écrans. `i/qrcode.js` : copie d'un projet tiers,
   provenance dans `i/qrcode.LICENSE.txt` ; ne pas la modifier.
-- `tokens.css` : généré (`tools/design-tokens`), jamais modifié à la main.
+- `tokens.css` : généré (`design/gen.mjs`), jamais modifié à la main.
 - `_headers` : CSP et en-têtes ; la même CSP est en `<meta>` dans chaque page.
 
 Règles :
@@ -41,7 +41,7 @@ Règles :
 Valider (Playwright vient d'`apps/extension` : `npm ci` d'abord) :
 
 ```sh
-node --test 'apps/site/tests/*.test.mjs' 'tools/publish-page/*.test.mjs'
+node --test 'apps/site/tests/*.test.mjs'
 node --test apps/site/tests/browser.mjs
 SITE_CAPTURES=/chemin/absolu node --test apps/site/tests/browser.mjs
 node apps/site/tests/serve.mjs 8080

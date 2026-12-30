@@ -5,9 +5,9 @@ One source, generated outputs. `tokens.json` (W3C design tokens format,
 the browser extension and the Android app. Nothing else is edited by hand.
 
 ```sh
-node tools/design-tokens/gen.mjs            # write the outputs
-node tools/design-tokens/gen.mjs --check    # fail if an output is stale (CI)
-node --test 'tools/design-tokens/*.test.mjs'
+node design/gen.mjs            # write the outputs
+node design/gen.mjs --check    # fail if an output is stale (CI)
+node --test 'design/*.test.mjs'
 ```
 
 | Output | Used by |
@@ -63,4 +63,10 @@ Node 24, no dependency: a hundred tokens do not need a build tool.
 | Add a role when a new meaning appears | Reuse `danger` or `primary` as decoration |
 | Change `tokens.json`, regenerate, commit both | Edit a generated file |
 
-The mark, logotype and icons are in [`branding/`](../branding/).
+## Brand
+
+The mark, logotype and icons are in [`brand/`](brand/): a pointed arch in
+stone (`#D27443`) on a night tile (`#232841`), flat, without gradient, shadow
+or glow. `archivolte-petit*` is the optical size, for 32 px and below;
+`android-*` are the launcher, themed and notification icons. The apps carry
+the same paths, and their tests compare them with these files.

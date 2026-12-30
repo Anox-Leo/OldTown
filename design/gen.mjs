@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SOURCE = 'design/tokens.json';
 export const OUTPUTS = {
   css: 'apps/extension/src/tokens.css',
@@ -17,7 +17,7 @@ export const OUTPUTS = {
 export const THEMES = ['dark', 'light'];
 export const ANDROID_RES_ROLES = ['screen', 'tile', 'mark', 'on-avatar'];
 export const MIN_RATIO = { text: 4.5, graphic: 3 };
-const HEADER = `Fichier généré par tools/design-tokens/gen.mjs depuis ${SOURCE} : ne pas modifier.`;
+const HEADER = `Fichier généré par design/gen.mjs depuis ${SOURCE} : ne pas modifier.`;
 
 export function load(root = DEFAULT_ROOT) {
   return JSON.parse(fs.readFileSync(path.join(root, SOURCE), 'utf8'));
@@ -242,9 +242,9 @@ function specimen(tokens) {
     .join('\n      ');
   const panel = (t, title, logo) => `
     <section class="theme" style="${vars(t)}">
-      <h2><img src="../branding/${logo}" alt="OldTown" height="28"> <span>${title}</span></h2>
+      <h2><img src="brand/${logo}" alt="OldTown" height="28"> <span>${title}</span></h2>
       <div class="demo">
-        <div class="row card"><span class="av mark"><img src="../branding/archivolte-signe.svg" alt="" width="22"></span><span class="grow"><b>Tous mes appareils</b><br><span class="muted">Lien : article</span></span><span class="pill">2</span></div>
+        <div class="row card"><span class="av mark"><img src="brand/archivolte-signe.svg" alt="" width="22"></span><span class="grow"><b>Tous mes appareils</b><br><span class="muted">Lien : article</span></span><span class="pill">2</span></div>
         <div class="row card"><span class="av" style="background: ${avatars(tokens)[5]}"></span><span class="grow"><b>Téléphone</b><br><span class="muted">Code 482 913</span></span></div>
         <p class="bubble out">Le code arrive dans la page.</p>
         <p class="bubble in">Bien reçu, merci <a href="#">lien</a></p>
@@ -362,7 +362,7 @@ function main(argv) {
   const files = render(tokens);
   const old = stale(root, files);
   if (check) {
-    for (const rel of old) console.error(`périmé : ${rel} (lancer node tools/design-tokens/gen.mjs)`);
+    for (const rel of old) console.error(`périmé : ${rel} (lancer node design/gen.mjs)`);
     return old.length ? 1 : 0;
   }
   for (const rel of old) {
