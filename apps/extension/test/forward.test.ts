@@ -138,6 +138,7 @@ function fakeHost(over: Partial<ForwardHost> = {}, pace?: Partial<Pace>) {
     withdraw: async (i) => void log.push(`retiré ${i.body}`),
     settle: async (i) => void log.push(`soldé ${i.body}`),
     limited: () => false,
+    informed: () => true,
     release: () => undefined,
     erase: async () => undefined,
     abandon: async () => undefined,

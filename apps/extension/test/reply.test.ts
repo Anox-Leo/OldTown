@@ -963,4 +963,137 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     expect(alice.engine.wasErased(his?.msgId ?? '')).toBe(false);
     expect(alice.pushes.filter((p) => p.type === 'unquoted')).toHaveLength(1);
   });
+
+  describe('au réveil, avant la lecture de l’annuaire', () => {
+    const asleep = async () => {
+      await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+      await relay.stop();
+      await eventually('coupé', () => alice.engine.state().connection === 'offline');
+      await alice.restartFrom(alice.snapshot());
+    };
+    const back = async () => {
+      await relay.restart();
+      await Promise.all([alice, laptop, bob].map((b) => b.online()));
+    };
+    const atBob = async (body: string) =>
+      (await bob.engine.history()).filter((i) => i.body === body && i.from === alice.id);
+    const oneAtBob = async (body: string) => {
+      await eventually(`${body} chez Bob`, async () => (await atBob(body)).length > 0);
+      await planOver(alice);
+      expect(await atBob(body)).toHaveLength(1);
+    };
+
+    it('un texte transféré à une personne attend, puis part une fois', async () => {
+      const [his] = await everywhere(bob, 'réveil transféré', toAlice);
+      await asleep();
+      await alice.engine.forward([{ msgId: his?.msgId ?? '' }], [toBob], 'réveil note');
+      expect(transfersOf(alice)).toEqual([
+        [toBob, 'Message', 'offline'],
+        [toBob, 'Message', 'offline'],
+      ]);
+      await alice.restartFrom(alice.snapshot());
+      expect(transfersOf(alice)).toHaveLength(2);
+      await back();
+      await oneAtBob('réveil note');
+      await oneAtBob('réveil transféré');
+      expect(transfersOf(alice)).toEqual([]);
+    });
+
+    it('un message à une personne attend aussi, et s’annule', async () => {
+      await asleep();
+      await alice.engine.send('réveil direct', toBob);
+      await alice.engine.send('réveil annulé', toBob);
+      expect(transfersOf(alice)).toHaveLength(2);
+      await alice.engine.cancelUpload(alice.engine.state().transfers[1]?.id ?? '');
+      await back();
+      await oneAtBob('réveil direct');
+      expect(await atBob('réveil annulé')).toEqual([]);
+      expect((await alice.got('réveil direct')).toUser).toBe(toBob.slice('user:'.length));
+    });
+
+    it('relais joignable, dès l’ouverture : tout part sans erreur', async () => {
+      const [his] = await everywhere(bob, 'ouverture transférée', toAlice);
+      await alice.restartFrom(alice.snapshot());
+      await alice.engine.forward([{ msgId: his?.msgId ?? '' }], [toBob], '');
+      await alice.engine.send('ouverture directe', toBob);
+      await oneAtBob('ouverture transférée');
+      await oneAtBob('ouverture directe');
+    });
+
+    it.each(['hors connexion', 'relais joignable'])(
+      'supprimé pour moi, %s : mes appareils suivent',
+      async (when) => {
+        const [mine] = await everywhere(alice, `réveil supprimé, ${when}`, toBob);
+        if (when === 'hors connexion') await asleep();
+        else await alice.restartFrom(alice.snapshot());
+        await alice.engine.deleteMessages([mine?.msgId ?? ''], false, toBob);
+        expect(await alice.find(`réveil supprimé, ${when}`)).toBeUndefined();
+        if (when === 'hors connexion') {
+          await alice.restartFrom(alice.snapshot());
+          await back();
+        }
+        await laptop.lost(`réveil supprimé, ${when}`);
+        await eventually('plus rien à dire', () => !alice.kv.items.has('secret:untold.json'));
+        expect(await bob.find(`réveil supprimé, ${when}`)).toBeDefined();
+      },
+    );
+
+    it('une réponse à mon portable garde sa citation, avec ou sans photo', async () => {
+      await laptop.engine.send('réveil liste', alice.id);
+      const reply = quoteOf(await alice.got('réveil liste'));
+      await asleep();
+      await alice.engine.send('réveil complété', laptop.id, reply);
+      const photo = alice.photo('reveil.jpg');
+      await alice.engine
+        .sendPost('réveil photo', photo, laptop.id, reply)
+        .catch((e: unknown) => expect(e).toMatchObject({ kind: 'offline' }));
+      expect(transfersOf(alice)).toEqual([
+        [laptop.id, 'reveil.jpg', 'offline'],
+        [laptop.id, 'Message', 'offline'],
+      ]);
+      await back();
+      expect((await laptop.got('réveil complété')).reply).toEqual(reply);
+      expect((await laptop.got('réveil photo')).reply).toEqual(reply);
+      expect((await alice.got('réveil complété')).reply).toEqual(reply);
+      await planOver(alice);
+    });
+
+    it('le message cité supprimé pendant l’attente : son extrait ne part pas', async () => {
+      await laptop.engine.send('réveil effacé', alice.id);
+      const asked = await alice.got('réveil effacé');
+      await asleep();
+      await alice.engine.send('réveil sans extrait', laptop.id, quoteOf(asked));
+      await alice.engine.deleteMessages([asked.msgId], false, laptop.id);
+      await back();
+      const got = await laptop.got('réveil sans extrait');
+      expect(got.reply).toEqual({ ...quoteOf(asked), excerpt: '' });
+    });
+  });
+
+  it('pour tous, la file ne s’écrit pas : l’erreur remonte et rien ne part plus tard', async () => {
+    const [mine] = await everywhere(alice, 'disque plein', toBob);
+    await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+    const { kv } = alice;
+    const set = kv.set.bind(kv);
+    kv.set = async (items) => {
+      if ('outbox' in items) throw new Error('disque plein');
+      return set(items);
+    };
+    try {
+      const ask = alice.engine.deleteMessages([mine?.msgId ?? ''], true, toBob);
+      await expect(ask).rejects.toThrow('disque plein');
+    } finally {
+      kv.set = set;
+    }
+    expect(alice.engine.state()).toMatchObject({ pendingSends: 0, deleting: [] });
+    expect(kv.items.has('secret:deletions.json')).toBe(false);
+    alice.client.stop();
+    await alice.client.start();
+    await alice.online();
+    await bob.engine.send('toujours là ?', toAlice);
+    await alice.got('toujours là ?');
+    await alice.engine.send('oui', toBob);
+    await bob.got('oui');
+    for (const b of [alice, laptop, bob]) expect(await b.find('disque plein')).toBeDefined();
+  });
 });

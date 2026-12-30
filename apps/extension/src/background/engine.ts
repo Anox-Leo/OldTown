@@ -100,6 +100,8 @@ const LOST = 'lost.json';
 const FORWARDS = 'forwards.json';
 const DELETIONS = 'deletions.json';
 const ERASED = 'erased.json';
+const UNTOLD = 'untold.json';
+const MAX_DELETED = 100;
 export const ERASED_LEN = 1000;
 const MAX_ALERTS = 20;
 const REDEEM_TIMEOUT = 10_000;
@@ -219,6 +221,8 @@ export class Engine {
   private readonly keeping = new Set<string>();
   private relayAccess = true;
   private awaitsPeople = false;
+  private untold: readonly string[] = [];
+  private telling: Promise<void> = Promise.resolve();
   private writes: Promise<void> = Promise.resolve();
   private readonly people: People;
   private readonly forwarding: Forwarding;
@@ -251,6 +255,7 @@ export class Engine {
       history: () => this.readHistory(),
       save: (plan) => this.saveForwards(plan),
       online: () => this.connection === 'online',
+      informed: () => this.people.known(),
       seal: (message, step, run) => this.sealForward(message, step, run),
       commit: (sealed, paths) => this.commitForward(sealed, paths),
       withdraw: (item) => this.withdraw(item),
@@ -298,6 +303,7 @@ export class Engine {
         else if (name === LOST) this.lostItems = parseCount(value);
         else if (name === FORWARDS) this.forwarding.load(parsePlan(value));
         else if (name === ERASED) for (const id of parseIds(value)) this.erased.add(id);
+        else if (name === UNTOLD) this.untold = parseIds(value);
         else if (name === DELETIONS) this.deletions.load(parseDeletions(value));
         else if (name !== HISTORY && name !== OUTGOING) this.vault.load(name, value);
         value.fill(0);
@@ -656,6 +662,7 @@ export class Engine {
         this.people.onConnected();
         this.resumeForwards();
         if (this.awaitsPeople) void this.resumeOutgoing();
+        this.tellMyDevices();
         void this.deletions
           .resume()
           .catch((err: unknown) => this.log('reprise d’une suppression', err));
@@ -891,6 +898,7 @@ export class Engine {
     this.deletions.reset();
     this.erased.clear();
     this.erasedBlobs.clear();
+    this.untold = [];
     this.client?.stop();
     this.client = undefined;
     this.core?.free();
@@ -1116,6 +1124,10 @@ export class Engine {
   async send(text: string, to: string, reply?: Quote): Promise<string> {
     const client = this.client;
     if (!client) throw notInGroup();
+    if (await this.mustWait(text, to, reply)) {
+      await this.forwarding.hold(text, to, reply);
+      return '';
+    }
     const { envs, content } = await this.sealText(text, to, reply);
     await this.recordSent(envs, content, to);
     const [msgId] = await this.queueAll(client, envs);
@@ -1129,9 +1141,24 @@ export class Engine {
     return ids;
   }
 
-  private async recipients({ user, device }: Target): Promise<string[]> {
-    if (user === undefined) return device ? [device] : [];
+  private async informed(): Promise<boolean> {
     await this.people.fresh().catch((e: unknown) => this.log('relecture de l’annuaire', e));
+    return this.people.known();
+  }
+
+  private async mustWait(text: string, to: string, reply?: Quote): Promise<boolean> {
+    if (!text.trim() || !this.group()) return false;
+    const needed = reply !== undefined || parseChannel(to).user !== undefined;
+    return needed && !this.people.known() && !(await this.informed());
+  }
+
+  private async recipients({ user, device }: Target, reply?: Quote): Promise<string[]> {
+    const needed = user !== undefined || (reply !== undefined && !this.people.known());
+    if (needed && !(await this.informed())) {
+      this.awaitsPeople = true;
+      throw new OtFailure('offline', 'annuaire pas encore lu');
+    }
+    if (user === undefined) return device ? [device] : [];
     return JSON.parse((this.core as Core).recipients(user)) as string[];
   }
 
@@ -1144,7 +1171,7 @@ export class Engine {
     if (!core || !this.group()) throw notInGroup();
     if (!to) throw new OtFailure('internal', NO_RECIPIENT);
     const target = parseChannel(to);
-    const devices = await this.recipients(target);
+    const devices = await this.recipients(target, reply);
     const trimmed = text.trim();
     const kind = /^https?:\/\/\S+$/i.test(trimmed) ? 'link' : 'text';
     const content = { kind, body: kind === 'link' ? trimmed : text } as const;
@@ -1289,9 +1316,9 @@ export class Engine {
     const posts = new Set<string>();
     const list = await this.outgoing();
     const online = this.connection === 'online';
-    this.awaitsPeople = !online && list.some(forPerson);
+    this.awaitsPeople = !online && list.some(needsPeople);
     for (const file of list) {
-      if (!online && forPerson(file)) continue;
+      if (!online && needsPeople(file)) continue;
       if (file.post) {
         if (posts.has(file.post.id) || this.running.has(file.post.id)) continue;
         posts.add(file.post.id);
@@ -1396,6 +1423,11 @@ export class Engine {
             throw e;
           }
         },
+      }).catch((e: unknown) => {
+        const waiting =
+          kindOf(e) === 'offline' ? parts.filter((p) => !this.progress.has(p.path)) : [];
+        for (const p of waiting) this.setProgress(view(p, 0, e), p.path);
+        throw e;
       });
       await this.recordSent(envs, content, first.to);
       this.pruneSoon();
@@ -1424,7 +1456,7 @@ export class Engine {
     const text = post.text.trim();
     const core = this.core as Core;
     const target = parseChannel(post.to);
-    const to = await this.recipients(target);
+    const to = await this.recipients(target, post.reply);
     const thumbs = keepThumbs(
       parts.map((p) => p.post?.thumb),
       core.postThumbsThatFit(
@@ -1502,15 +1534,46 @@ export class Engine {
   private async deleteForMe(ids: readonly string[]): Promise<void> {
     await this.erase(ids);
     try {
+      if (!this.group()) return;
+      await this.editUntold((list) => [...list, ...ids]);
+      this.tellMyDevices();
+    } catch (e) {
+      this.log('mes autres appareils ne sont pas prévenus d’une suppression', e);
+    }
+  }
+
+  private editUntold(change: (list: readonly string[]) => readonly string[]): Promise<void> {
+    return this.serialWrite(async () => {
+      const next = change(this.untold);
+      if (next.length === 0) await this.secrets.delete(UNTOLD);
+      else {
+        const bytes = new TextEncoder().encode(JSON.stringify(next));
+        await this.secrets.put(UNTOLD, bytes).finally(() => bytes.fill(0));
+      }
+      this.untold = next;
+    });
+  }
+
+  private tellMyDevices(): void {
+    this.telling = this.telling
+      .then(() => this.tellErased())
+      .catch((e: unknown) =>
+        this.log('mes autres appareils pas encore prévenus d’une suppression', e),
+      );
+  }
+
+  private async tellErased(): Promise<void> {
+    if (this.untold.length === 0 || !(await this.informed())) return;
+    while (this.untold.length > 0) {
       const { core, client } = this;
-      if (!core || !client || !this.group()) return;
-      const envs = JSON.parse(core.sealDelete(JSON.stringify(ids))) as unknown[];
+      if (!core || !client) return;
+      const told = this.untold.slice(0, MAX_DELETED);
+      const envs = JSON.parse(core.sealDelete(JSON.stringify(told))) as unknown[];
       await this.queueAll(
         client,
         envs.map((env) => JSON.stringify(env)),
       );
-    } catch (e) {
-      this.log('mes autres appareils ne sont pas prévenus d’une suppression', e);
+      await this.editUntold((list) => list.filter((id) => !told.includes(id)));
     }
   }
 
@@ -1563,6 +1626,7 @@ export class Engine {
     for (const id of added) this.erased.add(id);
     try {
       await this.forwarding.forget(gone, !!received);
+      await this.forwarding.requote((quote) => unquoted(quote, gone));
       await this.serialWrite(async () => {
         await this.saveErased();
         await this.unquoteOutgoing((quote) => unquoted(quote, gone));
@@ -1594,15 +1658,18 @@ export class Engine {
   private async unquote(ids: readonly string[], from: string[]): Promise<void> {
     if (from.length === 0) return;
     const quoted: Quoted = { ids: [], from };
+    let absent: string[] = [];
     await this.serialWrite(async () => {
       const items = await this.readHistory();
       const known = new Set(items.map((i) => i.msgId));
-      quoted.ids = ids.filter((id) => !known.has(id));
+      absent = ids.filter((id) => !known.has(id));
+      quoted.ids = absent;
       await this.unquoteOutgoing((quote) => disowned(quote, quoted));
       const left = withoutExcerpts(items, quoted);
       if (left.some((i, n) => i !== items[n])) await this.writeHistory(left);
       else quoted.ids = [];
     });
+    await this.forwarding.requote((quote) => disowned(quote, { ids: absent, from }));
     if (quoted.ids.length > 0) this.push({ type: 'unquoted', quoted });
   }
 
@@ -1648,7 +1715,7 @@ export class Engine {
   ): Promise<SealedForward> {
     if (message.files.length === 0) {
       if (!message.text) throw new OtFailure('file_unreadable', 'message sorti de l’historique');
-      const { envs, content } = await this.sealText(message.text, step.to);
+      const { envs, content } = await this.sealText(message.text, step.to, message.reply);
       return { item: this.sentItem(envs, content, step.to), envs };
     }
     if (!(await this.refreshRelayAccess())) throw new OtFailure('relay_access', NO_RELAY_ACCESS);
@@ -1861,7 +1928,7 @@ export class Engine {
     const sealed = await transfers.chunk(blobId, index);
     this.ensureKept(blobId);
     await files.putChunk(blobId, index, sealed);
-    if (this.isErased(blobId)) await files.removeCache(blobId);
+    if (this.isErased(blobId) || !this.hasKey(blobId)) await files.removeCache(blobId);
     this.ensureKept(blobId);
     return sealed;
   }
@@ -2186,8 +2253,8 @@ function notInGroup(): OtFailure {
   return new OtFailure('not_paired', "cette extension n'est pas encore dans un groupe");
 }
 
-function forPerson(file: Outgoing): boolean {
-  return parseChannel(file.to).user !== undefined;
+function needsPeople(file: Outgoing): boolean {
+  return parseChannel(file.to).user !== undefined || file.post?.reply !== undefined;
 }
 
 function noRelayAccess(): Partial<FileView> {

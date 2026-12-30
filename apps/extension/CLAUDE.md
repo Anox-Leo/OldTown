@@ -127,8 +127,9 @@ l'interface.
   cours (`outgoing.json`, des noms) et la dernière ouverture des
   conversations des personnes (`opened.json`, non-lus), le compte des
   éléments reçus perdus (`lost.json`), les transferts (`forwards.json`),
-  les suppressions pour tous en attente (`deletions.json`) et les
-  identifiants supprimés (`erased.json`) sont rangés de la même façon.
+  les suppressions pour tous en attente (`deletions.json`), celles à dire à
+  mes appareils (`untold.json`) et les identifiants supprimés
+  (`erased.json`) sont rangés de la même façon.
   En clair dans `chrome.storage.local` : seulement `device` (id, nom, URL),
   `recipient`, `outbox` (enveloppes chiffrées) et `seen` (`msg_id`).
   Dans le `localStorage` des pages : seulement `theme` (choix d'affichage,
@@ -300,7 +301,11 @@ l'interface.
     balayé au démarrage, sans toucher aux copies de la popup
     (`outgoing/<uuid>`). Une étape quitte le plan à l'accusé du relais ;
     interrompue, elle repart avec la même enveloppe si elle était scellée.
-    Hors connexion, les fichiers attendent sans bloquer les mises à jour. Un
+    Hors connexion, les fichiers attendent sans bloquer les mises à jour. Au
+    réveil, le cœur ne connaît personne tant que l'annuaire n'est pas lu
+    (`People.known`) : jusque-là, tout texte vers une personne attend dans le
+    plan, comme une réponse à un de mes appareils, qui partirait sans sa
+    citation. `send` y range aussi le sien (`hold`). Un
     échec n'arrête pas les autres et se voit dans la conversation de
     destination (`TransferView.channel`). Un non-admin transfère 60 messages
     par minute au plus (`Pace`), la moitié de la limite du relais ; un refus
@@ -315,7 +320,8 @@ l'interface.
     conversation, pas tout l'historique.
   - *Supprimer* (`shared/deletion.ts`, `background/deletions.ts`) : la portée
     vient de l'expéditeur vérifié (`mayDelete`), jamais du corps. « Pour
-    moi » efface ici, puis prévient mes appareils ; « Pour tous » est rangé
+    moi » efface ici, puis prévient mes appareils une fois l'annuaire lu,
+    même après un redémarrage (`untold.json`) ; « Pour tous » est rangé
     (`deletions.json`), envoyé, et n'efface ici qu'à l'accusé, même après un
     redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
     échoue tout de suite. `Engine.erase` retire l'élément et les

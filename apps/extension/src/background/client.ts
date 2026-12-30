@@ -269,8 +269,14 @@ export class RelayClient {
     await this.load();
     const msgId = (JSON.parse(env) as { msg_id: string }).msg_id;
     return this.serial(async () => {
-      this.outbox.push({ msgId, env });
-      await this.saveOutbox();
+      const added = { msgId, env };
+      this.outbox.push(added);
+      try {
+        await this.saveOutbox();
+      } catch (e) {
+        this.outbox = this.outbox.filter((o) => o !== added);
+        throw e;
+      }
       this.sendRaw(encode.send(env));
       return msgId;
     });

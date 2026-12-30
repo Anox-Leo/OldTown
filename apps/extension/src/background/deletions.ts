@@ -51,6 +51,7 @@ export class Deletions {
       await this.edit((list) => [...list, deletion]);
       await this.host.queue(deletion.env);
     } catch (error) {
+      await this.remove(id);
       this.settle(id, { error });
     }
     const result = await outcome;
@@ -109,9 +110,11 @@ export class Deletions {
   }
 
   private async remove(msgId: string): Promise<void> {
+    const others = (list: readonly Deletion[]) => list.filter((d) => envelopeId(d.env) !== msgId);
     try {
-      await this.edit((list) => list.filter((d) => envelopeId(d.env) !== msgId));
+      await this.edit(others);
     } catch (e) {
+      this.list = others(this.list);
       this.host.log('suite d’une suppression non rangée', e);
     }
   }

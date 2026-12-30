@@ -1,4 +1,11 @@
-import { type ForwardItem, type Item, type TransferView, filesOf } from '../shared/api';
+import {
+  type ForwardItem,
+  type Item,
+  type Quote,
+  type TransferView,
+  filesOf,
+  parseChannel,
+} from '../shared/api';
 import { OtFailure, detailOf, failedWith } from '../shared/failure';
 import { forwardOrder } from '../shared/forward';
 import { postSummary } from '../shared/post';
@@ -42,6 +49,7 @@ export interface ForwardMessage {
   text?: string;
   files: ForwardFile[];
   gone?: boolean;
+  reply?: Quote;
 }
 
 export interface SealedForward {
@@ -194,6 +202,7 @@ export interface ForwardHost {
   history(): Promise<Item[]>;
   save(plan: ForwardPlan | undefined): Promise<void>;
   online(): boolean;
+  informed(): boolean;
   seal(message: ForwardMessage, step: ForwardStep, run: ForwardRun): Promise<SealedForward>;
   commit(sealed: SealedForward, paths: readonly string[]): Promise<void>;
   withdraw(item: Item): Promise<void>;
@@ -262,9 +271,9 @@ export class Forwarding {
   views(): TransferView[] {
     return this.plan.steps.flatMap((s): TransferView[] => {
       const { name, files } = this.messageOf(s);
-      if (!s.errorKind && (s.sealed || files.length === 0)) return [];
       const run = this.active?.id === s.id ? this.active : undefined;
-      const waiting = !s.errorKind && !run && !this.host.online();
+      const waiting = !s.errorKind && !run && this.blocked(s);
+      if (!s.errorKind && !waiting && (s.sealed || files.length === 0)) return [];
       return [
         {
           id: s.id,
@@ -280,10 +289,34 @@ export class Forwarding {
     });
   }
 
-  async add(items: readonly ForwardItem[], to: readonly string[], note: string): Promise<void> {
+  add(items: readonly ForwardItem[], to: readonly string[], note: string): Promise<void> {
+    return this.append(async () =>
+      forwardPlan(forwardParts(items, await this.host.history()), to, note),
+    );
+  }
+
+  hold(text: string, to: string, reply?: Quote): Promise<void> {
+    const message = { name: MESSAGE, text, files: [], ...(reply ? { reply } : {}) };
+    return this.append(async () => forwardPlan([message], [to], ''));
+  }
+
+  async requote(change: (quote: Quote) => Quote): Promise<void> {
+    const quotes = Object.values(this.plan.messages).flatMap((m) => m.reply ?? []);
+    if (quotes.every((q) => change(q) === q)) return;
+    await this.edit((plan) => ({
+      ...plan,
+      messages: Object.fromEntries(
+        Object.entries(plan.messages).map(([key, m]) => [
+          key,
+          m.reply ? { ...m, reply: change(m.reply) } : m,
+        ]),
+      ),
+    }));
+  }
+
+  private async append(added: () => Promise<ForwardPlan>): Promise<void> {
     await this.host.write(async () => {
-      const added = forwardPlan(forwardParts(items, await this.host.history()), to, note);
-      const next = join(this.plan, added);
+      const next = join(this.plan, await added());
       await this.host.save(next);
       this.plan = next;
     });
@@ -450,8 +483,14 @@ export class Forwarding {
     const step = this.plan.steps.find(
       (s) => !s.errorKind && !this.dropped.has(s.id) && !(s.sealed && this.queued.has(s.id)),
     );
-    const uploads = step && !step.sealed && this.messageOf(step).files.length > 0;
-    return uploads && !this.host.online() ? undefined : step;
+    return step && this.blocked(step) ? undefined : step;
+  }
+
+  private blocked(step: ForwardStep): boolean {
+    if (step.sealed || this.host.online()) return false;
+    const { files, reply } = this.messageOf(step);
+    if (files.length > 0) return true;
+    return !this.host.informed() && (!!reply || parseChannel(step.to).user !== undefined);
   }
 
   private async serve(step: ForwardStep): Promise<void> {
@@ -490,8 +529,12 @@ export class Forwarding {
 
   private waits(id: string, error: unknown): boolean {
     const step = this.step(id);
-    const uploads = step && !step.sealed && this.messageOf(step).files.length > 0;
-    return !!uploads && !this.host.online() && ['offline', 'interrupted'].includes(kindOf(error));
+    const kind = kindOf(error);
+    if (!step || step.sealed || !['offline', 'interrupted'].includes(kind)) return false;
+    if (this.blocked(step)) return true;
+    if (kind !== 'offline' || this.host.informed()) return false;
+    this.restFor(this.pace.restMs);
+    return true;
   }
 
   private async fail(id: string, error: unknown): Promise<void> {
