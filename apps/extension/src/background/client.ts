@@ -56,7 +56,13 @@ export type CoreEvent =
       reply?: WireQuote;
       to?: string[];
     } & Origin)
-  | { type: 'deleted'; messages: string[]; from_user?: string; from_service?: boolean }
+  | {
+      type: 'deleted';
+      messages: string[];
+      their_devices?: string[];
+      from_user?: string;
+      from_service?: boolean;
+    }
   | { type: 'rejected'; msg_id: string; from: string; reason: string }
   | { type: 'group_changed'; epoch: number }
   | { type: 'pairing_completed'; device_id: string; name: string }

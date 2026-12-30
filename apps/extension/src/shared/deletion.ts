@@ -1,4 +1,4 @@
-import type { Item, Quote } from './api';
+import type { Item, Quote, Quoted } from './api';
 
 export interface DeletedBy {
   fromUser?: string | undefined;
@@ -34,13 +34,25 @@ export function unquoted(quote: Quote | undefined, gone: ReadonlySet<string>): Q
   return quote?.excerpt && gone.has(quote.msgId) ? { ...quote, excerpt: '' } : quote;
 }
 
+export function disowned(quote: Quote, { ids, from }: Quoted): Quote {
+  const theirs = ids.includes(quote.msgId) && from.includes(quote.from);
+  return quote.excerpt && theirs ? { ...quote, excerpt: '' } : quote;
+}
+
+function requoted(items: readonly Item[], change: (quote: Quote) => Quote): Item[] {
+  return items.map((i) => {
+    const reply = i.reply && change(i.reply);
+    return reply && reply !== i.reply ? { ...i, reply } : i;
+  });
+}
+
 export function withoutMessages(items: readonly Item[], gone: ReadonlySet<string>): Item[] {
-  return items
-    .filter((i) => !gone.has(i.msgId))
-    .map((i) => {
-      const reply = unquoted(i.reply, gone);
-      return reply && reply !== i.reply ? { ...i, reply } : i;
-    });
+  const left = items.filter((i) => !gone.has(i.msgId));
+  return requoted(left, (quote) => unquoted(quote, gone));
+}
+
+export function withoutExcerpts(items: readonly Item[], quoted: Quoted): Item[] {
+  return requoted(items, (quote) => disowned(quote, quoted));
 }
 
 export function sameSender(a: Item, b: Item): boolean {

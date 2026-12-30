@@ -34,6 +34,7 @@ import type {
   PostFileRequest,
   Push,
   Quote,
+  Quoted,
   RelayDevice,
   StateView,
   Target,
@@ -43,8 +44,10 @@ import { isMine, openedKey, readUntil } from '../app/devices';
 import {
   type DeletedBy,
   deletedIds,
+  disowned,
   sameSender,
   unquoted,
+  withoutExcerpts,
   withoutMessages,
 } from '../shared/deletion';
 import { OtFailure, failedWith, storedKind } from '../shared/failure';
@@ -751,6 +754,7 @@ export class Engine {
       }
       case 'deleted':
         await this.erase(e.messages, { fromUser: e.from_user, fromService: e.from_service });
+        await this.unquote(e.messages, e.their_devices ?? []);
         break;
       case 'rejected':
         this.log(`message de ${this.nameOf(e.from)} rejeté : ${e.reason}`);
@@ -1561,7 +1565,7 @@ export class Engine {
       await this.forwarding.forget(gone, !!received);
       await this.serialWrite(async () => {
         await this.saveErased();
-        await this.unquoteOutgoing(gone);
+        await this.unquoteOutgoing((quote) => unquoted(quote, gone));
         const items = await this.readHistory();
         const left = withoutMessages(items, gone);
         await this.writeHistory(left);
@@ -1587,6 +1591,21 @@ export class Engine {
     }
   }
 
+  private async unquote(ids: readonly string[], from: string[]): Promise<void> {
+    if (from.length === 0) return;
+    const quoted: Quoted = { ids: [], from };
+    await this.serialWrite(async () => {
+      const items = await this.readHistory();
+      const known = new Set(items.map((i) => i.msgId));
+      quoted.ids = ids.filter((id) => !known.has(id));
+      await this.unquoteOutgoing((quote) => disowned(quote, quoted));
+      const left = withoutExcerpts(items, quoted);
+      if (left.some((i, n) => i !== items[n])) await this.writeHistory(left);
+      else quoted.ids = [];
+    });
+    if (quoted.ids.length > 0) this.push({ type: 'unquoted', quoted });
+  }
+
   private async saveErased(): Promise<void> {
     const last = [...this.erased].slice(-ERASED_LEN);
     const bytes = new TextEncoder().encode(JSON.stringify(last));
@@ -1594,14 +1613,13 @@ export class Engine {
     bytes.fill(0);
   }
 
-  private async unquoteOutgoing(gone: ReadonlySet<string>): Promise<void> {
+  private async unquoteOutgoing(change: (quote: Quote) => Quote): Promise<void> {
     const list = await this.readOutgoing();
-    if (!list.some((o) => o.post?.reply && gone.has(o.post.reply.msgId))) return;
-    await this.writeOutgoing(
-      list.map((o) =>
-        o.post?.reply ? { ...o, post: { ...o.post, reply: unquoted(o.post.reply, gone) } } : o,
-      ),
-    );
+    const left = list.map((o) => {
+      const reply = o.post?.reply && change(o.post.reply);
+      return o.post && reply && reply !== o.post.reply ? { ...o, post: { ...o.post, reply } } : o;
+    });
+    if (left.some((o, n) => o !== list[n])) await this.writeOutgoing(left);
   }
 
   private saveDeletions(list: readonly Deletion[]): Promise<void> {

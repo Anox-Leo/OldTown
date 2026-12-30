@@ -13,7 +13,7 @@ import {
   type Request,
   type StateView,
 } from '../shared/api';
-import { withoutMessages } from '../shared/deletion';
+import { withoutExcerpts, withoutMessages } from '../shared/deletion';
 import { detailOf } from '../shared/failure';
 import {
   type ErrorContext,
@@ -66,6 +66,8 @@ export class BackgroundService {
       else if (push.type === 'photos') this.photos.set(push.photos);
       else if (push.type === 'deleted')
         this.items.update((items) => withoutMessages(items, new Set(push.ids)));
+      else if (push.type === 'unquoted')
+        this.items.update((items) => withoutExcerpts(items, push.quoted));
       else if (push.type === 'delete-refused')
         this.tell(new RequestError(push.error, push.kind), {
           place: 'delete',

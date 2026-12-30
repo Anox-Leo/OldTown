@@ -175,6 +175,11 @@ export interface Item {
   reply?: Quote;
 }
 
+export interface Quoted {
+  ids: string[];
+  from: string[];
+}
+
 export const HISTORY_LEN = 100;
 
 export function filesOf(item: Item): FileView[] {
@@ -368,6 +373,7 @@ export type Push =
   | { type: 'state'; state: StateView }
   | { type: 'item'; item: Item }
   | { type: 'deleted'; ids: string[] }
+  | { type: 'unquoted'; quoted: Quoted }
   | { type: 'delete-refused'; user: string; error: string; kind: ErrorKind }
   | { type: 'open'; channel: string }
   | { type: 'read'; channel: string; until: number }

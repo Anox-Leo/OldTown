@@ -308,7 +308,8 @@ l'interface.
   - *Répondre* (`quote.ts`, `Draft.reply`) : la réponse suit le brouillon,
     jusqu'au volet de Firefox, et tombe si son original n'est plus là
     (`liveQuote`). `sealReply` rend une enveloppe pour les
-    appareils à jour et une sans citation pour les autres ; la première est
+    appareils à jour et une sans citation pour les autres (aucune citation si
+    une des deux n'allait qu'à mes appareils) ; la première est
     celle de l'historique. L'extrait reçu est un texte non fiable, borné à
     200 caractères et jamais du HTML. Les règles reçoivent les éléments de la
     conversation, pas tout l'historique.
@@ -318,7 +319,9 @@ l'interface.
     (`deletions.json`), envoyé, et n'efface ici qu'à l'accusé, même après un
     redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
     échoue tout de suite. `Engine.erase` retire l'élément et les
-    extraits, puis la clé et la copie. Un transfert déjà demandé continue : ses
+    extraits, puis la clé et la copie. Un message déjà sorti d'ici, supprimé
+    par son auteur : `Engine.unquote` vide les citations qui nomment un de ses
+    appareils (`their_devices`), celles-là seulement. Un transfert déjà demandé continue : ses
     fichiers gardent clé et copie jusqu'à la fin du plan. Si la suppression
     est reçue, le cœur a déjà retiré la clé : ses étapes de fichier échouent,
     visiblement ; un message supprimé pendant

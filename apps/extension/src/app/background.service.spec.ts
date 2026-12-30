@@ -136,6 +136,16 @@ describe('connexion au service worker', () => {
     expect(drafts.of('user:bob').text()).toBe('Oui !');
   });
 
+  it('un message sorti d’ici, supprimé par son auteur : seules ses citations se vident', () => {
+    const bg = TestBed.inject(BackgroundService);
+    const quoting = (msgId: string, from: string) =>
+      ({ msgId, reply: { msgId: 'm1', from, excerpt: 'secret' } }) as Item;
+    bg.connect();
+    bg.items.set([quoting('m2', 'dev_bob'), quoting('m3', 'dev_carol')]);
+    ports[0]?.push({ type: 'unquoted', quoted: { ids: ['m1'], from: ['dev_bob'] } });
+    expect(bg.items().map((i) => i.reply?.excerpt)).toEqual(['', 'secret']);
+  });
+
   it('l’historique n’est dit lu qu’une fois reçu', async () => {
     let answer: (reply: object) => void = () => undefined;
     const sendMessage = (request: { type: string }) =>

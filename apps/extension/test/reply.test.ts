@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RelayClient } from '../src/background/client';
-import { Engine } from '../src/background/engine';
+import { Engine, HISTORY_LEN } from '../src/background/engine';
 import { FORWARD_COPIES } from '../src/background/forwarding';
 import { IndexedDbKeySource } from '../src/background/secrets';
 import {
@@ -93,7 +93,10 @@ class Browser {
     return (this.engine as unknown as { core: Core }).core;
   }
 
-  patch<K extends 'process' | 'sealPost'>(name: K, change: (json: string) => string): () => void {
+  patch<K extends 'process' | 'sealPost' | 'sealReply'>(
+    name: K,
+    change: (json: string) => string,
+  ): () => void {
     const core = this.core as unknown as Record<K, (...args: unknown[]) => string>;
     const original = core[name].bind(core);
     core[name] = (...args) => change(original(...args));
@@ -290,7 +293,7 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     expect((await laptop.got('complétée')).reply).toEqual(quoteOf(asked));
   });
 
-  it('vers la CLI, le même message part sans citation', async () => {
+  it('la CLI lit une réponse, sans montrer la citation', async () => {
     await carol.run('send', '--to-user', 'Alice', 'Tu viens ?');
     const asked = await alice.got('Tu viens ?');
     const listen = carol.listen();
@@ -815,7 +818,12 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
         refused.push(env.msg_id);
         return true;
       };
+      const stop = alice.patch('sealReply', (out) => {
+        const plain = JSON.parse(alice.core.sealText(body, [laptop.id])) as unknown;
+        return JSON.stringify([...(JSON.parse(out) as unknown[]), plain]);
+      });
       await alice.engine.send(body, toBob, quoteOf(his as Item));
+      stop();
       await eventually('file vide', () => alice.engine.state().pendingSends === 0);
       if (when !== 'sans arrêt') await alice.restartFrom(alice.snapshot());
       expect(refused).toHaveLength(1);
@@ -933,5 +941,26 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
     expect(stored).not.toContain('très privé');
     expect(stored).not.toContain(mine?.msgId);
     await alice.lost('très privé');
+  });
+
+  it('un message sorti de mon historique : son auteur vide ses citations, pas celles des autres', async () => {
+    const [his] = await everywhere(bob, 'mon code est 4521', toAlice);
+    await carol.run('send', '--to-user', 'Alice', 'le secret de Carole');
+    const hers = await alice.got('le secret de Carole');
+    await alice.engine.send('noté, Bob', toBob, quoteOf(his as Item));
+    await alice.engine.send('noté, Carole', toBob, quoteOf(hers));
+    for (let i = 0; i < HISTORY_LEN - 2; i++) await alice.engine.send(`plein ${i}`, laptop.id);
+    await eventually('originaux sortis', async () => !(await alice.find('mon code est 4521')));
+    expect(await alice.find('le secret de Carole')).toBeUndefined();
+    const excerpts = async () =>
+      Promise.all(
+        ['noté, Bob', 'noté, Carole'].map(async (b) => (await alice.got(b)).reply?.excerpt),
+      );
+    expect(await excerpts()).toEqual(['mon code est 4521', 'le secret de Carole']);
+    await steal([his?.msgId ?? '', hers.msgId]);
+    await eventually('citation vidée', async () => (await excerpts())[0] === '');
+    expect(await excerpts()).toEqual(['', 'le secret de Carole']);
+    expect(alice.engine.wasErased(his?.msgId ?? '')).toBe(false);
+    expect(alice.pushes.filter((p) => p.type === 'unquoted')).toHaveLength(1);
   });
 });
