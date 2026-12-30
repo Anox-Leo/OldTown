@@ -15,12 +15,14 @@ export const FORWARD_COPIES = 'outgoing/forward';
 const MESSAGE = 'Message';
 const AWAKE_MS = 10_000;
 const MAX_SLOWDOWNS = 5;
+const PASSING: readonly ErrorKind[] = ['interrupted', 'internal'];
 
 export interface Pace {
   burst: number;
   perMinute: number;
   restMs: number;
   slowedMs: number;
+  doubtMs: number;
 }
 
 export const DEFAULT_PACE: Pace = {
@@ -28,6 +30,7 @@ export const DEFAULT_PACE: Pace = {
   perMinute: 60,
   restMs: 10_000,
   slowedMs: 60_000,
+  doubtMs: 1_000,
 };
 
 export interface ForwardFile {
@@ -514,6 +517,7 @@ export class Forwarding {
       await this.host.commit(sealed, step.paths);
     } catch (e) {
       this.queued.delete(step.id);
+      if (!run.over && PASSING.includes(kindOf(e))) await this.outliveShutdown();
       if (!run.over && !this.waits(step.id, e)) await this.fail(step.id, e);
     } finally {
       void sealing.then(() => {
@@ -525,6 +529,10 @@ export class Forwarding {
       await this.erase(step.paths);
       this.active = undefined;
     }
+  }
+
+  private outliveShutdown(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.pace.doubtMs));
   }
 
   private waits(id: string, error: unknown): boolean {

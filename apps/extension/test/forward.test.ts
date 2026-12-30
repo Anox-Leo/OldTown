@@ -228,6 +228,42 @@ describe('déroulé d’un transfert', () => {
     expect(log).toEqual(['coupure', `${ALICE} Les photos`]);
   });
 
+  it('arrière-plan arrêté pendant la copie : l’erreur n’est pas rangée, il repart au réveil', async () => {
+    let stopping = () => undefined as void;
+    const broken = new Promise<void>((resolve) => (stopping = resolve));
+    const before = fakeHost({
+      seal: async () => {
+        stopping();
+        throw new DOMException('WritableFileStream closed', 'AbortError');
+      },
+    });
+    await before.forwarding.add([{ msgId: 'm2' }], [ALICE], '');
+    await broken;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const saved = before.stored() as ForwardPlan;
+    before.forwarding.close();
+    expect(saved.steps).toMatchObject([{ to: ALICE }]);
+    expect(saved.steps[0]?.errorKind).toBeUndefined();
+
+    const after = fakeHost();
+    after.forwarding.load(saved);
+    await after.forwarding.run();
+    expect(after.log).toEqual([`${ALICE} Les photos`]);
+  });
+
+  it('une vraie erreur de copie finit par se voir, sauf si on annule avant', async () => {
+    const seal = () => Promise.reject(new Error('disque plein'));
+    const { forwarding, settled } = fakeHost({ seal }, { doubtMs: 50 });
+    await forwarding.add([{ msgId: 'm2' }], [ALICE], '');
+    await settled();
+    const [view] = forwarding.views();
+    expect(view).toMatchObject({ error: 'disque plein', errorKind: 'interrupted' });
+    await forwarding.retry(view?.id ?? '');
+    await forwarding.cancel(view?.id ?? '');
+    await settled();
+    expect(forwarding.views()).toEqual([]);
+  });
+
   it('annuler un message en échec le retire du plan', async () => {
     const { forwarding, settled, stored } = fakeHost();
     await forwarding.add([{ msgId: 'm0' }], [ALICE], '');
