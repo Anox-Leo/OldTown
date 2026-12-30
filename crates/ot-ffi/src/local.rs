@@ -58,6 +58,11 @@ pub(crate) struct PendingJoin {
     pub name: String,
 }
 
+fn same_sender(a: &Received, b: &Received) -> bool {
+    let sender = |i: &Received| (i.outgoing, i.from_service);
+    sender(a) == sender(b) && a.from_id == b.from_id && a.from_user == b.from_user
+}
+
 impl Local {
     pub fn new(store: Arc<dyn SecretStore>) -> Self {
         Self { store: Arc::new(Bridge(store)) }
@@ -160,13 +165,17 @@ impl Local {
         self.read_history()
     }
 
-    pub fn push_history(&self, item: Received) -> Result<(), OtError> {
+    pub fn push_history(&self, item: Received) -> Result<bool, OtError> {
         let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut items = self.read_history()?;
+        if items.iter().any(|i| i.msg_id == item.msg_id && !same_sender(i, &item)) {
+            return Ok(false);
+        }
         items.retain(|i| i.msg_id != item.msg_id);
         items.insert(0, item);
         items.truncate(HISTORY_LEN);
-        self.write_json(HISTORY, &items)
+        self.write_json(HISTORY, &items)?;
+        Ok(true)
     }
 
     pub fn mark_sent(&self, msg_id: &str) -> Result<Option<Received>, OtError> {

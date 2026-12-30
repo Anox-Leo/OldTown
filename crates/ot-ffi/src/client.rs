@@ -666,7 +666,8 @@ impl Outbox {
 
     async fn add(&self, item: Received) {
         match self.local.push_history(item.clone()) {
-            Ok(()) => self.emit(Event::Sent { item }).await,
+            Ok(true) => self.emit(Event::Sent { item }).await,
+            Ok(false) => {}
             Err(e) => self.emit(Event::StorageError { message: e.to_string() }).await,
         }
     }
@@ -868,7 +869,9 @@ impl Forwarder {
                     reply: m.reply.map(crate::Quote::from),
                 }
                 .with_origin(&m.origin);
-                self.remember(m.msg_id, &received, &mut out);
+                if !self.remember(m.msg_id, &received, &mut out) {
+                    return out;
+                }
                 Event::Message { received }
             }
             E::Otp(o) => {
@@ -893,7 +896,9 @@ impl Forwarder {
                     reply: None,
                 }
                 .with_origin(&o.origin);
-                self.remember(o.msg_id, &received, &mut out);
+                if !self.remember(o.msg_id, &received, &mut out) {
+                    return out;
+                }
                 Event::Message { received }
             }
             E::File(f) => {
@@ -919,7 +924,9 @@ impl Forwarder {
                     reply: None,
                 }
                 .with_origin(&f.origin);
-                self.remember(f.msg_id, &received, &mut out);
+                if !self.remember(f.msg_id, &received, &mut out) {
+                    return out;
+                }
                 Event::Message { received }
             }
             E::Post(p) => {
@@ -943,7 +950,9 @@ impl Forwarder {
                     reply: p.reply.clone().map(crate::Quote::from),
                 }
                 .with_origin(&p.origin);
-                self.remember(p.msg_id, &received, &mut out);
+                if !self.remember(p.msg_id, &received, &mut out) {
+                    return out;
+                }
                 Event::Message { received }
             }
         };
@@ -951,14 +960,20 @@ impl Forwarder {
         out
     }
 
-    fn remember(&mut self, msg_id: ot_core::Ulid, received: &Received, out: &mut Vec<Event>) {
+    fn remember(
+        &mut self,
+        msg_id: ot_core::Ulid,
+        received: &Received,
+        out: &mut Vec<Event>,
+    ) -> bool {
         self.seen.insert(msg_id);
         let saved = self
             .local
             .save_seen(self.seen.iter())
             .and_then(|()| self.local.push_history(received.clone()));
-        if let Err(e) = saved {
+        saved.unwrap_or_else(|e| {
             out.push(Event::StorageError { message: e.to_string() });
-        }
+            true
+        })
     }
 }

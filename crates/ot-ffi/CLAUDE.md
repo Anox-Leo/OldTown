@@ -41,6 +41,9 @@ prévient mes appareils sans attendre le relais (échec journalisé), avec une p
 qu'une fois l'envoi accepté. `Local::delete_history` applique la règle
 d'autorité et vide l'extrait des réponses qui citaient un message retiré ;
 une autre personne ne vide que les citations de ses propres messages.
+`Local::push_history` ignore, sans événement, un élément qui reprend le
+`msg_id` d'un autre expéditeur : le relais oublie un identifiant une fois le
+message livré, et l'autre pourrait sinon effacer mon envoi.
 `Event::Deleted` ne porte que des messages qui ne sont plus dans
 l'historique.
 Mises à jour Android (note 0090) : `OtClient::offer_update`,

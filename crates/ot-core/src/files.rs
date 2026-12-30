@@ -226,10 +226,21 @@ pub fn clean_mime(mime: &str) -> String {
     if valid { essence } else { "application/octet-stream".to_owned() }
 }
 
-pub(crate) fn add_offer(offers: &mut Vec<StoredFile>, offer: StoredFile, now: OffsetDateTime) {
+#[must_use]
+pub(crate) fn add_offer(
+    offers: &mut Vec<StoredFile>,
+    offer: StoredFile,
+    now: OffsetDateTime,
+) -> bool {
+    let owner = &offer.origin.from_user;
+    let taken = |o: &StoredFile| o.blob_id == offer.blob_id && &o.origin.from_user != owner;
+    if owner.is_some() && offers.iter().any(taken) {
+        return false;
+    }
     offers.retain(|o| o.blob_id != offer.blob_id);
     offers.push(offer);
     prune_offers(offers, now);
+    true
 }
 
 pub fn prune_offers(offers: &mut Vec<StoredFile>, now: OffsetDateTime) -> bool {
@@ -310,14 +321,34 @@ mod tests {
     fn offers_expire_and_are_bounded() {
         let now = OffsetDateTime::now_utc();
         let mut offers = vec![offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6V", now - Duration::days(8))];
-        add_offer(&mut offers, offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", now), now);
+        assert!(add_offer(&mut offers, offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", now), now));
         assert_eq!(offers.len(), 1);
-        add_offer(&mut offers, offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", now), now);
+        assert!(add_offer(&mut offers, offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", now), now));
         assert_eq!(offers.len(), 1);
         for _ in 0..MAX_FILE_OFFERS + 3 {
-            add_offer(&mut offers, offer(BlobId::generate().as_str(), now), now);
+            assert!(add_offer(&mut offers, offer(BlobId::generate().as_str(), now), now));
         }
         assert_eq!(offers.len(), MAX_FILE_OFFERS);
+    }
+
+    #[test]
+    fn another_person_never_replaces_an_offer_that_is_not_theirs() {
+        let now = OffsetDateTime::now_utc();
+        let (bob, carol) = (UserId::generate(), UserId::generate());
+        let from = |user: Option<&UserId>, name: &str| {
+            let mut o = offer("blob_01J9Z3R7XK2M4N6P8Q0R2S4T6W", now);
+            o.origin.from_user = user.cloned();
+            o.name = name.into();
+            o
+        };
+        let mut offers = Vec::new();
+        assert!(add_offer(&mut offers, from(Some(&bob), "bob"), now));
+        assert!(add_offer(&mut offers, from(Some(&bob), "bob, encore"), now));
+        assert!(!add_offer(&mut offers, from(Some(&carol), "carole"), now));
+        assert_eq!(offers[0].name, "bob, encore");
+        assert!(add_offer(&mut offers, from(None, "moi"), now), "ma copie arrivée en retard");
+        assert!(!add_offer(&mut offers, from(Some(&bob), "bob"), now));
+        assert_eq!(offers.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["moi"]);
     }
 
     #[test]
