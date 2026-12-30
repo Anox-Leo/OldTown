@@ -100,7 +100,7 @@ test('les tests et les consignes ne sont pas servis', () => {
 test("l'APK et l'extension proposées sont celles de la version du dépôt", () => {
   const cargo = fs.readFileSync(path.join(ROOT, 'Cargo.toml'), 'utf8');
   assert.equal(VERSION, /^version = "(.+)"$/m.exec(cargo)[1]);
-  assert.ok(APK_URL.endsWith(`/releases/download/v${VERSION}/oldtown.apk`));
+  assert.ok(APK_URL.endsWith(`/releases/download/v${VERSION}/oldtown-v${VERSION}.apk`));
   assert.ok(XPI_URL.endsWith(`/releases/download/v${VERSION}/oldtown.xpi`));
 });
 

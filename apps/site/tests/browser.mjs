@@ -5,7 +5,7 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 
 import { APK_URL, STORE_URL, XPI_URL } from '../i/invite.js';
-import { SITUATIONS } from '../i/labels.js';
+import { ANDROID, SITUATIONS } from '../i/labels.js';
 import { withoutFirefox } from '../../../tools/publish-page/publish.mjs';
 import { CODE, OTHER_NETWORK, serve } from './fixtures.mjs';
 
@@ -57,7 +57,7 @@ async function visit(t, address, { userAgent = PHONE, android, ...options } = {}
       outside.push(route.request().url());
       return route.fulfill({
         body: 'apk',
-        headers: { 'content-disposition': 'attachment; filename="oldtown.apk"' },
+        headers: { 'content-disposition': `attachment; filename="${ANDROID.file}"` },
       });
     },
   );
@@ -96,7 +96,7 @@ test("du lien à l'entrée : fragment retiré, aucune requête avant un geste", 
 
   const download = page.waitForEvent('download');
   await link(page, 'Télécharger').click();
-  assert.equal((await download).suggestedFilename(), 'oldtown.apk');
+  assert.equal((await download).suggestedFilename(), ANDROID.file);
   assert.deepEqual(outside, [APK_URL]);
   await page.getByRole('heading', { name: 'Que voyez-vous ?' }).waitFor();
   assert.equal(await clipboard(page), `${origin}/i/${NAMED}`);
@@ -386,7 +386,7 @@ for (const colorScheme of ['dark', 'light']) {
           background: getComputedStyle(document.documentElement).backgroundColor,
         };
       });
-      const text = (await page.locator('main').innerText()).replaceAll('oldtown.apk', '');
+      const text = (await page.locator('main').innerText()).replaceAll(ANDROID.file, '');
       assert.doesNotMatch(text, FORBIDDEN, name);
       assert.equal(report.scroll, 360, name);
       assert.deepEqual([report.outside, report.small, report.cut], [[], [], []], name);

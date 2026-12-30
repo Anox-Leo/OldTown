@@ -76,19 +76,19 @@ which its rate limits depend on.
 <details>
 <summary><b>Private mode (Tailscale, Ubuntu with systemd)</b></summary>
 
-The relay comes from the latest release (`ot-server-linux-x86_64` or
-`ot-server-linux-arm64`, Ubuntu 22.04 or later); the repository holds the
-systemd units. To build it instead, with [Rust](https://rustup.rs) 1.88 or
+The relay comes from the latest release (`oldtown-server-linux-x86_64.tar.gz`
+or `oldtown-server-linux-arm64.tar.gz`, Ubuntu 22.04 or later), with its
+systemd units and the `ot` command line. To build it instead, with [Rust](https://rustup.rs) 1.88 or
 later and `build-essential`: `cargo build --release --locked -p ot-server`,
 then install `target/release/ot-server`.
 
 ```sh
 # 1. Install, with a dedicated system user
-git clone https://github.com/Anox-Leo/OldTown && cd OldTown
-sudo apt install curl sqlite3 jq
+curl -fL https://github.com/Anox-Leo/OldTown/releases/latest/download/oldtown-server-linux-x86_64.tar.gz | tar -xz
+cd oldtown-server
+sudo apt install sqlite3 jq
 sudo useradd --system --home /var/lib/ot-relay --shell /usr/sbin/nologin ot-relay
-curl -fLO https://github.com/Anox-Leo/OldTown/releases/latest/download/ot-server-linux-x86_64
-sudo install -m 0755 ot-server-linux-x86_64 /usr/local/bin/ot-server
+sudo install -m 0755 ot-server /usr/local/bin/ot-server
 sudo install -D -m 0755 deploy/ot-backup.sh /usr/local/lib/oldtown/ot-backup.sh
 sudo install -m 0644 deploy/ot-server.service deploy/ot-backup.service \
   deploy/ot-backup.timer deploy/ot-tls-renew.service deploy/ot-tls-renew.timer /etc/systemd/system/
@@ -138,12 +138,13 @@ ot init --device-id <dev_… printed above>
 ot group init                                                              # creates the group
 ```
 
-Without Rust, take the `ot` binary for macOS (arm64), Windows or Linux from
-the [latest release](https://github.com/Anox-Leo/OldTown/releases/latest).
+On Linux, without Rust: `ot` is in the relay's archive of the
+[latest release](https://github.com/Anox-Leo/OldTown/releases/latest). Run it
+on your own computer rather than on the relay, which must never hold a key.
 
 ### 3. Android phone
 
-Android 13 or later. Open `oldtown.apk` from the
+Android 13 or later. Open `oldtown-v*.apk` from the
 [latest release](https://github.com/Anox-Leo/OldTown/releases/latest) on the
 phone. It works with any relay for your own devices; to invite other people,
 see [Your own network](#your-own-network).

@@ -49,7 +49,7 @@ submitted package and prints its SHA-256.
 To compare with a signed version, leave out the signature:
 
 ```sh
-unzip -q oldtown-firefox-vX.Y.Z.xpi -d signed
+unzip -q oldtown.xpi -d signed
 diff -r --exclude META-INF signed dist/firefox
 ```
 

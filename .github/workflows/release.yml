@@ -1,24 +1,24 @@
 name: Release
 
 # Sur un tag vX.Y.Z : vérifie que les versions concordent, prépare un brouillon
-# de release GitHub sans fichier, et construit les binaires (ot pour Linux,
-# macOS, Windows ; ot-server pour Linux), l'extension (Chromium et Firefox) et
-# l'APK, sans aucun secret. Le brouillon et les fichiers (artefacts de
-# l'exécution) se relisent alors.
+# de release GitHub sans fichier, et construit le relais (avec `ot`, pour
+# Linux), l'extension (Chromium et Firefox) et l'APK, sans aucun secret. Le
+# brouillon et les fichiers (artefacts de l'exécution) se relisent alors.
 #
 # La suite complète (complet.yml) tourne en même temps : sans elle, pas de
-# publication. Le dernier travail attend une approbation : il utilise l'environnement
-# « release ». Une fois approuvé, il signe l'APK, fait signer la version
-# Firefox par Mozilla (note 0096), publie la release (immuable), puis met en
-# ligne la page d'invitation et envoie l'extension au Chrome Web Store (note
-# 0091). S'il échoue en route, le relancer : ce qui est fait n'est pas refait.
+# publication. Le dernier travail attend une approbation : il utilise
+# l'environnement « release ». Une fois approuvé, il signe l'APK, fait signer
+# la version Firefox par Mozilla (note 0096), publie la release (immuable),
+# puis met en ligne la page d'invitation et envoie l'extension au Chrome Web
+# Store (note 0091). S'il échoue en route, le relancer : ce qui est fait n'est
+# pas refait.
 #
-# L'APK y est deux fois : sous son nom versionné, lu par les mises à jour, et
-# sous oldtown.apk, lu par la page d'invitation (apps/site). La version Firefox
-# aussi (oldtown.xpi) ; firefox-updates.json l'annonce aux Firefox installés.
-# Si Mozilla refuse ou dépasse 15 minutes, la release sort avec le XPI et
-# l'annonce de la version précédente. Un numéro signé l'est pour un seul
-# paquet : un tag refait sur un autre commit garde lui aussi l'ancien XPI.
+# Sept fichiers, dont deux noms à ne pas changer : oldtown-vX.Y.Z.apk, que les
+# téléphones installés cherchent dans SHA256SUMS, et firefox-updates.json, que
+# lisent les Firefox installés. Si Mozilla refuse ou dépasse 15 minutes, la
+# release sort avec le XPI et l'annonce de la version précédente. Un numéro
+# signé l'est pour un seul paquet : un tag refait sur un autre commit garde lui
+# aussi l'ancien XPI.
 #
 # Environnement « release » (Settings → Environments) : approbation requise,
 # tags v*.*.* et page-* seulement. Ses secrets, à ne pas mettre dans le dépôt,
@@ -86,19 +86,17 @@ jobs:
     needs: draft
     uses: ./.github/workflows/complet.yml
 
-  binaries:
-    name: Binaires (${{ matrix.name }})
+  server:
+    name: Relais (${{ matrix.arch }})
     needs: draft
     strategy:
       fail-fast: false
       matrix:
+        # Ubuntu 22.04 : glibc 2.35, pour tourner aussi sur Debian 12 et les
+        # distributions un peu anciennes des VPS.
         include:
-          # Ubuntu 22.04 : glibc 2.35, pour tourner aussi sur Debian 12 et les
-          # distributions un peu anciennes des VPS.
-          - { name: linux-x86_64, os: ubuntu-22.04, server: true, ext: "" }
-          - { name: linux-arm64, os: ubuntu-22.04-arm, server: true, ext: "" }
-          - { name: macos-arm64, os: macos-latest, server: false, ext: "" }
-          - { name: windows-x86_64, os: windows-latest, server: false, ext: ".exe" }
+          - { arch: x86_64, os: ubuntu-22.04 }
+          - { arch: arm64, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -106,19 +104,17 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - name: Compilation
-        shell: bash
+      - run: cargo build --release --locked -p ot-server -p ot-cli
+      # Mêmes chemins que dans le dépôt : l'installation est la même.
+      - name: Archive
         run: |
-          cargo build --release --locked -p ot-cli
-          mkdir dist
-          cp "target/release/ot${{ matrix.ext }}" "dist/ot-${{ matrix.name }}${{ matrix.ext }}"
-          if [ "${{ matrix.server }}" = true ]; then
-            cargo build --release --locked -p ot-server
-            cp target/release/ot-server "dist/ot-server-${{ matrix.name }}"
-          fi
+          mkdir -p oldtown-server/deploy dist
+          cp target/release/ot-server target/release/ot LICENSE oldtown-server/
+          cp deploy/Caddyfile deploy/ot-server.service deploy/ot-backup.* deploy/ot-tls-renew.* oldtown-server/deploy/
+          tar -czf "dist/oldtown-server-linux-${{ matrix.arch }}.tar.gz" --owner=0 --group=0 oldtown-server
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-ot-${{ matrix.name }}
+          name: release-server-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 
@@ -191,7 +187,7 @@ jobs:
 
   publish:
     name: Publication (à approuver)
-    needs: [tests, binaries, extension, android]
+    needs: [tests, server, extension, android]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -241,7 +237,6 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           apps/android/scripts/sign-release.sh unsigned/app-release-unsigned.apk "to-publish/oldtown-$TAG.apk"
-          cp "to-publish/oldtown-$TAG.apk" to-publish/oldtown.apk
       # Mozilla demande les sources : un relecteur refait le paquet avec
       # apps/extension/BUILD-FIREFOX.md.
       - name: Signature de la version Firefox

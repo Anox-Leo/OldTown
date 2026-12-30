@@ -8,7 +8,7 @@ const GUID = 'extension@oldtown';
 const POLL_MS = 10_000;
 const DEADLINE_MS = 15 * 60_000;
 const REQUEST_MS = 60_000;
-const FIXED_NAME = 'oldtown.xpi';
+const XPI_NAME = 'oldtown.xpi';
 const UPDATES = 'firefox-updates.json';
 const PREVIOUS_MS = 2 * 60_000;
 
@@ -184,7 +184,7 @@ interface Updates {
 }
 
 export function updates(version: string, xpi: Bytes, repository: string): Updates {
-  const update_link = `https://github.com/${repository}/releases/download/v${version}/oldtown-firefox-v${version}.xpi`;
+  const update_link = `https://github.com/${repository}/releases/download/v${version}/${XPI_NAME}`;
   return {
     addons: { [GUID]: { updates: [{ version, update_link, update_hash: sha256(xpi) }] } },
   };
@@ -193,7 +193,7 @@ export function updates(version: string, xpi: Bytes, repository: string): Update
 export async function previous(repository: string, deps: SignDeps): Promise<ReleaseFile[]> {
   const until = deps.now() + PREVIOUS_MS;
   const files: ReleaseFile[] = [];
-  for (const name of [FIXED_NAME, UPDATES]) {
+  for (const name of [XPI_NAME, UPDATES]) {
     const url = `https://github.com/${repository}/releases/latest/download/${name}`;
     const ask = () => deps.fetch(url, { signal: AbortSignal.timeout(REQUEST_MS) });
     const { status, body } = await insist('release précédente', ask, until, deps);
@@ -235,8 +235,7 @@ export async function releaseFiles(
   }
   const list = `${JSON.stringify(updates(version, xpi, repository), null, 2)}\n`;
   return [
-    { name: `oldtown-firefox-v${version}.xpi`, data: xpi },
-    { name: FIXED_NAME, data: xpi },
+    { name: XPI_NAME, data: xpi },
     { name: UPDATES, data: new Uint8Array(Buffer.from(list)) },
   ];
 }

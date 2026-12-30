@@ -1,5 +1,7 @@
+import { VERSION } from './invite.js';
+
 export const ANDROID = {
-  file: 'oldtown.apk',
+  file: `oldtown-v${VERSION}.apk`,
   app: 'OldTown',
   cancel: 'Annuler',
   ok: 'OK',
