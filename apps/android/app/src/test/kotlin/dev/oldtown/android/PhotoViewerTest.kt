@@ -32,6 +32,7 @@ import dev.oldtown.android.ui.VIEWER_PX
 import dev.oldtown.android.ui.theme.OldTownTheme
 import dev.oldtown.core.FileItem
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,10 +55,12 @@ class PhotoViewerTest {
     private val decodings = CopyOnWriteArrayList<Decoding>()
     private var reduced = true
     private var dismissed = 0
+    private var slow: CountDownLatch? = null
 
     private val decoder = PhotoDecoder { _, uri, side ->
         val bitmap = createBitmap(side / 16, side / 32)
         decodings += Decoding(uri, side, bitmap)
+        if (side == VIEWER_FINE_PX) slow?.await()
         DecodedPhoto(bitmap, reduced)
     }
 
@@ -177,6 +180,17 @@ class PhotoViewerTest {
         compose.waitUntil(5_000) { fine.isRecycled }
         assertEquals(listOf(VIEWER_PX, VIEWER_FINE_PX), decodings.map { it.side })
         assertFalse(decodings.first().bitmap.isRecycled)
+    }
+
+    @Test
+    fun aFineImageThatComesTooLateIsReleased() {
+        val gate = CountDownLatch(1).also { slow = it }
+        open()
+        touch { doubleClick(center) }
+        waitForDecoding(VIEWER_FINE_PX)
+        touch { advanceEventTime(1_000); doubleClick(center) }
+        gate.countDown()
+        compose.waitUntil(5_000) { decodings.single { it.side == VIEWER_FINE_PX }.bitmap.isRecycled }
     }
 
     @Test

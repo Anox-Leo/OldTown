@@ -437,6 +437,13 @@ impl Secure {
         })
     }
 
+    fn devices_of(&self, user: Option<&UserId>) -> Vec<DeviceId> {
+        self.others()
+            .filter(|p| Some(&p.id) == user)
+            .flat_map(|p| p.roster.members.iter().map(|m| m.device_id.clone()))
+            .collect()
+    }
+
     fn addressee(&self, to: &[DeviceId]) -> Option<UserId> {
         let outside: Vec<_> = to.iter().filter(|id| !self.is_mine(id)).collect();
         self.others().find(|p| outside.iter().any(|id| p.roster.contains(id))).map(|p| p.id.clone())
@@ -1136,8 +1143,7 @@ impl Secure {
         if to.is_empty() {
             return Err(ClientError::Invalid("réponse sans destinataire".into()));
         }
-        let (able, older): (Vec<_>, Vec<_>) =
-            to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_REPLY_V1));
+        let (able, older) = self.split_by(to, ot_proto::FEATURE_REPLY_V1, to_user);
         let quoted = post_body(Some(text), &[], Some(quote));
         [(able, quoted), (older, body_of(&crate::classify(text)))]
             .into_iter()
@@ -1188,6 +1194,22 @@ impl Secure {
         self.people.iter().flat_map(|p| &p.devices).any(|d| &d.id == id && d.has(feature))
     }
 
+    fn split_by(
+        &self,
+        to: Vec<DeviceId>,
+        feature: &str,
+        to_user: bool,
+    ) -> (Vec<DeviceId>, Vec<DeviceId>) {
+        let (able, older): (Vec<_>, Vec<_>) =
+            to.iter().cloned().partition(|id| self.device_has(id, feature));
+        let only_mine =
+            |part: &[DeviceId]| !part.is_empty() && part.iter().all(|id| self.is_mine(id));
+        if to_user && (only_mine(&able) || only_mine(&older)) {
+            return (Vec::new(), to);
+        }
+        (able, older)
+    }
+
     pub fn post_thumbs_that_fit(
         &self,
         text: Option<&str>,
@@ -1227,11 +1249,11 @@ impl Secure {
         if to.is_empty() {
             return Err(ClientError::Invalid("envoi groupé sans destinataire".into()));
         }
-        let (able, older): (Vec<_>, Vec<_>) =
-            to.into_iter().partition(|id| self.device_has(id, ot_proto::FEATURE_POST_V1));
-        let (quoting, plain): (Vec<_>, Vec<_>) = able
-            .into_iter()
-            .partition(|id| reply.is_some() && self.device_has(id, ot_proto::FEATURE_REPLY_V1));
+        let (able, older) = self.split_by(to, ot_proto::FEATURE_POST_V1, to_user);
+        let (quoting, plain) = match reply {
+            Some(_) => self.split_by(able, ot_proto::FEATURE_REPLY_V1, to_user),
+            None => (Vec::new(), able),
+        };
         let mut envs = Vec::new();
         for (to, reply) in [(quoting, reply), (plain, None)] {
             if !to.is_empty() {
@@ -1692,7 +1714,9 @@ impl Secure {
             }
             Body::Delete { messages } => {
                 self.forget_offers(&messages, &origin).map_err(|e| Reject::Reason(e.0))?;
-                fx.push(Effect::Emit(Event::Deleted { messages, origin }));
+                self.forget_quarantined(&messages, &origin, fx);
+                let their_devices = self.devices_of(origin.from_user.as_ref());
+                fx.push(Effect::Emit(Event::Deleted { messages, origin, their_devices }));
                 return Ok(Ok(Handled::Done));
             }
             Body::Profile { photo, updated_at } => {
@@ -1937,6 +1961,22 @@ impl Secure {
         let current = self.keys.as_ref().map_or(epoch, |k| k.current);
         fx.push(Effect::Emit(Event::GroupChanged { epoch: current }));
         Ok(Handled::KeysChanged)
+    }
+
+    fn forget_quarantined(&mut self, messages: &[Ulid], by: &Origin, fx: &mut Vec<Effect>) {
+        let theirs = |q: &Quarantined| {
+            by.from_user.is_none()
+                || self.sender(&q.env.from).is_some_and(|(_, sent)| by.may_delete(&sent))
+        };
+        let (gone, kept): (Vec<_>, Vec<_>) = self
+            .quarantine
+            .iter()
+            .cloned()
+            .partition(|q| messages.contains(&q.env.msg_id) && theirs(q));
+        if !gone.is_empty() {
+            self.quarantine = kept;
+            self.save_quarantine(fx);
+        }
     }
 
     fn put_aside(&mut self, seq: i64, env: Envelope, now: OffsetDateTime, fx: &mut Vec<Effect>) {
@@ -2951,7 +2991,7 @@ mod tests {
     fn deleted(fx: &[Effect]) -> Vec<(Vec<Ulid>, Origin)> {
         fx.iter()
             .filter_map(|f| match f {
-                Effect::Emit(Event::Deleted { messages, origin }) => {
+                Effect::Emit(Event::Deleted { messages, origin, .. }) => {
                     Some((messages.clone(), origin.clone()))
                 }
                 _ => None,
@@ -2982,6 +3022,38 @@ mod tests {
         );
         let old = messages(&p.b[1].receive(envs[1].clone()));
         assert_eq!((old[0].content.body.as_str(), old[0].reply.as_ref()), ("Oui !", None));
+    }
+
+    #[test]
+    fn a_reply_never_leaves_my_copies_without_their_addressee() {
+        for (mine, theirs) in [(true, false), (false, true)] {
+            let mut p = People::new(2, 1);
+            let post = [ot_proto::Feature::users_v1(), ot_proto::Feature::post_v1()];
+            let profile = |d: &Dev, able| if able { full(d) } else { with_features(d, &post) };
+            p.users[0].devices[1] = profile(&p.a[1], mine);
+            p.users[1].devices[0] = profile(&p.b[0], theirs);
+            p.read_all();
+            let bob = p.bob.clone();
+            let q = quote("On part à 8 h ?");
+            let to = p.a[0].secure.recipients(&bob).unwrap();
+            let files = [attachment("a.jpg", "image/jpeg", None)];
+            let text = p.a[0].secure.seal_reply("Oui !", &q, to.clone(), true).unwrap();
+            let photo = p.a[0].secure.seal_post(None, &files, Some(&q), to.clone(), true).unwrap();
+            for envs in [&text, &photo] {
+                assert_eq!(envs.len(), 1, "un seul msg_id pour tous");
+                assert_eq!(envs[0].to, to);
+            }
+            let copy = messages(&p.a[1].receive(text[0].clone()));
+            assert_eq!(
+                (copy[0].reply.as_ref(), copy[0].origin.to_user.as_ref()),
+                (None, Some(&bob))
+            );
+            let copy = posts(&p.a[1].receive(photo[0].clone()));
+            assert_eq!(
+                (copy[0].reply.as_ref(), copy[0].origin.to_user.as_ref()),
+                (None, Some(&bob))
+            );
+        }
     }
 
     #[test]
@@ -3052,6 +3124,51 @@ mod tests {
     }
 
     #[test]
+    fn a_deletion_reaches_a_message_still_in_quarantine() {
+        let mut p = People::new(2, 1);
+        for i in 0..2 {
+            p.users[0].devices[i] = full(&p.a[i]);
+        }
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let alice = p.alice.clone();
+        let to = p.b[0].secure.recipients(&alice).unwrap();
+        let files = [attachment("a.jpg", "image/jpeg", None)];
+        let gone = p.b[0].secure.seal_post(None, &files, None, to.clone(), true).unwrap().remove(0);
+        let kept = p.b[0].secure.seal_post(None, &files, None, to, true).unwrap().remove(0);
+        let delete = p.a[0].secure.seal_delete(&[gone.msg_id], None).unwrap().remove(0);
+
+        p.a[1].secure.people.clear();
+        p.a[1].receive(gone);
+        p.a[1].receive(kept.clone());
+        assert_eq!(p.a[1].keyring.load_quarantine().unwrap().len(), 2);
+        p.a[1].receive(delete);
+        let left = p.a[1].keyring.load_quarantine().unwrap();
+        assert_eq!(left.iter().map(|q| q.env.msg_id).collect::<Vec<_>>(), [kept.msg_id]);
+
+        let fx = p.read_all_effects().remove(1);
+        assert_eq!(posts(&fx).iter().map(|m| m.msg_id).collect::<Vec<_>>(), [kept.msg_id]);
+        assert_eq!(p.a[1].keyring.load_files().unwrap().len(), 1, "la clé du fichier non plus");
+    }
+
+    #[test]
+    fn another_person_only_empties_their_own_quarantined_messages() {
+        let mut p = People::new(2, 1);
+        p.users[1].devices[0] = full(&p.b[0]);
+        p.read_all();
+        let bob = p.bob.clone();
+        let mine = p.a[1].secure.seal_content_to(&Content::text("à moi"), &bob).unwrap();
+        let now = OffsetDateTime::now_utc();
+        let secure = &mut p.a[0].secure;
+        secure.put_aside(1, mine.clone(), now, &mut Vec::new());
+        let by = Origin { from_user: Some(bob), ..Origin::default() };
+        secure.forget_quarantined(&[mine.msg_id], &by, &mut Vec::new());
+        assert_eq!(secure.quarantine.len(), 1);
+        secure.forget_quarantined(&[mine.msg_id], &Origin::default(), &mut Vec::new());
+        assert!(secure.quarantine.is_empty());
+    }
+
+    #[test]
     fn another_person_only_deletes_what_they_sent() {
         let mut p = People::new(2, 1);
         for i in 0..2 {
@@ -3074,6 +3191,9 @@ mod tests {
         let env = p.b[0].secure.seal_delete(&ids, Some(&alice)).unwrap().remove(0);
         let fx = p.a[0].receive(env);
         assert_eq!(deleted(&fx)[0].1.from_user.as_ref(), Some(&bob));
+        let id = &p.b[0].id;
+        let named = |e: &Event| matches!(e, Event::Deleted { their_devices, .. } if their_devices == std::slice::from_ref(id));
+        assert_eq!(emitted(&fx, named), 1);
         let left = p.a[0].keyring.load_files().unwrap();
         assert_eq!(left.len(), 1, "l'offre de mon autre appareil reste");
         assert_eq!(left[0].msg_id, mine[0].msg_id);

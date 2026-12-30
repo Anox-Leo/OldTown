@@ -169,7 +169,8 @@ et `compileSdk` 37. Tout le protocole et la crypto restent en Rust
   à 4096 px une fois agrandie si l'original est plus grand (recyclé au retour
   à l'ajusté ; `LocalPhotoDecoder` dans les tests). `actions` reçoit
   `MessageActions` : Répondre et Supprimer visent tout l'envoi, Transférer la
-  seule photo affichée. C'est une fenêtre à part : un message bref s'y montre
+  seule photo affichée. Photo et page gardées à la rotation
+  (`OpenPhotoSaver`). C'est une fenêtre à part : un message bref s'y montre
   par `overlay`. Règles pures : `ui/Zoom.kt`.
 - **Personnes** (étape 10) : `RelayHub` tient l'annuaire vérifié
   (`people`, relu à chaque `DirectoryChanged`), les non-lus (`opened.json`,

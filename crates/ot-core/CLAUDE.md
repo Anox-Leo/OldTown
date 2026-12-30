@@ -98,7 +98,10 @@ avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
 - Répondre (note 0099) : `Quote` (`msg_id`, `from`, `excerpt`) voyage dans
   un `post`. `Client::seal_reply` puis `send_envelopes` pour un texte,
   `OutgoingPost::reply` pour un envoi groupé : la citation ne part qu'aux
-  appareils `reply-v1`, les autres reçoivent le même message sans elle. La
+  appareils `reply-v1`, les autres reçoivent le même message sans elle. Vers
+  une personne, aucune enveloppe ne part à mes seuls appareils : ils n'y
+  liraient pas à qui elle s'adresse. Si le tri en laissait une, tous
+  reçoivent le message sans citation (`Secure::split_by`). La
   première enveloppe est celle des appareils à jour, son `msg_id` va dans
   l'historique. Reçu, un `post` sans fichier donne un `Event::Message`
   avec `reply`.
@@ -108,8 +111,10 @@ avec backoff, file d'envoi, dédoublonnage, chiffrement, roster et appairage
   des siens ne l'annonce. L'autorité vient de l'expéditeur vérifié, jamais
   du corps (`Origin::may_delete`) : mes appareils suppriment tout, une
   autre personne ce qu'elle a envoyé. Le cœur retire les offres de
-  `files.json` puis émet `Event::Deleted` ; l'appli applique la même règle
-  à son historique.
+  `files.json` et les messages encore en quarantaine, puis émet
+  `Event::Deleted` ; l'appli applique la même règle à son historique
+  (`their_devices` : les appareils de cette autre personne). L'annuaire est
+  relu avant l'envoi, sinon mes appareils sont inconnus au démarrage.
 - Photo de profil (note 0082, `secure/profile.rs`, `profiles.rs`) : rangée
   dans `profiles.json` (`mine`, sans identifiant de personne, et `people`),
   la plus récente seulement (`updated_at`). `Client::set_profile` scelle

@@ -40,6 +40,7 @@ et `Received.reply` ; `delete_messages` sans personne efface ici puis
 prévient mes appareils sans attendre le relais (échec journalisé), avec une personne n'efface
 qu'une fois l'envoi accepté. `Local::delete_history` applique la règle
 d'autorité et vide l'extrait des réponses qui citaient un message retiré ;
+une autre personne ne vide que les citations de ses propres messages.
 `Event::Deleted` ne porte que des messages qui ne sont plus dans
 l'historique.
 Mises à jour Android (note 0090) : `OtClient::offer_update`,

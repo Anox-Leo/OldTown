@@ -714,16 +714,37 @@ fn history_deletes_only_what_the_sender_may_and_empties_quotes() {
 
     let by =
         |u: &ot_core::UserId| ot_core::Origin { from_user: Some(u.clone()), ..Default::default() };
-    assert!(local.delete_history(&ids[..3], &by(&carol)).unwrap().is_empty());
+    assert!(local.delete_history(&ids[..3], &by(&carol), &[]).unwrap().is_empty());
     assert_eq!(local.history().unwrap().len(), 3, "rien n'est à Carol");
 
-    assert_eq!(local.delete_history(&ids, &by(&bob)).unwrap(), [text[1].clone(), text[3].clone()]);
+    assert_eq!(local.delete_history(&ids, &by(&bob), &[]).unwrap(), text[1..2]);
     let left = local.history().unwrap();
     assert_eq!(left.len(), 2);
     assert_eq!(left[0].reply.as_ref().unwrap().excerpt, "", "extrait du message retiré");
 
-    assert_eq!(local.delete_history(&ids[..1], &ot_core::Origin::default()).unwrap(), text[..1]);
+    assert_eq!(
+        local.delete_history(&ids[..1], &ot_core::Origin::default(), &[]).unwrap(),
+        text[..1]
+    );
     assert_eq!(local.history().unwrap().len(), 1);
+}
+
+#[test]
+fn another_person_empties_only_the_quotes_of_their_own_messages() {
+    let local = Local::new(Arc::new(TestStore::default()));
+    let ids: Vec<ot_core::Ulid> = (1..=3).map(|i: u128| ot_core::Ulid::from(i)).collect();
+    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let bob = ot_core::UserId::generate();
+    local.push_history(stored(&text[2], Some(bob.as_str()), Some(&text[0]))).unwrap();
+    let by = ot_core::Origin { from_user: Some(bob), ..Default::default() };
+    let excerpt = || local.history().unwrap()[0].reply.clone().unwrap().excerpt;
+
+    let gone = local.delete_history(&ids[..2], &by, &["autre".into()]).unwrap();
+    assert!(gone.is_empty(), "l'original sorti de l'historique n'est pas de lui");
+    assert_eq!(excerpt(), "bonjour");
+
+    assert_eq!(local.delete_history(&ids[..2], &by, &["dev".into()]).unwrap(), text[..1]);
+    assert_eq!(excerpt(), "");
 }
 
 #[tokio::test]
