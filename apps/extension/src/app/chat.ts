@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
+  afterNextRender,
   afterRenderEffect,
   computed,
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -19,6 +22,7 @@ import {
   type FileView,
   type Item,
   type PostFileRequest,
+  type Quote,
   type StateView,
   type TransferView,
   inChannel,
@@ -27,6 +31,7 @@ import {
 } from '../shared/api';
 import { isDisplayable, isGone, isViewable } from '../shared/files';
 import { humanSize } from '../shared/format';
+import { canForward, forwardOrder } from '../shared/forward';
 import { writeBlob } from '../shared/opfs';
 import {
   type Mosaic,
@@ -40,17 +45,47 @@ import {
 import { AvatarComponent } from './avatar';
 import { BackgroundService } from './background.service';
 import { type Attached, type Draft, Drafts } from './draft';
-import { avatarColor, channelOnline, deviceKind, initial, presenceLabel } from './devices';
+import {
+  avatarColor,
+  channelOnline,
+  deviceKind,
+  initial,
+  lastLine,
+  presenceLabel,
+} from './devices';
 import { FileSrcDirective } from './file-src';
 import { IconComponent } from './icon';
 import { PanelService } from './panel';
 import { pastedFiles } from './paste';
+import {
+  QuoteComponent,
+  ReplyBarComponent,
+  excerptOf,
+  liveQuote,
+  quoteAuthor,
+  quoteText,
+  quotedItem,
+} from './quote';
 import { shortTime } from './status';
 import { ConnectionBannerComponent } from './connection';
-import { ErrorBannerComponent, ErrorStateComponent } from './errors';
+import { BriefMessages, ErrorBannerComponent, ErrorStateComponent } from './errors';
+import {
+  DeleteDialogComponent,
+  FILE_GONE,
+  SelectRowsDirective,
+  SelectionBarComponent,
+  canDeleteForEveryone,
+  canReply,
+  selectable,
+  selectedIn,
+  toggle,
+} from './selection';
 import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
+import { SideScrollDirective } from './side-scroll';
 import { preview } from './thumb';
+
+export const FOUND_MS = 1_650;
 
 @Component({
   selector: 'app-chat',
@@ -61,45 +96,81 @@ import { preview } from './thumb';
     '(dragleave)': 'dropping.set(false)',
     '(drop)': 'onDrop($event)',
     '(document:paste)': 'onPaste($event)',
+    '(document:keydown.escape)': 'onEscape($event)',
   },
   imports: [
     AvatarComponent,
     ConnectionBannerComponent,
+    DeleteDialogComponent,
     ErrorBannerComponent,
     ErrorStateComponent,
     FileSrcDirective,
     FormsModule,
     IconComponent,
+    QuoteComponent,
+    ReplyBarComponent,
+    SelectRowsDirective,
+    SelectionBarComponent,
+    SideScrollDirective,
   ],
   template: `
     @let s = state();
-    <header class="row">
-      <button class="icon ghost" (click)="back.emit()" title="Retour" aria-label="Retour">
-        <app-icon name="arrow-left" />
-      </button>
-      <app-avatar
-        [kind]="kind()"
-        [color]="color()"
-        [initials]="avatarInitials()"
-        [photo]="avatarPhoto()"
-        [size]="36"
+    @if (selecting()) {
+      <app-selection-bar
+        [count]="chosen().length"
+        [canReply]="canReply()"
+        [canForward]="canForward()"
+        (close)="endSelection()"
+        (reply)="replyToChosen()"
+        (forward)="forwardChosen()"
+        (remove)="deleting.set(true)"
       />
-      <div class="grow title">
-        <strong class="name">{{ channelName() }}</strong>
-        @if (subtitle(); as sub) {
-          <span class="small presence" [class.ok]="sub.online">{{ sub.text }}</span>
-        }
-      </div>
-    </header>
+    } @else {
+      <header class="row">
+        <button #leave class="icon ghost" (click)="back.emit()" title="Retour" aria-label="Retour">
+          <app-icon name="arrow-left" />
+        </button>
+        <app-avatar
+          [kind]="kind()"
+          [color]="color()"
+          [initials]="avatarInitials()"
+          [photo]="avatarPhoto()"
+          [size]="36"
+        />
+        <div class="grow title">
+          <strong class="name">{{ channelName() }}</strong>
+          @if (subtitle(); as sub) {
+            <span class="small presence" [class.ok]="sub.online">{{ sub.text }}</span>
+          }
+        </div>
+      </header>
+    }
     <app-connection-banner class="slot" />
     @if (!s.relayAccess) {
       <app-error-banner class="slot" [error]="relayAccess()" (act)="grantRelay()" />
     }
 
-    <ol class="messages" #list aria-live="polite">
+    <ol
+      class="messages"
+      #list
+      aria-live="polite"
+      [class.selecting]="selecting()"
+      [appSelectRows]="visible()"
+      [selecting]="selecting()"
+      (held)="mark($event)"
+      (picked)="mark($event)"
+    >
       @for (item of visible(); track item.msgId) {
-        <li class="msg" [class.out]="item.outgoing" [class.in]="!item.outgoing">
-          <div class="line">
+        @let picked = isPicked(item);
+        <li
+          class="msg"
+          [class.out]="item.outgoing"
+          [class.in]="!item.outgoing"
+          [class.picked]="picked"
+          [class.found]="found() === item.msgId"
+          [attr.data-row]="item.msgId"
+        >
+          <div class="line" [attr.inert]="selecting() ? '' : null">
             <div
               class="bubble"
               [class.media]="!!item.files"
@@ -110,6 +181,14 @@ import { preview } from './thumb';
               (click)="activate(item)"
               (keydown.enter)="activate(item)"
             >
+              @if (item.reply; as quote) {
+                <app-quote
+                  [author]="authorOf(quote)"
+                  [text]="excerptIn(quote)"
+                  [linked]="isHere(quote)"
+                  (jump)="jumpTo(quote)"
+                />
+              }
               @if (item.files; as files) {
                 @let m = mosaicOf(files);
                 @if (m.tiles.length) {
@@ -274,6 +353,18 @@ import { preview } from './thumb';
               </button>
             }
           </div>
+          @if (selectable(item)) {
+            <button
+              type="button"
+              class="pick"
+              role="checkbox"
+              [attr.aria-checked]="picked"
+              [attr.aria-label]="summaryOf(item)"
+              title="Sélectionner"
+            >
+              <span class="mark"><app-icon name="check" [size]="14" /></span>
+            </button>
+          }
           <span class="time small">
             @if (!item.outgoing && person()) {
               {{ item.fromName }} ·
@@ -281,6 +372,8 @@ import { preview } from './thumb';
             {{ time(item.createdAt) }}
             @if (item.pending) {
               · <app-icon name="clock" [size]="11" /> en attente
+            } @else if (isLeaving(item)) {
+              · <app-icon name="clock" [size]="11" /> suppression en attente
             }
           </span>
         </li>
@@ -327,6 +420,11 @@ import { preview } from './thumb';
         }
         @if (panel.attaching()) {
           <div class="attach">
+            <button #zone class="zone" (click)="openSendFile(picker)">
+              <app-icon name="paperclip" [size]="28" />
+              <span class="choose">Choisir un fichier</span>
+              <span class="muted">ou le déposer ici</span>
+            </button>
             <button
               class="icon ghost"
               (click)="panel.attaching.set(false)"
@@ -335,13 +433,17 @@ import { preview } from './thumb';
             >
               <app-icon name="x" [size]="16" />
             </button>
-            <app-icon name="paperclip" [size]="28" />
-            <p>Déposez un fichier ici</p>
-            <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
           </div>
         }
+        @if (replying(); as quote) {
+          <app-reply-bar
+            [author]="authorOf(quote)"
+            [text]="excerptIn(quote)"
+            (cancel)="cancelReply()"
+          />
+        }
         @if (draft().files().length) {
-          <div class="pending" aria-label="Pièces jointes">
+          <div class="pending" appSideScroll aria-label="Pièces jointes">
             @for (p of draft().files(); track p.id) {
               <div class="pend">
                 @if (p.url) {
@@ -371,6 +473,7 @@ import { preview } from './thumb';
             <app-icon name="paperclip" />
           </button>
           <textarea
+            #field
             class="grow"
             rows="1"
             [(ngModel)]="draft().text"
@@ -391,6 +494,15 @@ import { preview } from './thumb';
         </div>
       </footer>
     }
+    @if (deleting()) {
+      <app-delete-dialog
+        [items]="chosen()"
+        [everyone]="forEveryone()"
+        [onlyHere]="onlyHere()"
+        (remove)="removeChosen($event)"
+        (dismiss)="deleting.set(false)"
+      />
+    }
   `,
   styles: `
     :host {
@@ -404,6 +516,9 @@ import { preview } from './thumb';
       flex: none;
       gap: 6px;
       margin: 0 0 0 -6px;
+    }
+    app-selection-bar {
+      margin: 0 -6px;
     }
     .slot {
       display: block;
@@ -446,30 +561,100 @@ import { preview } from './thumb';
       min-height: 0;
       overflow-y: auto;
       list-style: none;
-      margin: 0;
-      padding: 4px 2px;
+      margin: 0 -12px;
+      padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 8px;
     }
     .msg {
+      position: relative;
       display: flex;
       flex-direction: column;
-      max-width: 86%;
+      padding: 4px 14px;
     }
     .msg.in {
-      align-self: flex-start;
       align-items: flex-start;
     }
     .msg.out {
-      align-self: flex-end;
       align-items: flex-end;
+    }
+    .msg.picked {
+      background: color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    .msg.found:not(.picked) {
+      background: color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .msg.found:not(.picked) {
+        background: none;
+        animation: found 1.65s;
+      }
+    }
+    @keyframes found {
+      9%,
+      64% {
+        background: color-mix(in srgb, var(--primary) 22%, transparent);
+      }
+    }
+    .selecting {
+      user-select: none;
+    }
+    .selecting .msg:has(.pick) {
+      cursor: pointer;
+    }
+    .selecting .side {
+      visibility: hidden;
+    }
+    .pick {
+      position: absolute;
+      top: calc(50% - 9px);
+      right: 8px;
+      transform: translateY(-50%);
+      display: flex;
+      padding: 6px;
+      border: none;
+      border-radius: var(--radius-pill);
+      background: none;
+      opacity: 0;
+    }
+    .msg.out .pick {
+      right: auto;
+      left: 8px;
+    }
+    .pick:hover:not(:disabled) {
+      background: none;
+    }
+    .msg:hover .pick,
+    .pick:focus-visible,
+    .picked .pick {
+      opacity: 1;
+    }
+    .mark {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background: color-mix(in srgb, var(--fg) 28%, transparent);
+      color: transparent;
+    }
+    .pick:hover .mark {
+      color: var(--muted);
+    }
+    .picked .mark,
+    .picked .pick:hover .mark {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .line,
+    .time {
+      max-width: 86%;
     }
     .line {
       display: flex;
       align-items: center;
       gap: 2px;
-      max-width: 100%;
     }
     .msg.out .line {
       flex-direction: row-reverse;
@@ -554,6 +739,11 @@ import { preview } from './thumb';
       color: var(--muted);
       margin: 2px 4px 0;
       font-size: 11px;
+      line-height: 16px;
+    }
+    .picked .time,
+    .found .time {
+      color: var(--fg);
     }
     .empty {
       margin: auto;
@@ -586,19 +776,24 @@ import { preview } from './thumb';
     }
     .attach {
       position: relative;
+      margin-bottom: 8px;
+    }
+    .zone {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 8px;
-      padding: 28px 16px 24px;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      min-height: min(40vh, 280px);
+      border: none;
       border-radius: var(--radius-card);
       background: var(--grouped);
-      color: var(--muted);
+      color: var(--primary-text);
     }
-    .attach p {
-      margin: 0;
-      color: var(--fg);
+    .choose {
+      margin-top: 6px;
+      font-weight: 600;
     }
     .attach .ghost {
       position: absolute;
@@ -659,8 +854,11 @@ import { preview } from './thumb';
       background-color: color-mix(in srgb, var(--screen) 60%, transparent);
     }
     .tile:disabled,
+    .doc:disabled {
+      pointer-events: none;
+    }
+    .tile:disabled,
     .doc:disabled:not(.gone) {
-      cursor: default;
       opacity: 1;
     }
     .expired {
@@ -809,11 +1007,16 @@ export class ChatComponent {
   );
   readonly channel = input.required<string>();
   readonly presence = input<ReadonlyMap<string, boolean>>();
+  readonly resumed = input<readonly string[]>();
   readonly back = output();
+  readonly forward = output<{ msgId: string }[]>();
+  readonly remove = output<{ ids: string[]; everyone: boolean }>();
 
   private readonly drafts = inject(Drafts);
   private readonly toPanel = platform.filePanel();
   protected readonly draft = computed(() => this.drafts.of(this.channel()));
+
+  protected readonly replying = computed(() => this.live(this.draft()));
 
   protected readonly others = computed(
     () => this.state().group?.members.filter((m) => m.device_id !== this.state().device?.id) ?? [],
@@ -862,13 +1065,10 @@ export class ChatComponent {
   });
   protected readonly visible = computed(() => {
     const me = this.state().device?.id;
-    return this.bg
-      .items()
-      .filter((i) => inChannel(i, this.channel(), me))
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    return forwardOrder(this.bg.items().filter((i) => inChannel(i, this.channel(), me)));
   });
   protected readonly uploads = computed(() =>
-    this.state().transfers.filter((t) => t.direction === 'up'),
+    this.state().transfers.filter((t) => t.direction === 'up' && t.channel === this.channel()),
   );
   private readonly tail = computed(() =>
     [this.channel(), this.visible().at(-1)?.msgId, ...this.uploads().map((t) => t.id)].join(' '),
@@ -882,20 +1082,162 @@ export class ChatComponent {
   private readonly fetching = signal<ReadonlySet<string>>(new Set());
   private readonly showAll = signal<string | undefined>(undefined);
 
+  private readonly briefs = inject(BriefMessages);
+  private readonly selection = linkedSignal<
+    { channel: string; items: Item[] },
+    ReadonlySet<string>
+  >({
+    source: () => ({ channel: this.channel(), items: this.visible() }),
+    computation: ({ channel, items }, before) =>
+      before?.source.channel === channel
+        ? new Set(selectedIn(items, before.value).map((i) => i.msgId))
+        : new Set(before ? [] : this.resumed()),
+  });
+  protected readonly chosen = computed(() => selectedIn(this.visible(), this.selection()));
+  protected readonly selecting = computed(() => this.chosen().length > 0);
+  protected readonly deleting = linkedSignal({ source: this.selecting, computation: () => false });
+  private readonly service = computed(() => this.person()?.role === 'service');
+  protected readonly canReply = computed(() => canReply(this.chosen(), this.service()));
+  protected readonly canForward = computed(() => canForward(this.chosen()));
+  protected readonly forEveryone = computed(() =>
+    canDeleteForEveryone(this.chosen(), this.channel()),
+  );
+  protected readonly onlyHere = computed(() => this.target().user === undefined || this.service());
+  protected readonly selectable = selectable;
+  protected readonly found = signal<string | undefined>(undefined);
+  private foundTimer?: ReturnType<typeof setTimeout>;
+  private lastPicked?: string;
+  private wasSelecting = false;
+
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
+  private readonly rows = viewChild.required(SelectRowsDirective);
+  private readonly field = viewChild<ElementRef<HTMLElement>>('field');
+  private readonly leave = viewChild<ElementRef<HTMLElement>>('leave');
+  private readonly zone = viewChild<ElementRef<HTMLElement>>('zone');
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.foundTimer));
     effect(() => {
       const channel = this.channel();
       const n = this.visible().length;
       if (n < 0 || !this.panel.seen()) return;
       untracked(() => void this.bg.request({ type: 'mark-read', channel }).catch(() => undefined));
     });
+    effect(() => {
+      const draft = this.draft();
+      if (draft.reply() && !this.replying()) draft.reply.set(undefined);
+    });
+    afterNextRender(() => {
+      if (this.resumed()) this.field()?.nativeElement.focus({ preventScroll: true });
+    });
+    afterRenderEffect(() => this.zone()?.nativeElement.focus({ preventScroll: true }));
     afterRenderEffect(() => {
       this.tail();
       const el = this.list()?.nativeElement;
       if (el) el.scrollTop = el.scrollHeight;
     });
+    afterRenderEffect(() => {
+      const selecting = this.selecting();
+      const ended = this.wasSelecting && !selecting;
+      this.wasSelecting = selecting;
+      if (ended) untracked(() => this.refocus());
+    });
+  }
+
+  private live(draft: Draft): Quote | undefined {
+    return liveQuote(draft.reply(), this.bg.items(), this.bg.loaded());
+  }
+
+  private refocus(): void {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (this.lastPicked !== undefined && this.rows().focus(this.lastPicked)) return;
+    (this.field() ?? this.leave())?.nativeElement.focus();
+  }
+
+  protected isPicked(item: Item): boolean {
+    return this.selection().has(item.msgId);
+  }
+
+  protected summaryOf(item: Item): string {
+    return lastLine(item).text;
+  }
+
+  protected mark(id: string): void {
+    this.selection.set(toggle(this.selection(), id));
+    this.lastPicked = id;
+    this.rows().focus(id);
+  }
+
+  protected endSelection(): void {
+    this.selection.set(new Set());
+  }
+
+  protected onEscape(event: Event): void {
+    if (event.defaultPrevented || !this.selecting() || this.deleting()) return;
+    event.preventDefault();
+    this.endSelection();
+  }
+
+  protected replyToChosen(): void {
+    const [item] = this.chosen();
+    if (!item) return;
+    this.lastPicked = undefined;
+    this.draft().answer({ msgId: item.msgId, from: item.from, excerpt: excerptOf(item) });
+    this.endSelection();
+    this.field()?.nativeElement.focus();
+  }
+
+  protected cancelReply(): void {
+    this.draft().reply.set(undefined);
+    this.field()?.nativeElement.focus();
+  }
+
+  protected authorOf(quote: Quote): string {
+    return quoteAuthor(quote, this.channel(), this.state(), this.visible());
+  }
+
+  protected excerptIn(quote: Quote): string {
+    return quoteText(quote, this.visible());
+  }
+
+  protected isHere(quote: Quote): boolean {
+    return quotedItem(quote, this.visible()) !== undefined;
+  }
+
+  protected jumpTo({ msgId }: Quote): void {
+    const row = this.rows().row(msgId);
+    if (row && !this.isWhole(row)) {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    }
+    this.found.set(msgId);
+    clearTimeout(this.foundTimer);
+    this.foundTimer = setTimeout(() => this.found.set(undefined), FOUND_MS);
+  }
+
+  private isWhole(row: HTMLElement): boolean {
+    const list = this.list()?.nativeElement.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    return !!list && top >= list.top && bottom <= list.bottom;
+  }
+
+  protected isLeaving(item: Item): boolean {
+    return this.state().deleting?.includes(item.msgId) ?? false;
+  }
+
+  protected forwardChosen(): void {
+    if (!this.canForward()) {
+      this.briefs.show(FILE_GONE);
+      return;
+    }
+    this.forward.emit(this.chosen().map(({ msgId }) => ({ msgId })));
+    this.endSelection();
+  }
+
+  protected removeChosen(everyone: boolean): void {
+    this.lastPicked = undefined;
+    this.remove.emit({ ids: this.chosen().map((i) => i.msgId), everyone });
+    this.endSelection();
   }
 
   protected time(iso: string): string {
@@ -1113,8 +1455,10 @@ export class ChatComponent {
   }
 
   private addPending(files: File[]): void {
-    if (files.length > 0) this.panel.attaching.set(false);
     this.draft().add(files);
+    if (files.length === 0 || !this.panel.attaching()) return;
+    this.panel.attaching.set(false);
+    this.field()?.nativeElement.focus();
   }
 
   protected unpick(p: Attached): void {
@@ -1148,21 +1492,25 @@ export class ChatComponent {
       }
       draft.notice.set(undefined);
       const text = draft.text();
+      const reply = this.live(draft);
       draft.drop(picked);
       draft.text.set('');
+      draft.reply.set(undefined);
       const paths = new Set(files.map((f) => f.path));
-      void this.bg.request<string>({ type: 'send-post', text, files, to }).then(
-        () => draft.release(picked),
-        (e: unknown) => {
-          const uploading = this.state().transfers.some((t) => paths.has(t.id));
-          if (uploading) {
-            draft.release(picked);
-            return;
-          }
-          draft.putBack(text, picked);
-          this.failComposer(draft, e, 'send', name);
-        },
-      );
+      void this.bg
+        .request<string>({ type: 'send-post', text, files, to, ...(reply ? { reply } : {}) })
+        .then(
+          () => draft.release(picked),
+          (e: unknown) => {
+            const uploading = this.state().transfers.some((t) => paths.has(t.id));
+            if (uploading) {
+              draft.release(picked);
+              return;
+            }
+            draft.putBack(text, picked, reply);
+            this.failComposer(draft, e, 'send', name);
+          },
+        );
     } catch (e) {
       draft.notice.set(undefined);
       this.failComposer(draft, e, 'attach', preparing);
@@ -1276,9 +1624,10 @@ export class ChatComponent {
       const name = this.channelName();
       const text = draft.text();
       const files = draft.files().map((p) => p.file);
+      const reply = this.live(draft);
       await draft.during(() =>
-        toPanel({ channel: this.channel(), text, files }).catch((e: unknown) =>
-          this.failComposer(draft, e, 'attach', name),
+        toPanel({ channel: this.channel(), text, files, ...(reply ? { reply } : {}) }).catch(
+          (e: unknown) => this.failComposer(draft, e, 'attach', name),
         ),
       );
       return;
@@ -1315,10 +1664,14 @@ export class ChatComponent {
 
   private async sendText(draft: Draft): Promise<void> {
     const name = this.channelName();
+    const text = draft.text();
+    const reply = this.live(draft);
     draft.error.set(undefined);
     try {
-      await this.bg.request<string>({ type: 'send', text: draft.text(), to: this.channel() });
+      const to = this.channel();
+      await this.bg.request<string>({ type: 'send', text, to, ...(reply ? { reply } : {}) });
       draft.text.set('');
+      if (draft.reply()?.msgId === reply?.msgId) draft.reply.set(undefined);
     } catch (e) {
       this.failComposer(draft, e, 'send', name);
     }

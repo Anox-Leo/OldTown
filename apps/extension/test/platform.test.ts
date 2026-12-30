@@ -29,6 +29,7 @@ function browser(
   const onChanged = event();
   const onClicked = event();
   const onButtonClicked = event();
+  const onIcon = event();
   const session = new Map<string, unknown>();
   const persist = vi.fn(async () => true);
   const calls = {
@@ -45,6 +46,9 @@ function browser(
     contains: vi.fn(async () => false),
     platformInfo: vi.fn(async () => ({})),
     sidebar: vi.fn(async () => undefined),
+    toggle: vi.fn(async () => undefined),
+    setPopup: vi.fn<(to: { popup: string }) => Promise<void>>(async () => undefined),
+    openPopup: vi.fn<(where?: { windowId?: number }) => Promise<void>>(async () => undefined),
     sendMessage,
   };
   vi.stubGlobal('chrome', {
@@ -60,6 +64,7 @@ function browser(
       Reason: { CLIPBOARD: 'CLIPBOARD', BLOBS: 'BLOBS' },
     },
     notifications: { create: calls.notify, onClicked, onButtonClicked },
+    action: { setPopup: calls.setPopup, openPopup: calls.openPopup, onClicked: onIcon },
     permissions: { request: calls.request, contains: calls.contains },
     storage: {
       session: {
@@ -87,11 +92,11 @@ function browser(
   });
   vi.stubGlobal('browser', {
     commands: { openShortcutSettings: calls.shortcuts },
-    sidebarAction: { open: calls.sidebar },
+    sidebarAction: { open: calls.sidebar, toggle: calls.toggle },
   });
   vi.stubGlobal('self', { addEventListener: calls.fetch });
   vi.stubGlobal('navigator', { storage: { persist } });
-  return { ...calls, onCreated, onChanged, onClicked, onButtonClicked, session };
+  return { ...calls, onCreated, onChanged, onClicked, onButtonClicked, onIcon, session };
 }
 
 function host(over: Partial<BackgroundHost> = {}): BackgroundHost {
@@ -187,6 +192,14 @@ describe('Chromium', () => {
 
   it('les fichiers se choisissent dans la popup, sans volet', () => {
     expect(chromium.filePanel()).toBeUndefined();
+  });
+
+  it('les messages s’ouvrent dans la popup', async () => {
+    const { openPopup, setPopup } = browser();
+    await chromium.openMessages();
+    await chromiumBackground.openPopup(4);
+    expect(openPopup.mock.calls).toEqual([[], [{ windowId: 4 }]]);
+    expect(setPopup).not.toHaveBeenCalled();
   });
 
   it('page des raccourcis', async () => {
@@ -389,6 +402,25 @@ describe('Firefox', () => {
     await expect(gecko.filePanel()?.(draft)).rejects.toThrow('sans geste');
     expect(sendMessage).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('l’icône ouvre et ferme le volet ; une page peut l’ouvrir', async () => {
+    const { onIcon, toggle, sidebar } = browser();
+    geckoBackground.start(host());
+    onIcon.fire('icône');
+    expect(toggle).toHaveBeenCalledOnce();
+    await gecko.openMessages();
+    expect(sidebar).toHaveBeenCalledOnce();
+  });
+
+  it('la popup d’un message reçu ne reste pas attachée à l’icône', async () => {
+    const { openPopup, setPopup } = browser();
+    await geckoBackground.openPopup(4);
+    expect(openPopup).toHaveBeenCalledExactlyOnceWith({ windowId: 4 });
+    openPopup.mockRejectedValue(new Error('fenêtre fermée'));
+    await expect(geckoBackground.openPopup()).rejects.toThrow('fenêtre fermée');
+    const set = setPopup.mock.calls.map(([to]) => to.popup);
+    expect(set).toEqual(['index.html', '', 'index.html', '']);
   });
 
   it('page des raccourcis et nom', async () => {

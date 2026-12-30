@@ -7,7 +7,7 @@ import { Session } from './session';
 import { type Site, startSite } from './site';
 
 const NAME = 'Navigateur';
-const ZONE = 'Déposez un fichier ici';
+const ZONE = 'ou le déposer ici';
 const TROMBONE = 'app-chat .composer [aria-label="Joindre des fichiers"]';
 
 let browser: Browser;
@@ -68,6 +68,35 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
     expect(await session.shown('sidebar')).toBeUndefined();
   });
 
+  it('la fin de l’installation ouvre les messages dans le volet', async () => {
+    await browser.click(`${browser.base}welcome.html`, 'app-done .primary');
+    await session.shows('sidebar', 'telephone');
+    await browser.closeSidebar();
+    await session.gone('sidebar');
+  });
+
+  it('l’icône ouvre le volet puis le ferme, même arrière-plan arrêté', async () => {
+    await session.show(site.at('travail'));
+    await browser.stopBackground();
+    await browser.clickIcon();
+    await session.shows('sidebar', 'telephone');
+    expect(await session.shown('popup')).toBeUndefined();
+    await browser.clickIcon();
+    await session.gone('sidebar');
+  });
+
+  it('volet ouvert par l’icône : le trombone ouvre le sélecteur en un clic', async () => {
+    await browser.clickIcon();
+    await session.tapOn('sidebar', '.band-item', 'telephone');
+    await eventually('conversation', async () => (await session.shown('sidebar'))?.startsWith('#'));
+    const before = await chosen();
+    await session.tap('sidebar', TROMBONE);
+    await eventually('sélecteur demandé', async () => (await chosen()) === before + 1);
+    expect(await session.shown('sidebar')).not.toContain(ZONE);
+    await browser.clickIcon();
+    await session.gone('sidebar');
+  });
+
   it('le trombone de la popup l’ouvre sur la même conversation, prêt à recevoir', async () => {
     await phone.send(NAME, 'une photo ?');
     await session.conversationInPopup('une photo ?');
@@ -75,6 +104,14 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
     await session.tap('popup', TROMBONE, 2);
     await session.shows('sidebar', 'telephone', 'une photo ?', ZONE, 'Choisir un fichier');
     await session.gone('popup');
+  });
+
+  it('un clic dans la zone ouvre le sélecteur, puis Entrée le rouvre', async () => {
+    const before = await chosen();
+    await session.tap('sidebar', 'app-chat .zone');
+    await eventually('sélecteur demandé', async () => (await chosen()) === before + 1);
+    await session.strike('sidebar', 'Enter');
+    await eventually('sélecteur redemandé', async () => (await chosen()) === before + 2);
   });
 
   it('ce qui était écrit et joint dans la popup suit, et part du volet', async () => {
@@ -149,15 +186,15 @@ describe.runIf(family === 'firefox')('volet de Firefox', () => {
   });
 
   it('dans le volet, le trombone ouvre le sélecteur de fichiers', async () => {
-    expect(await chosen()).toBe(0);
+    const before = await chosen();
     await session.tap('sidebar', TROMBONE);
-    await eventually('sélecteur demandé', async () => (await chosen()) === 1);
+    await eventually('sélecteur demandé', async () => (await chosen()) === before + 1);
     expect(await head()).toContain('telephone');
   });
 
   it('le trombone d’une autre conversation garde ce qui s’écrit dans le volet', async () => {
     await session.write('sidebar', 'pour le téléphone', 'icons/icon-48.png');
-    await browser.inPage(() => chrome.action.openPopup(), null);
+    await session.openPopup();
     await session.shows('popup', 'ordinateur');
     const [index] = await browser.inPage(() => {
       const [popup] = chrome.extension.getViews({ type: 'popup' });

@@ -461,7 +461,7 @@ fn start(home: &Home) -> Result<(Client, Events)> {
     let mut client =
         ClientConfig::new(config.server_url, device_id, home.load_key()?, Arc::new(home.keyring()));
     client.seen = home.load_seen();
-    client.features = vec![ot_core::proto::Feature::post_v1()];
+    client.features = vec![ot_core::proto::Feature::post_v1(), ot_core::proto::Feature::reply_v1()];
     Ok(Client::start(client))
 }
 

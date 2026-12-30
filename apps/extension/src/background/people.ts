@@ -11,7 +11,7 @@ import {
 } from './frames';
 import { OtFailure } from '../shared/failure';
 
-export const FEATURES = ['read-v1', 'post-v1', 'profile-v1'] as const;
+export const FEATURES = ['read-v1', 'post-v1', 'profile-v1', 'reply-v1', 'delete-v1'] as const;
 
 export const FRESH_MS = 60_000;
 export const CHANGED_DEBOUNCE_MS = 2_000;
@@ -68,6 +68,7 @@ export class People {
   private readonly failed = new Map<string, number>();
   private lock: Promise<unknown> = Promise.resolve();
   private missingRoot?: { name: string };
+  private settled = false;
 
   constructor(private readonly host: PeopleHost) {}
 
@@ -83,6 +84,10 @@ export class People {
 
   person(user: string): PersonView | undefined {
     return this.people().find((p) => p.user === user);
+  }
+
+  known(): boolean {
+    return this.settled || this.people().length > 0;
   }
 
   get rootMissing(): { name: string } | undefined {
@@ -130,6 +135,7 @@ export class People {
   }
 
   stop(): void {
+    this.settled = false;
     clearTimeout(this.changedTimer);
     this.changedTimer = undefined;
   }
@@ -178,7 +184,10 @@ export class People {
     const client = this.host.client();
     if (!core || !client?.online) return;
     let frame: string | ClientFrame | undefined = core.directoryStart();
-    if (!frame) return;
+    if (!frame) {
+      this.settled = true;
+      return;
+    }
     for (;;) {
       const page = await client.call(frame);
       const step = JSON.parse(core.directoryPage(JSON.stringify(page))) as CoreOutput & {
@@ -191,6 +200,7 @@ export class People {
       frame = step.frame;
     }
     this.readAt = Date.now();
+    this.settled = true;
     const device = this.host.device();
     const features = device ? core.declarationFrame(device.kind, [...FEATURES]) : undefined;
     if (features) {

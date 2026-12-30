@@ -48,10 +48,12 @@ describe('manifeste Firefox', () => {
     expect(Object.keys(firefox).sort()).toEqual(
       [...kept, 'browser_specific_settings', 'sidebar_action'].sort(),
     );
-    expect(firefox['action']).toEqual({
-      ...(chromium['action'] as JsonObject),
-      default_area: 'navbar',
-    });
+  });
+
+  it('l’icône ouvre la popup dans Chromium, le volet dans Firefox', () => {
+    const { default_popup, ...action } = chromium['action'] as JsonObject;
+    expect(default_popup).toBe('index.html');
+    expect(firefox['action']).toEqual({ ...action, default_area: 'navbar' });
   });
 
   it('un volet qui ne s’ouvre pas à l’installation', () => {

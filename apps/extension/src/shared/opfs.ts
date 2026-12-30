@@ -41,6 +41,21 @@ export async function writeBlob(
   }
 }
 
+export interface FileSink {
+  write(data: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
+
+export async function create(path: string): Promise<FileSink> {
+  const writable = await (await fileHandle(path, true)).createWritable();
+  return {
+    write: (data) => writable.write(data as Uint8Array<ArrayBuffer>),
+    close: () => writable.close(),
+    abort: () => writable.abort(),
+  };
+}
+
 export async function remove(path: string): Promise<void> {
   try {
     const [dir, name] = await parent(path, false);

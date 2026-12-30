@@ -55,3 +55,16 @@ export function onArrival(
   if (page === undefined && recent && (inTab || panel === undefined)) return 'open';
   return isRead(watched) ? 'stay' : 'notify';
 }
+
+export async function unlessErased(
+  erased: () => boolean,
+  deliver: () => Promise<void>,
+  clear: () => Promise<unknown>,
+): Promise<void> {
+  if (erased()) return;
+  try {
+    await deliver();
+  } finally {
+    if (erased()) await clear();
+  }
+}

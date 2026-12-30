@@ -21,7 +21,14 @@ import { type FillResult, autoFillAllowed, fillOtp, isLive, sameSite } from '../
 import { AUTO_CACHE_MAX, isViewable } from '../shared/files';
 import { openWelcome } from '../shared/welcome-tab';
 import { failedAlert, fileAction, foreignOtpAlert, isWebLink, itemAlert, otpAlert } from './alerts';
-import { type Watched, isRead, onArrival, watchedPage, watchedPanel } from './arrival';
+import {
+  type Watched,
+  isRead,
+  onArrival,
+  unlessErased,
+  watchedPage,
+  watchedPanel,
+} from './arrival';
 import { RelayError } from './client';
 import { Engine, type FileStorage } from './engine';
 import { type KeyValue, IndexedDbKeySource } from './secrets';
@@ -56,6 +63,7 @@ const storage: KeyValue = {
 
 const files: FileStorage = {
   source: (path) => opfs.source(path),
+  create: (path) => opfs.create(path),
   remove: (path) => opfs.remove(path),
   getChunk: (blobId, index) => opfs.getChunk(blobId, index),
   putChunk: (blobId, index, sealed) => opfs.putChunk(blobId, index, sealed),
@@ -174,8 +182,10 @@ async function wake(): Promise<void> {
 function onPush(e: Engine, push: Push): void {
   for (const port of pages) port.postMessage(push);
   if (push.type === 'state') void updateMenus(push.state);
-  if (push.type === 'item') void during(deliverItem(e, push.item));
-  if (push.type === 'state' || push.type === 'item') void updateBadge(e.state());
+  if (push.type === 'item') void during(arrive(e, push.item));
+  if (push.type === 'deleted') void clearAll(push.ids);
+  if (push.type === 'delete-refused') void during(deleteRefused(e, push));
+  if (['state', 'item', 'deleted'].includes(push.type)) void updateBadge(e.state());
   if (push.type === 'person-joined') void personJoined(push);
   if (push.type === 'read') void clearRead(e, push.channel, push.until);
 }
@@ -301,7 +311,7 @@ async function handle(req: Request): Promise<unknown> {
       return e.forget();
     case 'send':
       await e.setRecipient(req.to);
-      return e.send(req.text, req.to);
+      return e.send(req.text, req.to, req.reply);
     case 'set-recipient':
       return e.setRecipient(req.to);
     case 'history':
@@ -331,7 +341,7 @@ async function handle(req: Request): Promise<unknown> {
       return saveReceived(e, req.msgId, req.blobId);
     case 'send-post':
       await e.setRecipient(req.to);
-      return e.sendPost(req.text, req.files, req.to);
+      return e.sendPost(req.text, req.files, req.to, req.reply);
     case 'setup-invite':
       return e.setupInvite(req.text, req.name, req.kind);
     case 'mark-read':
@@ -377,15 +387,22 @@ async function handle(req: Request): Promise<unknown> {
       return e.photos();
     case 'set-photo':
       return e.setPhoto(req.photo);
+    case 'forward':
+      return e.forward(req.items, req.to, req.note);
+    case 'delete':
+      return e.deleteMessages(req.ids, req.everyone, req.channel);
   }
+}
+
+async function clearAll(ids: readonly string[]): Promise<void> {
+  await Promise.all(ids.map((id) => chrome.notifications.clear(id)));
 }
 
 async function clearRead(e: Engine, channel: string, until?: number): Promise<void> {
   const shown = Object.keys(await chrome.notifications.getAll());
   if (shown.length === 0) return;
   const me = e.state().device?.id;
-  const ids = notificationsToClear(shown, await e.history(), channel, me, until);
-  await Promise.all(ids.map((id) => chrome.notifications.clear(id)));
+  await clearAll(notificationsToClear(shown, await e.history(), channel, me, until));
 }
 
 let menuKey = '';
@@ -545,6 +562,22 @@ async function problem(message: string, title = 'OldTown : envoi impossible'): P
   await background.notify(crypto.randomUUID(), { title, message });
 }
 
+async function deleteRefused(
+  e: Engine,
+  { user, error, kind }: Extract<Push, { type: 'delete-refused' }>,
+): Promise<void> {
+  const { page, panel } = await watched();
+  if (page !== undefined || panel !== undefined) return;
+  const { admin } = e.state();
+  const name = e.person(user)?.name;
+  const shown = userError(
+    kind,
+    { place: 'delete', admin, device: 'computer', ...(name ? { name } : {}) },
+    error,
+  );
+  if (shown.text) await problem(shown.text, 'OldTown');
+}
+
 const retries = new Map<string, { text: string; to: string }>();
 
 async function sendFailed(e: Engine, err: unknown, text: string, to: string): Promise<void> {
@@ -597,7 +630,7 @@ async function focusedWindow(): Promise<chrome.windows.Window | undefined> {
 
 async function openPopup(windowId?: number): Promise<boolean> {
   try {
-    await chrome.action.openPopup(windowId === undefined ? {} : { windowId });
+    await background.openPopup(windowId);
     return true;
   } catch (e) {
     log('ouverture de la popup', e);
@@ -640,6 +673,14 @@ async function deliver(e: Engine, item: Item): Promise<void> {
     if (await openPopup(win.id)) return;
   }
   await notify(e, item);
+}
+
+function arrive(e: Engine, item: Item): Promise<void> {
+  return unlessErased(
+    () => e.wasErased(item.msgId),
+    () => deliverItem(e, item),
+    () => clearAll([item.msgId]),
+  );
 }
 
 async function deliverItem(e: Engine, item: Item): Promise<void> {

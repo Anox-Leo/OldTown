@@ -16,6 +16,15 @@ export interface Shown {
 
 export type View = 'popup' | 'sidebar';
 
+export const KEYS = {
+  Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
+  Escape: { key: 'Escape', code: 'Escape', keyCode: 27, text: '' },
+  Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+  Tab: { key: 'Tab', code: 'Tab', keyCode: 9, text: '' },
+} as const;
+
+export type KeyName = keyof typeof KEYS;
+
 export interface Browser {
   readonly base: string;
   inPage<A, T>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
@@ -30,6 +39,9 @@ export interface Browser {
   copy(text: string): Promise<void>;
   pasteImage(address: string, png: string): Promise<void>;
   tap(view: View, x: number, y: number, times: number): Promise<void>;
+  hold(view: View, x: number, y: number, until: () => Promise<unknown>): Promise<void>;
+  strike(view: View, key: KeyName, shift: boolean): Promise<void>;
+  clickIcon(): Promise<void>;
   closeSidebar(): Promise<void>;
   answer(accept: boolean): Promise<void>;
   stopBackground(): Promise<void>;

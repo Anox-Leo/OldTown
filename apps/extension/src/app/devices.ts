@@ -196,7 +196,7 @@ export function isMine(item: Item): boolean {
   return !!item.outgoing || (item.fromUser === undefined && item.toUser !== undefined);
 }
 
-function describe(files: readonly FileView[]): LastLine | undefined {
+export function describe(files: readonly FileView[]): LastLine | undefined {
   const first = files[0];
   if (!first) return undefined;
   const label = postSummary(files);

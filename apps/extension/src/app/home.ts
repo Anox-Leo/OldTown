@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 
 import {
+  type ForwardItem,
   type Item,
   type RelayDevice,
   type StateView,
@@ -32,10 +33,12 @@ import {
   listDate,
   personRows,
 } from './devices';
+import { ForwardComponent } from './forward';
 import { IconComponent, type IconName } from './icon';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent } from './errors';
 import { PanelService } from './panel';
+import { SideScrollDirective } from './side-scroll';
 import { userError } from '../shared/user-error';
 
 const PRESENCE_EVERY_MS = 15_000;
@@ -55,13 +58,26 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     ChatComponent,
     ConnectionBannerComponent,
     ErrorBannerComponent,
+    ForwardComponent,
     IconComponent,
     LogoComponent,
+    SideScrollDirective,
   ],
   template: `
     @let s = state();
     @if (open(); as channel) {
-      <app-chat [channel]="channel" [presence]="presence()" (back)="leave()" />
+      @if (forwarding(); as items) {
+        <app-forward [items]="items" (back)="returnToChat(items)" (sent)="returnToChat([])" />
+      } @else {
+        <app-chat
+          [channel]="channel"
+          [presence]="presence()"
+          [resumed]="resumed()"
+          (back)="leave()"
+          (forward)="openForward($event)"
+          (remove)="remove($event.ids, $event.everyone, channel)"
+        />
+      }
     } @else {
       <header class="topbar">
         <h1 class="grow"><app-logo [size]="26" /></h1>
@@ -85,7 +101,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         <app-error-banner class="slot" [error]="e" (act)="dismissLost()" />
       }
       @if (strip().length) {
-        <ul class="band" aria-label="Mes appareils et services">
+        <ul class="band" appSideScroll aria-label="Mes appareils et services">
           @for (e of strip(); track e.channel) {
             <li>
               <button class="band-item" (click)="select(e.channel)">
@@ -152,6 +168,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
   `,
   styles: `
     :host {
+      container-type: inline-size;
       display: flex;
       flex-direction: column;
       height: var(--view-height);
@@ -200,14 +217,34 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
       padding: 0;
     }
     .band {
+      --seen: 4.5;
       flex: none;
       display: flex;
       overflow-x: auto;
       padding: 6px 6px 4px;
       scrollbar-width: none;
     }
+    .band li {
+      flex: 0 0 clamp(56px, calc(100% / var(--seen)), 96px);
+      min-width: 0;
+    }
+    @container (width < 290px) {
+      .band {
+        --seen: 3.5;
+      }
+    }
+    @container (width >= 440px) {
+      .band {
+        --seen: 5.5;
+      }
+    }
+    @container (width >= 540px) {
+      .band {
+        --seen: 6.5;
+      }
+    }
     .band-item {
-      width: calc((380px - 12px) / 3.6);
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -362,6 +399,8 @@ export class HomeComponent {
     return personRows(s.people, this.bg.items(), s.device?.id, s.opened);
   });
   protected readonly open = signal<string | undefined>(undefined);
+  protected readonly forwarding = signal<ForwardItem[] | undefined>(undefined);
+  protected readonly resumed = signal<string[] | undefined>(undefined);
   protected readonly presence = signal<ReadonlyMap<string, boolean> | undefined>(undefined);
 
   constructor() {
@@ -413,13 +452,35 @@ export class HomeComponent {
     }
   }
 
+  protected openForward(items: ForwardItem[]): void {
+    if (items.length > 0) this.forwarding.set(items);
+  }
+
+  protected returnToChat(items: readonly ForwardItem[]): void {
+    this.closeForward();
+    this.resumed.set(items.map((i) => i.msgId));
+  }
+
+  private closeForward(): void {
+    this.forwarding.set(undefined);
+    this.resumed.set(undefined);
+  }
+
+  protected remove(ids: string[], everyone: boolean, channel: string): void {
+    const { user } = parseChannel(channel);
+    const name = this.state().people.find((p) => p.user === user)?.name;
+    void this.bg.run({ type: 'delete', ids, everyone, channel }, { place: 'delete', name });
+  }
+
   protected leave(): void {
+    this.closeForward();
     this.open.set(undefined);
     this.panel.show(undefined);
     if (!this.panel.here) this.drafts.clear();
   }
 
   protected select(channel: string): void {
+    this.closeForward();
     this.open.set(channel);
     this.panel.show(channel);
     void this.bg.run({ type: 'set-recipient', to: channel }, { place: 'setting' });

@@ -570,6 +570,7 @@ const failedUpload = {
   total: 420_000,
   error: 'transfert : relais injoignable : délai dépassé',
   errorKind: 'interrupted',
+  channel: 'user:usr_bob',
 };
 
 const offline = {
@@ -800,3 +801,306 @@ scenarios.push({
     await page.waitForTimeout(100);
   },
 });
+
+const selecting = {
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items: [
+    ...items,
+    { ...posts[1], msgId: 'sel1', createdAt: at(18), body: 'Les voilà !' },
+    { ...posts[2], msgId: 'sel2', createdAt: at(10), body: '' },
+    { ...items.find((i) => i.msgId === 'm3'), msgId: 'sel3', createdAt: at(1), body: 'Parfait !' },
+  ],
+};
+const openOn = async (page, channel) => {
+  await page.evaluate((channel) => globalThis.__otPush({ type: 'open', channel }), channel);
+  await page.waitForSelector('app-chat');
+};
+const pick = async (page, ...ids) => {
+  for (const id of ids) await page.click(`[data-row="${id}"] [role="checkbox"]`);
+};
+const askToDelete = async (page) => {
+  await page.click('app-selection-bar [aria-label="Supprimer"]');
+  await page.waitForSelector('dialog[open]');
+};
+const forwardTo = async (page, note, ...names) => {
+  await page.click('app-selection-bar [aria-label="Transférer"]');
+  for (const name of names) await page.click(`.target:has-text("${name}")`);
+  await page.fill('app-forward textarea', note);
+};
+const select = async (page, ...ids) => {
+  await openOn(page, 'user:usr_alice');
+  await page.waitForSelector('app-chat .mosaic');
+  await pick(page, ...ids);
+};
+const sameLine = (a, b) =>
+  a.split(' ')[1] === b.split(' ')[1] && a.split(' ')[3] === b.split(' ')[3];
+const boxes = (page) =>
+  page.evaluate(() =>
+    ['header, app-selection-bar', '.messages', '.composer', '.bubble', '.time'].map((selector) => {
+      const { x, y, width, height } = document
+        .querySelector(`app-chat :is(${selector})`)
+        .getBoundingClientRect();
+      return [x, y, width, height].join(' ');
+    }),
+  );
+const staysAt = async (page, before) => {
+  const after = await boxes(page);
+  if (before.slice(1).join() !== after.slice(1).join() || !sameLine(before[0], after[0]))
+    throw new Error(`la conversation a bougé : ${before} puis ${after}`);
+};
+
+scenarios.push(
+  {
+    name: 'selection',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      const before = await boxes(page);
+      await select(page, 'sel2', 'sel3');
+      await staysAt(page, before);
+      await page.hover('[data-row="m2"]');
+    },
+  },
+  {
+    name: 'selection-survol',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      await page.hover('[data-row="m2"]');
+    },
+  },
+  {
+    name: 'selection-supprimer',
+    ...selecting,
+    act: async (page) => {
+      await select(page);
+      const before = await boxes(page);
+      await select(page, 'sel3');
+      await askToDelete(page);
+      await staysAt(page, before);
+    },
+  },
+);
+
+const forwarding = {
+  state: { ...ready, recipient: 'user:usr_alice' },
+  items,
+  replies: { devices: relay, photos },
+};
+
+scenarios.push(
+  {
+    name: 'selection-supprimer-appareil',
+    state: { ...ready, recipient: 'dev_pixel' },
+    items: [
+      ...items,
+      text('p1', 90, {
+        from: 'dev_mac',
+        fromName: 'MacBook',
+        outgoing: true,
+        to: ['dev_pixel'],
+        body: 'Penser à la farine et aux œufs.',
+      }),
+    ],
+    replies: { devices: relay },
+    act: async (page) => {
+      await openOn(page, 'dev_pixel');
+      await pick(page, 'p1');
+      await askToDelete(page);
+    },
+  },
+  {
+    name: 'transferer',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1');
+      await forwardTo(page, 'Tu peux y être aussi ?', 'Bob', 'Pixel 8');
+    },
+  },
+  {
+    name: 'transfere',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1');
+      await forwardTo(page, 'Tu peux y être aussi ?', 'Bob');
+      await page.click('app-forward [aria-label="Envoyer"]');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+  {
+    name: 'transfere-plusieurs',
+    ...forwarding,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'm1', 'm2');
+      await forwardTo(page, '', 'Bob', 'Pixel 8');
+      await page.click('app-forward [aria-label="Envoyer"]');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+  {
+    name: 'transfert-echec',
+    state: {
+      ...ready,
+      recipient: 'user:usr_bob',
+      transfers: [
+        { ...failedUpload, id: 'forward-1', name: 'Plan de la cuisine.pdf' },
+        {
+          ...failedUpload,
+          id: 'forward-2',
+          name: 'Photos du chantier.zip',
+          error: 'fichier expiré : il n’est plus sur le relais',
+          errorKind: 'file_expired',
+        },
+        {
+          ...failedUpload,
+          id: 'forward-3',
+          name: 'Devis.odt',
+          error: 'fichier envoyé sans copie ici',
+          errorKind: 'file_unreadable',
+        },
+      ],
+    },
+    items: [
+      ...items,
+      text('b3', 6, {
+        from: 'dev_mac',
+        fromName: 'MacBook',
+        outgoing: true,
+        toUser: 'usr_bob',
+        to: ['dev_bob'],
+        body: 'Voici les documents de la cuisine.',
+      }),
+    ],
+    replies: { devices: relay },
+    act: (page) => openOn(page, 'user:usr_bob'),
+  },
+);
+
+const toAlice = (msgId, minutesAgo, fields) =>
+  text(msgId, minutesAgo, {
+    from: 'dev_mac',
+    fromName: 'MacBook',
+    outgoing: true,
+    toUser: 'usr_alice',
+    to: ['dev_alice'],
+    ...fields,
+  });
+const fromAlice = (msgId, minutesAgo, fields) =>
+  text(msgId, minutesAgo, {
+    from: 'dev_alice',
+    fromName: 'Alice',
+    fromUser: 'usr_alice',
+    ...fields,
+  });
+const quoting = (msgId, from, excerpt) => ({ reply: { msgId, from, excerpt } });
+const talking = { state: { ...ready, recipient: 'user:usr_alice' }, replies: { devices: relay } };
+const LONG =
+  'On part samedi matin, vers 8 h, devant la gare : prends de l’eau, un pull et de bonnes ' +
+  'chaussures, le chemin du lac est encore humide par endroits.';
+const answered = [
+  fromAlice('r1', 50, { body: LONG }),
+  fromAlice('r2', 40, { kind: 'post', body: '', files: [photo(3)] }),
+  toAlice('r3', 30, { body: 'Magnifique !', ...quoting('r2', 'dev_alice', 'Photo') }),
+  fromAlice('r4', 20, { body: 'Merci', ...quoting('r3', 'dev_mac', 'Magnifique !') }),
+  toAlice('r5', 10, { body: 'Compris, à samedi.', ...quoting('r1', 'dev_alice', LONG) }),
+  fromAlice('r6', 5, { body: 'Tant pis.', ...quoting('parti', 'dev_mac', '') }),
+  toAlice('r7', 4, { body: 'Je préfère aussi.', ...quoting('parti2', 'dev_alice', '') }),
+];
+
+scenarios.push(
+  {
+    name: 'reponse-citations',
+    ...talking,
+    items: answered,
+    act: (page) => openOn(page, 'user:usr_alice'),
+  },
+  {
+    name: 'reponse-photo',
+    ...talking,
+    items: [
+      fromAlice('r1', 50, { body: LONG }),
+      toAlice('r2', 30, {
+        kind: 'post',
+        body: 'Le lac, hier soir',
+        files: [{ ...photo(7), cached: true }],
+        ...quoting('r1', 'dev_alice', LONG),
+      }),
+      fromAlice('r3', 20, {
+        kind: 'post',
+        body: '',
+        files: [photo(5), photo(6)],
+        ...quoting('r2', 'dev_mac', 'Le lac, hier soir'),
+      }),
+    ],
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await page.waitForFunction(() => {
+        document.querySelector('[data-row="r2"]').scrollIntoView();
+        return document.querySelector('[data-row="r2"] img.original')?.complete;
+      });
+    },
+  },
+  {
+    name: 'reponse-barre',
+    ...talking,
+    items: answered,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'r1');
+      await page.click('app-selection-bar [aria-label="Répondre"]');
+      await page.fill('app-chat .composer textarea', 'Je m’occupe du pique-nique.');
+    },
+  },
+  {
+    name: 'reponse-barre-photo',
+    ...talking,
+    items: answered,
+    act: async (page, images) => {
+      await openOn(page, 'user:usr_alice');
+      await pick(page, 'r2');
+      await page.click('app-selection-bar [aria-label="Répondre"]');
+      await page.setInputFiles('app-chat input[type=file]', [
+        { name: 'plage.png', mimeType: 'image/png', buffer: images.png[8] },
+      ]);
+      await page.waitForSelector('.pend');
+    },
+  },
+  {
+    name: 'reponse-saut',
+    ...talking,
+    items: answered,
+    act: async (page) => {
+      await openOn(page, 'user:usr_alice');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.click('[data-row="r5"] app-quote button');
+      await page.waitForSelector('[data-row="r1"].found');
+    },
+  },
+  {
+    name: 'suppression-attente',
+    ...talking,
+    state: { ...talking.state, deleting: ['m3'] },
+    items,
+    act: (page) => openOn(page, 'user:usr_alice'),
+  },
+  {
+    name: 'suppression-refusee',
+    state: { ...ready, recipient: 'user:usr_bob' },
+    items: [
+      ...items,
+      toAlice('b3', 6, { toUser: 'usr_bob', to: ['dev_bob'], body: 'Je passe à 18 h.' }),
+    ],
+    replies: { devices: relay },
+    failures: { delete: { kind: 'recipient_outdated', error: 'aucun appareil à jour' } },
+    act: async (page) => {
+      await openOn(page, 'user:usr_bob');
+      await pick(page, 'b3');
+      await askToDelete(page);
+      await page.click('dialog button:has-text("Pour tous")');
+      await page.waitForSelector('app-brief .brief');
+    },
+  },
+);

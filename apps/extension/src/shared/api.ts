@@ -83,6 +83,7 @@ export interface StateView {
   lostItems: number;
   opened: Record<string, string>;
   inviteError?: string;
+  deleting?: string[];
 }
 
 export interface PhotosView {
@@ -130,6 +131,12 @@ export interface TransferView {
   total: number;
   error?: string;
   errorKind?: ErrorKind;
+  channel?: string;
+}
+
+export interface ForwardItem {
+  msgId: string;
+  blobIds?: string[];
 }
 
 export interface OtpView {
@@ -138,6 +145,12 @@ export interface OtpView {
   senderDomain: string;
   verified: boolean;
   expiresAt: number;
+}
+
+export interface Quote {
+  msgId: string;
+  from: string;
+  excerpt: string;
 }
 
 export interface Item {
@@ -153,11 +166,18 @@ export interface Item {
   outgoing?: boolean;
   to?: string[];
   pending?: boolean;
+  awaited?: string[];
   fromUser?: string;
   fromService?: boolean;
   toUser?: string;
   toDevice?: string;
   autoFill?: boolean;
+  reply?: Quote;
+}
+
+export interface Quoted {
+  ids: string[];
+  from: string[];
 }
 
 export const HISTORY_LEN = 100;
@@ -284,7 +304,7 @@ export type Request =
   | { type: 'setup-offer'; serverUrl: string; name: string; kind: ComputerKind }
   | { type: 'setup-code'; text: string; serverUrl: string; name: string; kind: ComputerKind }
   | { type: 'cancel-pairing' }
-  | { type: 'send'; text: string; to: string }
+  | { type: 'send'; text: string; to: string; reply?: Quote }
   | { type: 'setup-invite'; text: string; name: string; kind: ComputerKind }
   | { type: 'set-recipient'; to: string }
   | { type: 'history' }
@@ -294,7 +314,7 @@ export type Request =
   | { type: 'set-server-url'; url: string }
   | { type: 'forget' }
   | { type: 'send-file'; path: string; name: string; mime: string; size: number; to: string }
-  | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string }
+  | { type: 'send-post'; text: string; files: PostFileRequest[]; to: string; reply?: Quote }
   | { type: 'download-all'; msgId: string }
   | { type: 'file'; blobId: string }
   | { type: 'save-file'; msgId: string; blobId: string }
@@ -322,7 +342,9 @@ export type Request =
   | { type: 'remove-device'; device: string }
   | { type: 'mute-service'; service: string; muted: boolean }
   | { type: 'photos' }
-  | { type: 'set-photo'; photo?: string };
+  | { type: 'set-photo'; photo?: string }
+  | { type: 'forward'; items: ForwardItem[]; to: string[]; note: string }
+  | { type: 'delete'; ids: string[]; everyone: boolean; channel: string };
 
 export interface InvitationView {
   user: string;
@@ -350,6 +372,9 @@ export class RequestError extends Error {
 export type Push =
   | { type: 'state'; state: StateView }
   | { type: 'item'; item: Item }
+  | { type: 'deleted'; ids: string[] }
+  | { type: 'unquoted'; quoted: Quoted }
+  | { type: 'delete-refused'; user: string; error: string; kind: ErrorKind }
   | { type: 'open'; channel: string }
   | { type: 'read'; channel: string; until: number }
   | { type: 'photos'; photos: PhotosView }
@@ -359,6 +384,7 @@ export interface HandedDraft {
   channel: string;
   text: string;
   files: File[];
+  reply?: Quote;
 }
 
 export interface PanelMessage extends HandedDraft {

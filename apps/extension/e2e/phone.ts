@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,25 +7,39 @@ import { Cli, Relay, eventually } from '../test/processes';
 
 export const TEXT = 'Voilà un texte accentué, reçu depuis un téléphone : é è à ç œ.';
 
+export const OWNER = 'Alice';
+
 export interface Samples {
   image: string;
   text: string;
   archive: string;
 }
 
-export interface Phone {
-  readonly relayUrl: string;
-  readonly samples: Samples;
-  file(name: string, content: string | Uint8Array): string;
+export interface Ear {
+  heard(): string[][];
+  raw(): string;
+  file(name: string): Buffer | undefined;
+  stop(): void;
+}
+
+export interface Correspondent {
   approve(offer: string): Promise<void>;
   send(to: string, text: string): Promise<void>;
   sendFile(to: string, file: string): Promise<void>;
+  listen(): Promise<Ear>;
+}
+
+export interface Phone extends Correspondent {
+  readonly relayUrl: string;
+  readonly samples: Samples;
+  file(name: string, content: string | Uint8Array): string;
   expire(blobId: string): void;
   relayFrozen<T>(act: () => Promise<T>): Promise<T>;
   sendCode(to: string, code: string, verified: boolean): Promise<void>;
   receivedText(text: string, act: () => Promise<void>): Promise<void>;
   receivedFile(name: string, act: () => Promise<void>): Promise<Buffer>;
-  pairComputer(): Promise<Pick<Phone, 'send' | 'sendFile'>>;
+  pairComputer(): Promise<Correspondent>;
+  invite(name: string): Promise<Correspondent>;
   dispose(): Promise<void>;
 }
 
@@ -57,6 +71,41 @@ async function relayCodes(cli: Cli, to: string, socket: string, line: object): P
   }
 }
 
+interface Message {
+  body?: string;
+  name?: string;
+  text?: string | null;
+  files?: { name: string }[];
+  to_user?: string;
+}
+
+function correspondent(cli: Cli, to: '--to' | '--to-user'): Correspondent {
+  return {
+    approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
+    send: async (name, text) => void (await cli.run('send', to, name, text)),
+    sendFile: async (name, file) => void (await cli.run('send', to, name, '--file', file)),
+    listen: async () => {
+      const dir = mkdtempSync(path.join(cli.home, 'recus-'));
+      const { messages, ready, stop } = cli.listen('--download-dir', dir);
+      await ready;
+      return {
+        heard: () =>
+          (messages as Message[])
+            .filter((m) => m.to_user === undefined)
+            .map(({ body, name, text, files = [] }) =>
+              [name, ...files.map((f) => f.name), text, body].filter((part) => part != null),
+            ),
+        raw: () => JSON.stringify(messages),
+        file: (name) => {
+          const file = path.join(dir, name);
+          return existsSync(file) ? readFileSync(file) : undefined;
+        },
+        stop,
+      };
+    },
+  };
+}
+
 async function listening<T>(
   cli: Cli,
   act: () => Promise<void>,
@@ -77,11 +126,9 @@ export async function startPhone(): Promise<Phone> {
   const relay = await Relay.start();
   const cli = new Cli(relay, 'telephone');
   await cli.setupGroup();
-  const sendFile = (from: Cli) => async (to: string, file: string) =>
-    void (await from.run('send', '--to', to, '--file', file));
-  const send = (from: Cli) => async (to: string, text: string) =>
-    void (await from.run('send', '--to', to, text));
+  let administers = false;
   return {
+    ...correspondent(cli, '--to'),
     relayUrl: relay.url,
     samples: samples(relay.dir),
     file: (name, content) => {
@@ -89,9 +136,6 @@ export async function startPhone(): Promise<Phone> {
       writeFileSync(file, content);
       return file;
     },
-    approve: async (offer) => void (await cli.run('pair', 'sponsor', offer)),
-    send: send(cli),
-    sendFile: sendFile(cli),
     expire: (blobId) => {
       const db = new DatabaseSync(path.join(relay.dir, 'relay.db'));
       db.prepare('UPDATE blobs SET expires_at = 0 WHERE id = ?').run(blobId);
@@ -124,7 +168,23 @@ export async function startPhone(): Promise<Phone> {
       const computer = new Cli(relay, 'ordinateur');
       await computer.run('pair', 'join', code, '--server', relay.url, '--name', 'ordinateur');
       await done;
-      return { send: send(computer), sendFile: sendFile(computer) };
+      return correspondent(computer, '--to');
+    },
+    invite: async (name) => {
+      if (!administers) {
+        await relay.renameUser('owner', OWNER);
+        await cli.run('admin', 'init');
+        administers = true;
+      }
+      const invitation = cli.spawn('admin', 'invite', name, '--link', OWNER);
+      const link = await eventually(
+        'lien d’invitation',
+        () => /^ +(https:\/\/\S+\/i\/#\S+)/m.exec(invitation.out())?.[1],
+      );
+      const person = new Cli(relay, name.toLowerCase());
+      await person.run('invite', 'join', link, '--name', `appareil de ${name}`);
+      await invitation.done;
+      return correspondent(person, '--to-user');
     },
     dispose: () => relay.dispose(),
   };

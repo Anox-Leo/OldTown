@@ -13,6 +13,7 @@ import {
   type Request,
   type StateView,
 } from '../shared/api';
+import { withoutExcerpts, withoutMessages } from '../shared/deletion';
 import { detailOf } from '../shared/failure';
 import {
   type ErrorContext,
@@ -33,6 +34,7 @@ export type Place = Omit<ErrorContext, 'admin' | 'device'>;
 export class BackgroundService {
   readonly state = signal<StateView | undefined>(undefined);
   readonly items = signal<Item[]>([]);
+  readonly loaded = signal(false);
   readonly openChat = signal<string | undefined>(undefined);
   readonly joined = signal<Extract<Push, { type: 'person-joined' }> | undefined>(undefined);
   readonly now = signal(Date.now());
@@ -62,6 +64,15 @@ export class BackgroundService {
         if (!this.reconnected) this.openChat.set(push.channel);
       } else if (push.type === 'person-joined') this.joined.set(push);
       else if (push.type === 'photos') this.photos.set(push.photos);
+      else if (push.type === 'deleted')
+        this.items.update((items) => withoutMessages(items, new Set(push.ids)));
+      else if (push.type === 'unquoted')
+        this.items.update((items) => withoutExcerpts(items, push.quoted));
+      else if (push.type === 'delete-refused')
+        this.tell(new RequestError(push.error, push.kind), {
+          place: 'delete',
+          name: this.state()?.people.find((p) => p.user === push.user)?.name,
+        });
       else if (push.type === 'item')
         this.items.update((items) =>
           [push.item, ...items.filter((i) => i.msgId !== push.item.msgId)].slice(0, HISTORY_LEN),
@@ -76,10 +87,11 @@ export class BackgroundService {
     void this.refreshPhotos();
   }
 
-  private receive({ channel, text, files }: HandedDraft): void {
+  private receive({ channel, text, files, reply }: HandedDraft): void {
     const draft = this.drafts.of(channel);
     draft.append(text);
     draft.add(files);
+    draft.answer(reply);
     this.openChat.set(channel);
     this.panel.attaching.set(true);
   }
@@ -127,6 +139,7 @@ export class BackgroundService {
   async refreshHistory(): Promise<void> {
     try {
       this.items.set(await this.request<Item[]>({ type: 'history' }));
+      this.loaded.set(true);
     } catch (e) {
       this.tell(e, { place: 'receive' });
     }

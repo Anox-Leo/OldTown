@@ -62,7 +62,7 @@ function fail(e: unknown, place: ErrorPlace, name?: string): void {
 const ACTIONS: Partial<Record<ErrorAction, (go: HTMLButtonElement) => void>> = {
   retry: (go) => (go.disabled || go.hidden ? location.reload() : go.click()),
   grant_relay: (go) => go.click(),
-  open_app: () => void chrome.action.openPopup().catch(() => undefined),
+  open_app: () => void platform.openMessages().catch(() => undefined),
 };
 
 function failure(kind: ErrorKind, detail: string): OtFailure {

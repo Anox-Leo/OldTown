@@ -11,7 +11,8 @@ l'interface.
   protocole, `people.ts` les personnes (annuaire, journal, invitation,
   administration ; étape 10), `secrets.ts` le stockage chiffré, `frames.ts` les trames,
   `transfer.ts` les fichiers, `arrival.ts` ce qu'on regarde à l'arrivée d'un
-  message, `alerts.ts` texte et action des notifications, sans API Chrome),
+  message, `alerts.ts` texte et action des notifications, sans API Chrome,
+  `forwarding.ts` les transferts, `deletions.ts` les suppressions pour tous),
   `src/offscreen/` (lecture
   du presse-papiers, `blob:` d'un fichier reçu à enregistrer), `src/pages/` (`send.html` : permissions sur un
   clic, et choix de fichiers en repli ; TypeScript simple, esbuild),
@@ -26,7 +27,7 @@ l'interface.
   Firefox est dans `src/platform/`, choisi à la construction par la
   constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
   code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
-  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `filePanel`, `openShortcuts`, `browserName`, `mayRead`,
+  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `filePanel`, `openMessages`, `openShortcuts`, `browserName`, `mayRead`,
   `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
   écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
   `saveFiles`, `download`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
@@ -124,9 +125,11 @@ l'interface.
   du coffre est rangé (`persistVault`) avant l'acquittement du message qui
   l'a changé. L'historique (contenu en clair), les envois de fichiers en
   cours (`outgoing.json`, des noms) et la dernière ouverture des
-  conversations des personnes (`opened.json`, non-lus), ainsi que le
-  compte des éléments reçus perdus (`lost.json`), sont rangés de la même
-  façon.
+  conversations des personnes (`opened.json`, non-lus), le compte des
+  éléments reçus perdus (`lost.json`), les transferts (`forwards.json`),
+  les suppressions pour tous en attente (`deletions.json`), celles à dire à
+  mes appareils (`untold.json`) et les identifiants supprimés
+  (`erased.json`) sont rangés de la même façon.
   En clair dans `chrome.storage.local` : seulement `device` (id, nom, URL),
   `recipient`, `outbox` (enveloppes chiffrées) et `seen` (`msg_id`).
   Dans le `localStorage` des pages : seulement `theme` (choix d'affichage,
@@ -134,9 +137,12 @@ l'interface.
 - **Popup = conversations** (notes 0030, 0031 et 0079, H1) : accueil
   (`home.ts`) avec les règles d'E1 d'Android, mêmes cas (`devices.ts`) :
   logotype, « Mes appareils » et « Réglages » ; une bande de mes appareils
-  hors CLI et des services, par activité (`band`, largeur d'une entrée =
-  (380 − 12) / 3,6), avec compteur de non-lus (`countLabel`, « 99+ ») ou
-  présence ; puis « Messages », une ligne par personne (`personRows` :
+  hors CLI et des services, par activité (`band`, quatre entrées et
+  demie, `--seen` : 3,5 à 6,5 selon la largeur du volet, la dernière toujours
+  coupée en deux pour montrer que la liste continue), avec compteur de non-lus (`countLabel`, « 99+ ») ou
+  présence, que la molette fait défiler (`side-scroll.ts`, comme les pièces
+  jointes : `deltaY` lu sans `deltaMode`, donc en pixels dans Firefox aussi) ;
+  puis « Messages », une ligne par personne (`personRows` :
   dernier message en une ligne par `lastLine`, date par `listDate`,
   non-lus, pastille « en ligne » de la bande si `personOnline`). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
   l'appareil ou la personne). Pas de « Tous mes appareils », note 0078 : un envoi à tous
@@ -226,14 +232,24 @@ l'interface.
   puis notification. Jamais copié : le service worker n'écrit pas dans le
   presse-papiers (note 0097, pas de `clipboardWrite`). Sinon raccourci `fill-otp` (`Alt+Shift+O`,
   `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
-- **Volet de Firefox** (`panel.html`, copie d'`index.html`, note 0096) : la
-  popup de Firefox se ferme quand le sélecteur de fichiers s'ouvre, et perd
+- **Volet de Firefox** (`panel.html`, copie d'`index.html`, notes 0096 et
+  0103) : l'icône l'ouvre et le ferme (`action.onClicked`, pas de
+  `default_popup`), et son trombone ouvre le sélecteur en un clic. La popup
+  ne sert plus qu'à ce qui s'ouvre sans geste, un message reçu ou une
+  notification, car Firefox refuse alors d'ouvrir le volet : `openPopup` de
+  `gecko-background.ts` attache la popup à l'icône le temps de l'ouvrir. Elle
+  se ferme quand le sélecteur de fichiers s'ouvre, et perd
   le fichier. Son trombone ouvre donc le volet (`sidebarAction.open()`,
   premier appel du clic), lui remet le brouillon, texte et pièces compris
   (`HandedDraft`, message `target: 'panel'`), et ne se ferme qu'à sa
   réponse. `open()` recharge un volet dont l'adresse a changé : si un volet
   est déjà ouvert dans la fenêtre (`getViews`), la remise suffit. Dans le
-  volet, le trombone ouvre le sélecteur. Le volet garde son canal dans son
+  volet, le trombone ouvre le sélecteur. Venu de la popup, un second geste
+  reste obligatoire : Firefox n'ouvre un sélecteur que sur un geste fait dans
+  la même page. La zone « Choisir un fichier » est donc un seul grand bouton ;
+  après le choix, le focus passe au champ du message. Le volet ne peut pas
+  prendre le clavier de lui-même : Firefox le rend à la page quand la popup se
+  ferme et ignore `window.focus()` sans geste. Le volet garde son canal dans son
   adresse (`panel.html#<canal>`) : l'arrière-plan l'y lit par `getContexts`,
   même après un redémarrage. `mark-read` seulement si sa fenêtre est au
   premier plan (`PanelService.seen`).
@@ -248,7 +264,7 @@ l'interface.
   la popup ouvre le sélecteur de l'OS ; la popup copie le fichier dans
   l'OPFS (`outgoing/<id>`), puis le service worker l'envoie. Un envoi
   groupé (`send-post`, note 0081) dépose chaque fichier, puis scelle un
-  seul `post` (`sealPost`, vignettes réduites par `postThumbsThatFit`,
+  seul seul `post` (`sealPost` réduites par `postThumbsThatFit`,
   `keepThumbs`) ; la popup prépare les pièces (trombone à choix multiple,
   glisser-déposer, carrés au-dessus du champ, 32 au plus) et la vignette
   WebP des quatre premières photos ou vidéos (`thumb.ts`,
@@ -263,6 +279,66 @@ l'interface.
   plus) garde une copie chiffrée dans `cache/<blob_id>`, comme un fichier
   reçu (`keepSent`, faite avant l'envoi du message, protégée de
   `pruneCache` par `keeping`) ; un autre envoi ne s'ouvre pas (`openable`).
+- **Actions sur les messages** (notes 0099 et 0100) :
+  - *Sélection* (`selection.ts`) : appui long de 500 ms sur une bulle, ou
+    case au bord libre de la ligne, au survol et au focus. La barre remplace
+    l'en-tête sans rien déplacer ; en mode sélection, le contenu des lignes
+    est `inert` et tout clic coche ou décoche. Échap ferme le modal, puis
+    quitte le mode (`preventDefault`, sinon la popup se ferme) ; la popup de
+    Firefox se ferme sur Échap sans transmettre la touche, son volet non.
+    Règles pures aux mêmes noms et mêmes cas qu'Android (`selectable`,
+    `toggle`, `canReply`, `canDeleteForEveryone`, `deleteTitle`,
+    `canForward`, `forwardTargets`, `forwardOrder`, `excerptOf`,
+    `quoteAuthor`, `quoteText`).
+  - *Transférer* (`forward.ts`, `background/forwarding.ts`) : la requête
+    `forward` range un plan chiffré (`forwards.json`), puis répond ; le
+    service worker sert une étape à la fois, un destinataire après l'autre,
+    popup fermée. Le plan se suffit (texte, noms, tailles, vignettes) et
+    protège ses fichiers source de `pruneCache`, même sortis de
+    l'historique. Chaque fichier est copié en clair, morceau par morceau,
+    vers `outgoing/forward/<uuid>`, une source par destinataire (`uploads`
+    est rangé par source), et effacé dans tous les cas ; le dossier est
+    balayé au démarrage, sans toucher aux copies de la popup
+    (`outgoing/<uuid>`). Une étape quitte le plan à l'accusé du relais ;
+    interrompue, elle repart avec la même enveloppe si elle était scellée.
+    Hors connexion, les fichiers attendent sans bloquer les mises à jour. Au
+    réveil, le cœur ne connaît personne tant que l'annuaire n'est pas lu
+    (`People.known`) : jusque-là, tout texte vers une personne attend dans le
+    plan, comme une réponse à un de mes appareils, qui partirait sans sa
+    citation. `send` y range aussi le sien (`hold`). Un
+    échec n'arrête pas les autres et se voit dans la conversation de
+    destination (`TransferView.channel`). Un non-admin transfère 60 messages
+    par minute au plus (`Pace`), la moitié de la limite du relais ; un refus
+    pour débit (`tooFast`, reconnu au texte de l'erreur) fait une pause.
+  - *Répondre* (`quote.ts`, `Draft.reply`) : la réponse suit le brouillon,
+    jusqu'au volet de Firefox, et tombe si son original n'est plus là
+    (`liveQuote`). `sealReply` rend une enveloppe pour les
+    appareils à jour et une sans citation pour les autres (aucune citation si
+    une des deux n'allait qu'à mes appareils) ; la première est
+    celle de l'historique. L'extrait reçu est un texte non fiable, borné à
+    200 caractères et jamais du HTML. Les règles reçoivent les éléments de la
+    conversation, pas tout l'historique.
+  - *Supprimer* (`shared/deletion.ts`, `background/deletions.ts`) : la portée
+    vient de l'expéditeur vérifié (`mayDelete`), jamais du corps. « Pour
+    moi » efface ici, puis prévient mes appareils une fois l'annuaire lu,
+    même après un redémarrage (`untold.json`) ; « Pour tous » est rangé
+    (`deletions.json`), envoyé, et n'efface ici qu'à l'accusé, même après un
+    redémarrage (« suppression en attente » d'ici là) ; hors connexion, il
+    échoue tout de suite. `Engine.erase` retire l'élément et les
+    extraits, puis la clé et la copie. Un message déjà sorti d'ici, supprimé
+    par son auteur : `Engine.unquote` vide les citations qui nomment un de ses
+    appareils (`their_devices`), celles-là seulement. Un transfert déjà demandé continue : ses
+    fichiers gardent clé et copie jusqu'à la fin du plan. Si la suppression
+    est reçue, le cœur a déjà retiré la clé : ses étapes de fichier échouent,
+    visiblement ; un message supprimé pendant
+    sa livraison n'est pas annoncé (`unlessErased`). Les 1 000 derniers
+    identifiants supprimés (`erased.json`) empêchent un message en retard de
+    revenir, et `keep` ignore un élément reçu qui reprend l'identifiant d'un
+    autre expéditeur : sinon une personne effacerait mes envois.
+  - Un envoi en plusieurs enveloppes (repli pour un appareil ancien) reste
+    « en attente » jusqu'à la dernière acceptée (`Item.awaited`). La
+    conversation trie par date, puis par `msgId` (`forwardOrder`) : la date
+    est arrondie à la seconde.
 - **Photos dans une bulle** (`chat.ts`) : l'original par son adresse
   `f/…` dès qu'il est copié ici (`originalOf`), la vignette dessous en
   attendant, ou seule s'il ne l'est pas ou ne se charge pas. Une photo
@@ -354,7 +430,8 @@ l'interface.
   deux familles ; `hold.test.ts` vérifie que la connexion tient sans
   activité, alarme retirée (45 s, `E2E_IDLE_SECONDS` pour un essai long,
   `E2E_WITH_ALARM=1` pour garder l'alarme) ; `viewer.test.ts` la
-  visionneuse de Firefox ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
+  visionneuse de Firefox ; `actions.test.ts` la sélection, le transfert, la réponse et la
+  suppression, avec de vrais gestes dans la popup ; `chromium.ts` et `firefox.ts` portent ce qui se pilote
   autrement : notifications affichées et cliquées, raccourcis, arrêt de
   l'arrière-plan. Dans Firefox, un faux service d'alertes de l'OS reçoit les
   notifications : une notification refusée par Firefox n'y arrive pas ; un

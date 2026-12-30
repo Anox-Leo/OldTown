@@ -54,6 +54,8 @@ pub enum EventOut {
     },
     Deleted {
         messages: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        their_devices: Vec<String>,
         #[serde(flatten)]
         origin: OriginOut,
     },
@@ -366,8 +368,9 @@ impl EventOut {
                 Self::Joined { user: user.to_string(), inviter: inviter.map(|i| i.to_string()) }
             }
             Event::InviteFailed { reason } => Self::InviteFailed { reason },
-            Event::Deleted { messages, origin, .. } => Self::Deleted {
+            Event::Deleted { messages, origin, their_devices } => Self::Deleted {
                 messages: messages.iter().map(ToString::to_string).collect(),
+                their_devices: their_devices.iter().map(ToString::to_string).collect(),
                 origin: (&origin).into(),
             },
             Event::Read { user, until } => Self::Read { user: user.to_string(), until },
@@ -1394,11 +1397,11 @@ mod tests {
         let from_user: UserId = "usr_01J9Z4B1C2D3E4F5G6H7J8K9M0".parse().unwrap();
         let messages = vec!["01J9Z3Q5RT8YB6ZK4C2D7E9F1G".parse().unwrap()];
         let origin = Origin { from_user: Some(from_user), ..Origin::default() };
-        let out = EventOut::from_event(Event::Deleted { messages, origin, their_devices: vec![] })
-            .unwrap();
+        let their_devices = vec!["dev_01J9Z4B1C2D3E4F5G6H7J8K9M1".parse().unwrap()];
+        let out = EventOut::from_event(Event::Deleted { messages, origin, their_devices }).unwrap();
         assert_eq!(
             serde_json::to_string(&out).unwrap(),
-            r#"{"type":"deleted","messages":["01J9Z3Q5RT8YB6ZK4C2D7E9F1G"],"from_user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0"}"#
+            r#"{"type":"deleted","messages":["01J9Z3Q5RT8YB6ZK4C2D7E9F1G"],"their_devices":["dev_01J9Z4B1C2D3E4F5G6H7J8K9M1"],"from_user":"usr_01J9Z4B1C2D3E4F5G6H7J8K9M0"}"#
         );
     }
 

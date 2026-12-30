@@ -23,6 +23,10 @@ export class RelayError extends Error {
     this.name = 'RelayError';
   }
 
+  get tooFast(): boolean {
+    return this.code === 'quota_exceeded' && this.message.startsWith("trop d'envois");
+  }
+
   get kind(): ErrorKind {
     return relayErrorKind(this.code) as ErrorKind;
   }
@@ -34,6 +38,12 @@ interface Origin {
   to_user?: string;
 }
 
+export interface WireQuote {
+  msg_id: string;
+  from: string;
+  excerpt: string;
+}
+
 export type CoreEvent =
   | ({
       type: 'message';
@@ -43,8 +53,16 @@ export type CoreEvent =
       created_at: string;
       kind: 'text' | 'link';
       body: string;
+      reply?: WireQuote;
       to?: string[];
     } & Origin)
+  | {
+      type: 'deleted';
+      messages: string[];
+      their_devices?: string[];
+      from_user?: string;
+      from_service?: boolean;
+    }
   | { type: 'rejected'; msg_id: string; from: string; reason: string }
   | { type: 'group_changed'; epoch: number }
   | { type: 'pairing_completed'; device_id: string; name: string }
@@ -100,6 +118,7 @@ export type CoreEvent =
         thumb?: string;
         duration_ms?: number;
       }[];
+      reply?: WireQuote;
       to?: string[];
     } & Origin);
 
@@ -250,8 +269,14 @@ export class RelayClient {
     await this.load();
     const msgId = (JSON.parse(env) as { msg_id: string }).msg_id;
     return this.serial(async () => {
-      this.outbox.push({ msgId, env });
-      await this.saveOutbox();
+      const added = { msgId, env };
+      this.outbox.push(added);
+      try {
+        await this.saveOutbox();
+      } catch (e) {
+        this.outbox = this.outbox.filter((o) => o !== added);
+        throw e;
+      }
       this.sendRaw(encode.send(env));
       return msgId;
     });
@@ -305,7 +330,7 @@ export class RelayClient {
 
   private async emit(event: ClientEvent): Promise<void> {
     const item = carriesItem(event);
-    const attempts = item ? EVENT_ATTEMPTS : 1;
+    const attempts = item || event.type === 'deleted' ? EVENT_ATTEMPTS : 1;
     for (let attempt = 1; ; attempt++) {
       try {
         await this.deps.onEvent(event);

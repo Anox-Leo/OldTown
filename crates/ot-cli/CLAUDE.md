@@ -9,6 +9,9 @@ Binaire `ot` : outil d'usage en terminal et banc d'essai du protocole
 `otp-bridge --to-user`, dans `people.rs` ; `device rename`, note 0083 ;
 `send --file a --file b "texte"`, un envoi groupé, note 0081 : la CLI
 annonce `post-v1`, et `listen` télécharge chaque fichier d'un `post`).
+Elle annonce aussi `reply-v1`, sans afficher la citation : un seul de mes
+appareils qui ne l'annonce pas prive tout le monde de la citation
+(`Secure::split_by`).
 
 - Mince couche au-dessus de `ot-core` : pas de logique de protocole ici.
 - Fichiers locaux dans `files.rs` (`config.toml`, `device.key`,

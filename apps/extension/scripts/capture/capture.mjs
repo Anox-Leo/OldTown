@@ -41,6 +41,7 @@ if (!args.includes('--no-build')) {
     bundle: true,
     format: 'esm',
     target: 'chrome120',
+    define: { GECKO: 'false' },
     logLevel: 'warning',
   });
   for (const page of ['send.html', 'page.css']) {
