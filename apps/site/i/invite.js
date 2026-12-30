@@ -1,7 +1,7 @@
 export const PAGE_HOST = 'oldtown-app.netlify.app';
 export const VERSION = '1.4.0';
 const RELEASE = `https://github.com/Anox-Leo/OldTown/releases/download/v${VERSION}`;
-export const APK_URL = `${RELEASE}/oldtown.apk`;
+export const APK_URL = `${RELEASE}/oldtown-v${VERSION}.apk`;
 export const XPI_URL = `${RELEASE}/oldtown.xpi`;
 export const FIREFOX_READY = true;
 export const STORE_URL =

@@ -146,7 +146,6 @@ describe('signature par Mozilla', () => {
     expect(version.upload).toBe('u1');
     expect(version.approval_notes).toContain(hash(ZIP));
     expect(files['oldtown.xpi']).toEqual(SIGNED);
-    expect(files['oldtown-firefox-v1.5.0.xpi']).toEqual(SIGNED);
     expect(JSON.parse(Buffer.from(files['firefox-updates.json'] ?? []).toString())).toEqual({
       addons: {
         'extension@oldtown': {
@@ -154,7 +153,7 @@ describe('signature par Mozilla', () => {
             {
               version: '1.5.0',
               update_link:
-                'https://github.com/exemple/oldtown/releases/download/v1.5.0/oldtown-firefox-v1.5.0.xpi',
+                'https://github.com/exemple/oldtown/releases/download/v1.5.0/oldtown.xpi',
               update_hash: hash(SIGNED),
             },
           ],
@@ -168,14 +167,14 @@ describe('signature par Mozilla', () => {
       [`GET ${VERSION}`]: [waiting, signed],
       [`GET ${SIGNED_URL}`]: usual[`GET ${SIGNED_URL}`] ?? [],
     });
-    expect(Object.keys(await m.run())).toHaveLength(3);
+    expect(Object.keys(await m.run())).toHaveLength(2);
     expect(m.calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
     expect(m.lines[0]).toContain('déjà chez Mozilla');
   });
 
   it('complète une version envoyée sans ses sources', async () => {
     const m = mozilla({ ...usual, [`GET ${VERSION}`]: [{ ...waiting, source: null }, signed] });
-    expect(Object.keys(await m.run())).toHaveLength(3);
+    expect(Object.keys(await m.run())).toHaveLength(2);
     expect(m.calls.filter((c) => !c.startsWith('GET'))).toEqual([`PATCH ${VERSION}`]);
   });
 
