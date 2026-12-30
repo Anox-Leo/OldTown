@@ -463,11 +463,11 @@ l'interface.
 - UI en français. **Identité visuelle** (note 0059) : couleurs, arrondis,
   tailles et polices viennent de `src/tokens.css` et `src/shared/tokens.ts`
   (avatars, badge), **générés** depuis `design/tokens.json` par
-  `tools/design-tokens/gen.mjs` : jamais modifiés à la main, et aucune
+  `design/gen.mjs` : jamais modifiés à la main, et aucune
   couleur en dur ailleurs dans `src/` hors `qr.ts` (QR noir sur blanc ;
   `test/design.test.ts` le vérifie). Signe et logotype : `src/app/brand.ts`
-  (`app-mark`, `app-logo`), tracés repris de `branding/`. Thème du système, ou
+  (`app-mark`, `app-logo`), tracés repris de `design/brand/`. Thème du système, ou
   « nuit » ou « parchemin » choisi dans les réglages (`data-theme` sur
   `<html>`, lu par `tokens.css`). Icônes
-  `public/icons/` exportées depuis `branding/` (16 et 32 en taille
+  `public/icons/` exportées depuis `design/brand/` (16 et 32 en taille
   optique). DM Sans, OFL, licence dans `third_party/`.

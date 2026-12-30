@@ -11,11 +11,8 @@ on:
       - "apps/site/**"
       - "apps/shared/invite-links.json"
       - "apps/shared/known-networks.json"
-      - "tools/publish-page/**"
       - "netlify.toml"
       - "design/**"
-      - "tools/design-tokens/**"
-      - "branding/**"
       - "!**.md"
       - ".github/workflows/site.yml"
   pull_request:

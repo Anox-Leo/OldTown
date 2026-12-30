@@ -4,13 +4,13 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { APK_URL, PAGE_HOST, XPI_URL } from '../../apps/site/i/invite.js';
+import { APK_URL, PAGE_HOST, XPI_URL } from './i/invite.js';
 
-const SITE = fileURLToPath(new URL('../../apps/site', import.meta.url));
+const SITE = path.dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.netlify.com/api/v1';
 const POLL_MS = 3_000;
 const POLLS = 60;
-const HIDDEN = /^\/(tests\/|CLAUDE\.md$)/;
+const HIDDEN = /^\/(tests\/|CLAUDE\.md$|publish\.mjs$)/;
 const WITNESS = '/i/invite.js';
 
 export function siteFiles(dir = SITE) {

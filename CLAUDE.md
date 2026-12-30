@@ -75,7 +75,7 @@ l'archive.
   tout commentaire : `crates/ot-proto/tests/no_comments.rs` (Rust, TOML,
   `deploy/`, scripts et unités d'`otp-relay`),
   `tools/otp-relay/tests/test_no_comments.py` (Python, docstrings
-  comprises), `tools/design-tokens/no-comments.test.mjs`, la règle ESLint
+  comprises), `design/no-comments.test.mjs`, la règle ESLint
   `local/no-comments` (extension) et `NoCommentsTest` (Android). Restent
   permis : les directives (`# shellcheck`, `@ts-expect-error`…), les
   migrations SQL (sqlx vérifie leur somme de contrôle : jamais retouchées)

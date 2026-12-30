@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MARK_PATH, MARK_SMALL_PATH, WORDMARK_PATH } from '../src/app/brand';
 
 const app = path.resolve(__dirname, '..');
-const branding = path.resolve(app, '../../branding');
+const brand = path.resolve(app, '../../design/brand');
 
 function sources(dir = path.join(app, 'src')): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -36,9 +36,9 @@ describe('couleurs', () => {
 
 describe('signe et logotype', () => {
   const paths = (file: string) =>
-    [...readFileSync(path.join(branding, file), 'utf8').matchAll(/ d="([^"]*)"/g)].map((m) => m[1]);
+    [...readFileSync(path.join(brand, file), 'utf8').matchAll(/ d="([^"]*)"/g)].map((m) => m[1]);
 
-  it('mêmes tracés que branding/', () => {
+  it('mêmes tracés que design/brand/', () => {
     expect(paths('archivolte-signe.svg')).toEqual([MARK_PATH]);
     expect(paths('archivolte-petit.svg')).toEqual([MARK_SMALL_PATH]);
     expect(paths('logotype-mono.svg')).toEqual([MARK_PATH, WORDMARK_PATH]);

@@ -32,8 +32,8 @@ jobs:
         with:
           node-version: "24"
       - name: Tests
-        run: node --test 'apps/site/tests/*.test.mjs' 'tools/publish-page/*.test.mjs'
+        run: node --test 'apps/site/tests/*.test.mjs'
       - name: Mise en ligne
         env:
           NETLIFY_TOKEN: ${{ secrets.NETLIFY_TOKEN }}
-        run: node tools/publish-page/publish.mjs
+        run: node apps/site/publish.mjs

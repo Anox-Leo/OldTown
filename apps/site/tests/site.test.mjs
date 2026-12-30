@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { comments } from '../../../tools/design-tokens/comments.mjs';
+import { comments } from '../../../design/comments.mjs';
 import { APK_URL, PAGE_HOST, VERSION, XPI_URL } from '../i/invite.js';
 import { qrcode } from '../i/qrcode.js';
 import { headersFor, SITE } from './fixtures.mjs';
@@ -14,7 +14,9 @@ const files = fs
   .readdirSync(SITE, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => path.relative(SITE, path.join(entry.parentPath, entry.name)));
-const served = files.filter((file) => !file.startsWith('tests/') && file !== 'CLAUDE.md');
+const served = files.filter(
+  (file) => !file.startsWith('tests/') && file !== 'CLAUDE.md' && file !== 'publish.mjs',
+);
 const pages = served.filter((file) => file.endsWith('.html'));
 
 const csp = (text) =>
@@ -89,7 +91,7 @@ test('assetlinks.json : la release seulement, empreinte au format attendu', () =
 
 test('les tests et les consignes ne sont pas servis', () => {
   const toml = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
-  for (const hidden of ['/tests/*', '/CLAUDE.md']) {
+  for (const hidden of ['/tests/*', '/CLAUDE.md', '/publish.mjs']) {
     assert.ok(
       toml.includes(`from = "${hidden}"\nto = "/404.html"\nstatus = 404\nforce = true`),
       hidden,
@@ -111,9 +113,9 @@ test('police et signe identiques à ceux du dépôt', () => {
     path.join(ROOT, 'apps/extension/public/fonts/dm-sans.ttf'),
   );
   const shape = (svg) => [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
-  const branding = (file) => fs.readFileSync(path.join(ROOT, 'branding', file), 'utf8');
-  assert.deepEqual(shape(read('img/signe.svg')), shape(branding('archivolte-signe.svg')));
-  assert.deepEqual(shape(read('img/icone.svg')), shape(branding('archivolte-petit-icone.svg')));
+  const brand = (file) => fs.readFileSync(path.join(ROOT, 'design/brand', file), 'utf8');
+  assert.deepEqual(shape(read('img/signe.svg')), shape(brand('archivolte-signe.svg')));
+  assert.deepEqual(shape(read('img/icone.svg')), shape(brand('archivolte-petit-icone.svg')));
 });
 
 test('couleurs : jetons dans la feuille, palette dans les images, aucun effet', () => {

@@ -9,7 +9,7 @@ on:
     paths: &paths
       - "apps/android/**"
       - "apps/shared/**"
-      - "branding/**"
+      - "design/brand/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"

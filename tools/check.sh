@@ -35,9 +35,9 @@ groups_for() {
       crates/* | rustfmt.toml | rust-toolchain.toml) echo rust ;;
       deploy/* | tools/check.sh | apps/android/scripts/*) echo rust deploy ;;
       tools/otp-relay/*) echo rust otp ;;
-      design/* | branding/* | tools/design-tokens/*) echo design site extension android ;;
-      tools/publish-page/* | netlify.toml) echo site ;;
-      apps/site/*) echo site ;;
+      design/diagrams/*) ;;
+      design/*) echo design site extension android ;;
+      apps/site/* | netlify.toml) echo site ;;
       apps/shared/*) echo rust site extension android ;;
       apps/extension/*) echo extension ;;
       apps/android/*) echo android ;;
@@ -68,11 +68,11 @@ otp() {
 }
 
 design() {
-  node tools/design-tokens/gen.mjs --check
-  node --test 'tools/design-tokens/*.test.mjs'
+  node design/gen.mjs --check
+  node --test 'design/*.test.mjs'
 }
 
-site() { node --test 'apps/site/tests/*.test.mjs' 'tools/publish-page/*.test.mjs'; }
+site() { node --test 'apps/site/tests/*.test.mjs'; }
 
 extension() {
   cargo build --locked -p ot-server -p ot-cli

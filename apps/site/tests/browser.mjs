@@ -6,7 +6,7 @@ import test, { after, before } from 'node:test';
 
 import { APK_URL, STORE_URL, XPI_URL } from '../i/invite.js';
 import { ANDROID, SITUATIONS } from '../i/labels.js';
-import { withoutFirefox } from '../../../tools/publish-page/publish.mjs';
+import { withoutFirefox } from '../publish.mjs';
 import { CODE, OTHER_NETWORK, serve } from './fixtures.mjs';
 
 const { chromium } = createRequire(new URL('../../extension/package.json', import.meta.url))(

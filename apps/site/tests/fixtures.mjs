@@ -47,7 +47,11 @@ export function serve({ port = 0, withHeaders = true, frame = '' } = {}) {
       return;
     }
     const file = path.join(SITE, url.endsWith('/') ? `${url}index.html` : url);
-    const hidden = url.startsWith('/tests/') || url === '/CLAUDE.md' || !file.startsWith(SITE);
+    const hidden =
+      url.startsWith('/tests/') ||
+      url === '/CLAUDE.md' ||
+      url === '/publish.mjs' ||
+      !file.startsWith(SITE);
     const found = !hidden && fs.existsSync(file) && fs.statSync(file).isFile();
     const body = fs.readFileSync(found ? file : path.join(SITE, '404.html'));
     response.writeHead(found ? 200 : 404, {

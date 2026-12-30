@@ -264,7 +264,7 @@ jobs:
       - name: Page d'invitation
         env:
           NETLIFY_TOKEN: ${{ secrets.NETLIFY_TOKEN }}
-        run: node tools/publish-page/publish.mjs
+        run: node apps/site/publish.mjs
       - name: Paquet du Web Store
         if: ${{ !cancelled() && vars.CWS_EXTENSION_ID != '' }}
         env:

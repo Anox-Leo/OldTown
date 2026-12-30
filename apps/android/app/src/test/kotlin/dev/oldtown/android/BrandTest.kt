@@ -8,11 +8,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BrandTest {
-    private val branding = File("../../../branding")
+    private val brand = File("../../../design/brand")
     private val drawable = File("src/main/res/drawable")
 
     private fun paths(svg: String): List<String> =
-        Regex(""" d="([^"]+)"""").findAll(File(branding, svg).readText()).map { it.groupValues[1] }.toList()
+        Regex(""" d="([^"]+)"""").findAll(File(brand, svg).readText()).map { it.groupValues[1] }.toList()
 
     @Test
     fun composeMarkAndLogoMatchBranding() {
@@ -22,7 +22,7 @@ class BrandTest {
     }
 
     private fun placed(svg: String): List<String> {
-        val text = File(branding, svg).readText()
+        val text = File(brand, svg).readText()
         val m = Regex("""transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\) translate\(-([\d.]+) -([\d.]+)\)"""")
             .find(text) ?: error("placement absent de $svg")
         val (tx, ty, s, ox, oy) = m.destructured

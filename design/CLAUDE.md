@@ -1,4 +1,4 @@
-# tools/design-tokens
+# design
 
 Générateur des jetons de design (note 0059, D50). Source unique :
 `design/tokens.json` (format DTCG). Sorties, **jamais modifiées à la main**
@@ -38,8 +38,8 @@ Règles :
 Valider :
 
 ```sh
-node tools/design-tokens/gen.mjs --check
-node --test 'tools/design-tokens/*.test.mjs'
+node design/gen.mjs --check
+node --test 'design/*.test.mjs'
 ```
 
 `no-comments.test.mjs` échoue sur tout commentaire des scripts `.mjs` de ce

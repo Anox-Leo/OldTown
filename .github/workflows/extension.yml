@@ -11,8 +11,6 @@ on:
       - "apps/extension/**"
       - "apps/shared/**"
       - "design/**"
-      - "tools/design-tokens/**"
-      - "branding/**"
       - "apps/android/app/src/main/kotlin/dev/oldtown/android/ui/theme/Tokens.kt"
       - "apps/android/app/src/main/res/values*/tokens.xml"
       - "crates/**"
