@@ -107,6 +107,14 @@ class Browser {
     return (this.engine as unknown as { client: RelayClient }).client;
   }
 
+  get unsent(): string[] {
+    interface Step {
+      sealed?: { envs: string[] };
+    }
+    const { forwarding } = this.engine as unknown as { forwarding: { plan: { steps: Step[] } } };
+    return forwarding.plan.steps.flatMap((s) => s.sealed?.envs ?? []);
+  }
+
   get id(): string {
     return this.engine.state().device?.id ?? '';
   }
@@ -863,7 +871,7 @@ describe('répondre et supprimer, entre extensions et contre un vrai relais', ()
         alice.refuse = watch(n);
         await alice.engine.forward([{ msgId: his.msgId }], [laptop.id], '');
         await eventually('refus vu', () => failed().length === 1);
-        await eventually('file vide', () => alice.engine.state().pendingSends === 0);
+        await eventually('accusé noté', () => alice.unsent.length === 1);
         expect(sent).toEqual(twin);
         expect(await alice.engine.item(twin[0] ?? '')).toMatchObject({ pending: true });
       };
