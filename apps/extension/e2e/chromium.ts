@@ -202,6 +202,7 @@ export async function launchChromium(space: Workspace): Promise<Browser> {
         await send('Input.dispatchKeyEvent', { type: 'keyDown', ...params, text });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
       }),
+    clickIcon: () => Promise.reject(new Error('icône hors de portée dans Chromium')),
     closeSidebar: () => Promise.reject(new Error('volet réservé à Firefox')),
     inFrame: async (address, fn, arg) => {
       const frame = (await pageAt(address)).frames()[1];

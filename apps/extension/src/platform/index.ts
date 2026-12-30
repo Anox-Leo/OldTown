@@ -12,6 +12,7 @@ export interface Platform {
   downloadLink(blobId: string, name: string): string;
   linkDownloads: boolean;
   filePanel(): ((draft: HandedDraft) => Promise<void>) | undefined;
+  openMessages(): Promise<void>;
   openShortcuts(): Promise<void>;
   browserName(): string;
   mayRead(data: PageData): Promise<boolean>;

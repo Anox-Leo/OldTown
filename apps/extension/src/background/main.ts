@@ -624,7 +624,7 @@ async function focusedWindow(): Promise<chrome.windows.Window | undefined> {
 
 async function openPopup(windowId?: number): Promise<boolean> {
   try {
-    await chrome.action.openPopup(windowId === undefined ? {} : { windowId });
+    await background.openPopup(windowId);
     return true;
   } catch (e) {
     log('ouverture de la popup', e);

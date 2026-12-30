@@ -41,6 +41,7 @@ export interface Browser {
   tap(view: View, x: number, y: number, times: number): Promise<void>;
   hold(view: View, x: number, y: number, until: () => Promise<unknown>): Promise<void>;
   strike(view: View, key: KeyName, shift: boolean): Promise<void>;
+  clickIcon(): Promise<void>;
   closeSidebar(): Promise<void>;
   answer(accept: boolean): Promise<void>;
   stopBackground(): Promise<void>;

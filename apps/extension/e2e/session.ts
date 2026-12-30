@@ -304,9 +304,17 @@ export class Session {
     });
   }
 
-  private async openPopup(): Promise<void> {
+  async openPopup(): Promise<void> {
     try {
-      await this.browser.inPage(() => chrome.action.openPopup(), null);
+      await this.browser.inPage(async () => {
+        const popup = await chrome.action.getPopup({});
+        if (!popup) await chrome.action.setPopup({ popup: 'index.html' });
+        try {
+          await chrome.action.openPopup();
+        } finally {
+          if (!popup) await chrome.action.setPopup({ popup: '' });
+        }
+      }, null);
     } catch (e) {
       if (!String(e).includes('Failed to open popup')) throw e;
     }

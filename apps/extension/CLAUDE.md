@@ -27,7 +27,7 @@ l'interface.
   Firefox est dans `src/platform/`, choisi à la construction par la
   constante `GECKO` (`define` d'esbuild, d'`angular.json` et de Vitest) ; le
   code de l'autre famille est retiré du paquet. `index.ts` sert les pages et
-  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `filePanel`, `openShortcuts`, `browserName`, `mayRead`,
+  l'arrière-plan (`fileTab`, `fileSource`, `downloadLink`, `filePanel`, `openMessages`, `openShortcuts`, `browserName`, `mayRead`,
   `askToRead`) ; `background.ts` l'arrière-plan seul (`start` pose les
   écouteurs propres au navigateur, `stayAwake`, `readClipboard`, `notify`,
   `saveFiles`, `download`), pour que la popup n'embarque pas ce code. Ailleurs, aucun test du navigateur : ESLint
@@ -136,9 +136,12 @@ l'interface.
 - **Popup = conversations** (notes 0030, 0031 et 0079, H1) : accueil
   (`home.ts`) avec les règles d'E1 d'Android, mêmes cas (`devices.ts`) :
   logotype, « Mes appareils » et « Réglages » ; une bande de mes appareils
-  hors CLI et des services, par activité (`band`, largeur d'une entrée =
-  (380 − 12) / 3,6), avec compteur de non-lus (`countLabel`, « 99+ ») ou
-  présence ; puis « Messages », une ligne par personne (`personRows` :
+  hors CLI et des services, par activité (`band`, quatre entrées et
+  demie, `--seen` : 3,5 à 6,5 selon la largeur du volet, la dernière toujours
+  coupée en deux pour montrer que la liste continue), avec compteur de non-lus (`countLabel`, « 99+ ») ou
+  présence, que la molette fait défiler (`side-scroll.ts`, comme les pièces
+  jointes : `deltaY` lu sans `deltaMode`, donc en pixels dans Firefox aussi) ;
+  puis « Messages », une ligne par personne (`personRows` :
   dernier message en une ligne par `lastLine`, date par `listDate`,
   non-lus, pastille « en ligne » de la bande si `personOnline`). Non-lus par canal (`unread`, `opened` rangé sous `openedKey` :
   l'appareil ou la personne). Pas de « Tous mes appareils », note 0078 : un envoi à tous
@@ -228,14 +231,24 @@ l'interface.
   puis notification. Jamais copié : le service worker n'écrit pas dans le
   presse-papiers (note 0097, pas de `clipboardWrite`). Sinon raccourci `fill-otp` (`Alt+Shift+O`,
   `activeTab`). Accès : bouton de la notification (`send.html?grant=otp`). Code expiré : historique seulement.
-- **Volet de Firefox** (`panel.html`, copie d'`index.html`, note 0096) : la
-  popup de Firefox se ferme quand le sélecteur de fichiers s'ouvre, et perd
+- **Volet de Firefox** (`panel.html`, copie d'`index.html`, notes 0096 et
+  0103) : l'icône l'ouvre et le ferme (`action.onClicked`, pas de
+  `default_popup`), et son trombone ouvre le sélecteur en un clic. La popup
+  ne sert plus qu'à ce qui s'ouvre sans geste, un message reçu ou une
+  notification, car Firefox refuse alors d'ouvrir le volet : `openPopup` de
+  `gecko-background.ts` attache la popup à l'icône le temps de l'ouvrir. Elle
+  se ferme quand le sélecteur de fichiers s'ouvre, et perd
   le fichier. Son trombone ouvre donc le volet (`sidebarAction.open()`,
   premier appel du clic), lui remet le brouillon, texte et pièces compris
   (`HandedDraft`, message `target: 'panel'`), et ne se ferme qu'à sa
   réponse. `open()` recharge un volet dont l'adresse a changé : si un volet
   est déjà ouvert dans la fenêtre (`getViews`), la remise suffit. Dans le
-  volet, le trombone ouvre le sélecteur. Le volet garde son canal dans son
+  volet, le trombone ouvre le sélecteur. Venu de la popup, un second geste
+  reste obligatoire : Firefox n'ouvre un sélecteur que sur un geste fait dans
+  la même page. La zone « Choisir un fichier » est donc un seul grand bouton ;
+  après le choix, le focus passe au champ du message. Le volet ne peut pas
+  prendre le clavier de lui-même : Firefox le rend à la page quand la popup se
+  ferme et ignore `window.focus()` sans geste. Le volet garde son canal dans son
   adresse (`panel.html#<canal>`) : l'arrière-plan l'y lit par `getContexts`,
   même après un redémarrage. `mark-read` seulement si sa fenêtre est au
   premier plan (`PanelService.seen`).

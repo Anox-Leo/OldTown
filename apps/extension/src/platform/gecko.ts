@@ -34,6 +34,7 @@ export const gecko: Platform = {
       window.close();
     };
   },
+  openMessages: () => browser.sidebarAction.open(),
   openShortcuts: () => browser.commands.openShortcutSettings(),
   browserName: () => 'Firefox',
   mayRead: (data) => chrome.permissions.contains(consent(data)),

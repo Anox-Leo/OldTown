@@ -450,7 +450,7 @@ describe(`réponse, ${family}`, () => {
       await session.openPopupOn('Bob');
       await session.replyTo('popup', asked);
       await session.tap('popup', PAPERCLIP);
-      await session.shows('sidebar', 'Déposez un fichier ici');
+      await session.shows('sidebar', 'Choisir un fichier', 'ou le déposer ici');
       await session.gone('popup');
       const bar = await eventually('réponse reprise', () =>
         session.quoted('sidebar', 'app-reply-bar'),

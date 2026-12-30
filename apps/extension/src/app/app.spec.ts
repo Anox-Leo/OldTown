@@ -773,8 +773,8 @@ describe('volet de Firefox', () => {
     };
     show();
     expect(el.querySelector('header .name')?.textContent?.trim()).toBe('Bob');
-    expect(zone()?.textContent).toContain('Déposez un fichier ici');
-    expect(labels(zone())).toEqual(['Choisir un fichier']);
+    expect(zone()?.querySelector('.zone .choose')?.textContent).toBe('Choisir un fichier');
+    expect(labels(zone()).length).toBe(1);
     el.querySelector<HTMLButtonElement>('[aria-label="Fermer"]')?.click();
     fixture.detectChanges();
     expect(zone()).toBeNull();
@@ -783,6 +783,31 @@ describe('volet de Firefox', () => {
     fixture.detectChanges();
     openChat(fixture, 'Bob');
     expect(zone()).toBeNull();
+  });
+
+  it('zone de dépôt : prête au clavier, puis le message après le choix', async () => {
+    const { bg, fixture, el } = mount({ relayAccess: true });
+    document.body.append(el);
+    const picker = () => el.querySelector<HTMLInputElement>('.composer input[type="file"]');
+    const pick = async (files: File[]) => {
+      Object.defineProperty(picker(), 'files', { value: files, configurable: true });
+      picker()?.dispatchEvent(new Event('change'));
+      await settle(fixture);
+    };
+    bg.openChat.set('user:usr_bob');
+    TestBed.inject(PanelService).attaching.set(true);
+    await settle(fixture);
+    expect(document.activeElement).toBe(el.querySelector('.zone'));
+    const opened = vi.spyOn(picker() as HTMLInputElement, 'click').mockReturnValue();
+    el.querySelector<HTMLButtonElement>('.zone')?.click();
+    expect(opened).toHaveBeenCalledOnce();
+    await pick([]);
+    expect(el.querySelector('.zone')).not.toBeNull();
+    await pick([new File(['x'], 'plan.pdf')]);
+    expect(el.querySelector('.zone')).toBeNull();
+    expect(el.querySelectorAll('.pend').length).toBe(1);
+    expect(document.activeElement).toBe(el.querySelector('.composer textarea'));
+    el.remove();
   });
 });
 

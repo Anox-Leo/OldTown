@@ -291,6 +291,18 @@ export async function launchFirefox(space: Workspace): Promise<Browser> {
           { key: KEYS[name], shift },
         );
       },
+      clickIcon: () =>
+        inBrowser(() => {
+          const [window] = Services.wm.getEnumerator('navigator:browser');
+          const icon = window?.document.querySelector(
+            '#extension_oldtown-browser-action .unified-extensions-item-action-button',
+          );
+          const box = icon?.getBoundingClientRect();
+          if (!window || !box?.width) throw new Error('icône absente de la barre');
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          for (const type of ['mousedown', 'mouseup'])
+            window.synthesizeMouseEvent(type, x, y, { clickCount: 1 });
+        }, null),
       closeSidebar: () =>
         inBrowser(() => {
           for (const window of Services.wm.getEnumerator('navigator:browser'))

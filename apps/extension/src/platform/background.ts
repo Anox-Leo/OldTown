@@ -27,6 +27,7 @@ export interface BackgroundHost {
 export interface BackgroundPlatform {
   start(host: BackgroundHost): void;
   stayAwake(): void;
+  openPopup(windowId?: number): Promise<void>;
   readClipboard(): Promise<string>;
   notify(id: string, alert: Alert): Promise<void>;
   saveFiles(files: readonly SavedFile[]): Promise<void>;

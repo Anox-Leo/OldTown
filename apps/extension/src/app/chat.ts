@@ -82,6 +82,7 @@ import {
 } from './selection';
 import { storedKind } from '../shared/failure';
 import { type ErrorAction, type ErrorPlace, type UserError, userError } from '../shared/user-error';
+import { SideScrollDirective } from './side-scroll';
 import { preview } from './thumb';
 
 export const FOUND_MS = 1_650;
@@ -110,6 +111,7 @@ export const FOUND_MS = 1_650;
     ReplyBarComponent,
     SelectRowsDirective,
     SelectionBarComponent,
+    SideScrollDirective,
   ],
   template: `
     @let s = state();
@@ -418,6 +420,11 @@ export const FOUND_MS = 1_650;
         }
         @if (panel.attaching()) {
           <div class="attach">
+            <button #zone class="zone" (click)="openSendFile(picker)">
+              <app-icon name="paperclip" [size]="28" />
+              <span class="choose">Choisir un fichier</span>
+              <span class="muted">ou le déposer ici</span>
+            </button>
             <button
               class="icon ghost"
               (click)="panel.attaching.set(false)"
@@ -426,9 +433,6 @@ export const FOUND_MS = 1_650;
             >
               <app-icon name="x" [size]="16" />
             </button>
-            <app-icon name="paperclip" [size]="28" />
-            <p>Déposez un fichier ici</p>
-            <button class="primary" (click)="openSendFile(picker)">Choisir un fichier</button>
           </div>
         }
         @if (replying(); as quote) {
@@ -439,7 +443,7 @@ export const FOUND_MS = 1_650;
           />
         }
         @if (draft().files().length) {
-          <div class="pending" aria-label="Pièces jointes">
+          <div class="pending" appSideScroll aria-label="Pièces jointes">
             @for (p of draft().files(); track p.id) {
               <div class="pend">
                 @if (p.url) {
@@ -772,19 +776,24 @@ export const FOUND_MS = 1_650;
     }
     .attach {
       position: relative;
+      margin-bottom: 8px;
+    }
+    .zone {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 8px;
-      padding: 28px 16px 24px;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      min-height: min(40vh, 280px);
+      border: none;
       border-radius: var(--radius-card);
       background: var(--grouped);
-      color: var(--muted);
+      color: var(--primary-text);
     }
-    .attach p {
-      margin: 0;
-      color: var(--fg);
+    .choose {
+      margin-top: 6px;
+      font-weight: 600;
     }
     .attach .ghost {
       position: absolute;
@@ -1104,6 +1113,7 @@ export class ChatComponent {
   private readonly rows = viewChild.required(SelectRowsDirective);
   private readonly field = viewChild<ElementRef<HTMLElement>>('field');
   private readonly leave = viewChild<ElementRef<HTMLElement>>('leave');
+  private readonly zone = viewChild<ElementRef<HTMLElement>>('zone');
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.foundTimer));
@@ -1120,6 +1130,7 @@ export class ChatComponent {
     afterNextRender(() => {
       if (this.resumed()) this.field()?.nativeElement.focus({ preventScroll: true });
     });
+    afterRenderEffect(() => this.zone()?.nativeElement.focus({ preventScroll: true }));
     afterRenderEffect(() => {
       this.tail();
       const el = this.list()?.nativeElement;
@@ -1444,8 +1455,10 @@ export class ChatComponent {
   }
 
   private addPending(files: File[]): void {
-    if (files.length > 0) this.panel.attaching.set(false);
     this.draft().add(files);
+    if (files.length === 0 || !this.panel.attaching()) return;
+    this.panel.attaching.set(false);
+    this.field()?.nativeElement.focus();
   }
 
   protected unpick(p: Attached): void {

@@ -37,6 +37,8 @@ export const chromiumBackground: BackgroundPlatform = {
 
   stayAwake: () => undefined,
 
+  openPopup: (windowId) => chrome.action.openPopup(windowId === undefined ? {} : { windowId }),
+
   async readClipboard() {
     return (await offscreen<string | null>({ target: 'offscreen', type: 'read' })) ?? '';
   },

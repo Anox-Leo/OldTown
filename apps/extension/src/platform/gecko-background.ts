@@ -4,6 +4,8 @@ import { SAVE_FAILED } from '../background/alerts';
 import { OtFailure } from '../shared/failure';
 import { FILE_GONE } from '../shared/files';
 
+declare const browser: { sidebarAction: { toggle(): Promise<void> } };
+
 const CLICK: Record<AlertAction, string> = {
   'grant-otp': 'Cliquer pour remplir les codes d’office',
   'fill-otp': 'Cliquer pour le remplir',
@@ -27,12 +29,24 @@ export const geckoBackground: BackgroundPlatform = {
       saving.delete(delta.id);
       URL.revokeObjectURL(url);
     });
+    chrome.action.onClicked.addListener(() => {
+      void browser.sidebarAction.toggle().catch((e: unknown) => started.log('volet', e));
+    });
     chrome.notifications.onClicked.addListener((id) => {
       void clicked(started, id).catch((e: unknown) => started.log('notification', e));
     });
   },
 
   stayAwake: () => void chrome.runtime.getPlatformInfo(),
+
+  async openPopup(windowId) {
+    await chrome.action.setPopup({ popup: 'index.html' });
+    try {
+      await chrome.action.openPopup(windowId === undefined ? {} : { windowId });
+    } finally {
+      await chrome.action.setPopup({ popup: '' });
+    }
+  },
 
   readClipboard: () => navigator.clipboard.readText(),
 

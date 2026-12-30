@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 
+import { platform } from '../../platform';
 import { DrawingComponent, PinDrawingComponent } from './drawings';
 
 @Component({
@@ -42,7 +43,7 @@ export class DoneComponent {
 
   protected async open(): Promise<void> {
     try {
-      await chrome.action.openPopup();
+      await platform.openMessages();
     } catch {
       await chrome.windows.create({ url: 'index.html', type: 'popup', width: 400, height: 640 });
     }
