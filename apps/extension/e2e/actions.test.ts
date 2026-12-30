@@ -98,7 +98,7 @@ const sameFile = ({ ear }: Hearing, name: string, content: Buffer) =>
 const nothingLeft = () =>
   eventually('transfert terminé', async () => {
     const { transfers, pendingSends } = await session.state();
-    return transfers.length === 0 && pendingSends === 0;
+    return transfers.length === 0 && pendingSends === 0 && !(await session.forwarding());
   });
 
 async function hearing(

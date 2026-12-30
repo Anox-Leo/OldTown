@@ -412,6 +412,14 @@ export class Session {
     );
   }
 
+  forwarding(): Promise<boolean> {
+    const plan = 'secret:forwards.json';
+    return this.browser.inPage(
+      async (plan) => plan in (await chrome.storage.local.get(plan)),
+      plan,
+    );
+  }
+
   forwardCopies(): Promise<string[]> {
     return this.stored('outgoing', 'forward');
   }
