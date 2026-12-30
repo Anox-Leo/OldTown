@@ -31,7 +31,7 @@
     "gecko": {
       "id": "extension@oldtown",
       "strict_min_version": "153.0",
-      "update_url": "https://github.com/Anox-Leo/OldTown/releases/latest/download/firefox-updates.json",
+      "update_url": "https://oldtown-app.netlify.app/firefox-updates.json",
       "data_collection_permissions": {
         "required": ["personalCommunications", "personallyIdentifyingInfo"],
         "optional": ["browsingActivity", "websiteContent"]

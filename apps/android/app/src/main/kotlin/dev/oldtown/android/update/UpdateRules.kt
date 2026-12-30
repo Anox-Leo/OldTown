@@ -3,6 +3,8 @@ package dev.oldtown.android.update
 import dev.oldtown.core.AdminDeviceItem
 import dev.oldtown.core.AdminUserItem
 import dev.oldtown.core.UpdateOffer
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -12,7 +14,7 @@ const val FEATURE_UPDATE = "update-v1"
 const val MAX_APK_BYTES = 200L * 1024 * 1024
 private const val ANDROID_BUILD = "android-"
 private const val RELEASES = "https://github.com/Anox-Leo/OldTown/releases"
-const val LATEST_SUMS_URL = "$RELEASES/latest/download/SHA256SUMS"
+const val LATEST_RELEASE_URL = "https://api.github.com/repos/Anox-Leo/OldTown/releases/latest"
 
 fun versionCode(version: String): Int? {
     val parts = version.split('.')
@@ -48,14 +50,21 @@ data class Release(val version: String, val sha256: ByteArray) {
     override fun hashCode(): Int = 31 * version.hashCode() + sha256.contentHashCode()
 }
 
-private val SUMS_LINE = Regex("""^([0-9a-f]{64}) [ *]oldtown-v([0-9.]+)\.apk$""")
+private val APK_NAME = Regex("""oldtown-v([0-9.]+)\.apk""")
+private val DIGEST = Regex("sha256:([0-9a-f]{64})")
 
-fun latestFromSums(text: String): Release? {
-    val apks = text.lineSequence().map { it.trimEnd('\r') }.mapNotNull { SUMS_LINE.matchEntire(it) }.toList()
-    val line = apks.singleOrNull() ?: return null
-    val version = line.groupValues[2]
+fun latestRelease(json: String): Release? {
+    val assets = try {
+        JSONObject(json).getJSONArray("assets")
+    } catch (_: JSONException) {
+        return null
+    }
+    val apk = (0 until assets.length()).mapNotNull(assets::optJSONObject)
+        .singleOrNull { APK_NAME.matches(it.optString("name")) } ?: return null
+    val version = APK_NAME.matchEntire(apk.optString("name"))?.groupValues?.get(1) ?: return null
+    val digest = DIGEST.matchEntire(apk.optString("digest"))?.groupValues?.get(1) ?: return null
     if (versionCode(version) == null) return null
-    return Release(version, hex(line.groupValues[1]))
+    return Release(version, hex(digest))
 }
 
 private fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

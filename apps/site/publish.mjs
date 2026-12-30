@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { APK_URL, PAGE_HOST, XPI_URL } from './i/invite.js';
+import { APK_URL, PAGE_HOST, UPDATES_PATH, XPI_URL } from './i/invite.js';
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.netlify.com/api/v1';
@@ -37,6 +39,25 @@ export function withoutFirefox(files) {
   return new Map(files).set(WITNESS, Buffer.from(page));
 }
 
+function manifestOf(xpi) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xpi-'));
+  try {
+    const file = path.join(dir, 'oldtown.xpi');
+    fs.writeFileSync(file, xpi);
+    return JSON.parse(execFileSync('unzip', ['-p', file, 'manifest.json'], { encoding: 'utf8' }));
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+}
+
+export function withUpdates(files, xpi) {
+  const { version, browser_specific_settings: settings } = manifestOf(xpi);
+  const update_hash = `sha256:${createHash('sha256').update(xpi).digest('hex')}`;
+  const updates = [{ version, update_link: XPI_URL, update_hash }];
+  const list = { addons: { [settings.gecko.id]: { updates } } };
+  return new Map(files).set(UPDATES_PATH, Buffer.from(`${JSON.stringify(list, null, 2)}\n`));
+}
+
 export async function publish(files, token, deps) {
   const call = async (what, address, init) => {
     const response = await deps.fetch(`${API}${address}`, {
@@ -49,9 +70,11 @@ export async function publish(files, token, deps) {
 
   const apk = await deps.fetch(APK_URL, { method: 'HEAD' });
   if (!apk.ok) throw new Error(`${APK_URL} : HTTP ${apk.status}, release pas encore publiée ?`);
-  const xpi = await deps.fetch(XPI_URL, { method: 'HEAD' });
+  const xpi = await deps.fetch(XPI_URL);
   if (!xpi.ok && xpi.status !== 404) throw new Error(`${XPI_URL} : HTTP ${xpi.status}`);
-  if (!xpi.ok) {
+  if (xpi.ok) {
+    files = withUpdates(files, Buffer.from(await xpi.arrayBuffer()));
+  } else {
     deps.log(`::warning title=Page::${XPI_URL} absent : la page ne propose pas Firefox`);
     files = withoutFirefox(files);
   }

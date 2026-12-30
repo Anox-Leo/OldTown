@@ -40,6 +40,7 @@ groups_for() {
       design/*) echo design site extension android ;;
       apps/site/* | netlify.toml) echo site ;;
       apps/shared/*) echo rust site extension android ;;
+      apps/extension/manifest.firefox.json) echo site extension ;;
       apps/extension/*) echo extension ;;
       apps/android/*) echo android ;;
     esac

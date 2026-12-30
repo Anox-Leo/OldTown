@@ -37,7 +37,7 @@ object Updater {
     private const val TAG = "OldTown"
     private const val DIR = "update"
     private const val SESSION_FILE = "base.apk"
-    private const val MAX_SUMS_BYTES = 64 * 1024
+    private const val MAX_RELEASE_BYTES = 1024 * 1024
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private val SIGNERS = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
@@ -97,10 +97,10 @@ object Updater {
     }
 
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
-        val conn = open(LATEST_SUMS_URL)
+        val conn = open(LATEST_RELEASE_URL)
         try {
-            val bytes = conn.inputStream.use { it.readNBytes(MAX_SUMS_BYTES + 1) }
-            if (bytes.size > MAX_SUMS_BYTES) null else latestFromSums(bytes.decodeToString())
+            val bytes = conn.inputStream.use { it.readNBytes(MAX_RELEASE_BYTES + 1) }
+            if (bytes.size > MAX_RELEASE_BYTES) null else latestRelease(bytes.decodeToString())
         } finally {
             conn.disconnect()
         }

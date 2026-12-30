@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { comments } from '../../../design/comments.mjs';
-import { APK_URL, PAGE_HOST, VERSION, XPI_URL } from '../i/invite.js';
+import { APK_URL, PAGE_HOST, UPDATES_PATH, VERSION, XPI_URL } from '../i/invite.js';
 import { qrcode } from '../i/qrcode.js';
 import { headersFor, SITE } from './fixtures.mjs';
 
@@ -104,6 +104,12 @@ test("l'APK et l'extension proposées sont celles de la version du dépôt", () 
   assert.equal(VERSION, /^version = "(.+)"$/m.exec(cargo)[1]);
   assert.ok(APK_URL.endsWith(`/releases/download/v${VERSION}/oldtown-v${VERSION}.apk`));
   assert.ok(XPI_URL.endsWith(`/releases/download/v${VERSION}/oldtown.xpi`));
+});
+
+test('les Firefox installés cherchent leurs mises à jour sur ce site', () => {
+  const manifest = path.join(ROOT, 'apps/extension/manifest.firefox.json');
+  const { gecko } = JSON.parse(fs.readFileSync(manifest, 'utf8')).browser_specific_settings;
+  assert.equal(gecko.update_url, `https://${PAGE_HOST}${UPDATES_PATH}`);
 });
 
 test('police et signe identiques à ceux du dépôt', () => {
