@@ -1,7 +1,6 @@
 package dev.oldtown.android
 
 import dev.oldtown.android.update.DeviceStatus
-import dev.oldtown.android.update.LATEST_SUMS_URL
 import dev.oldtown.android.update.PackageFacts
 import dev.oldtown.android.update.RELEASE_PACKAGE
 import dev.oldtown.android.update.Release
@@ -15,7 +14,6 @@ import dev.oldtown.android.update.Verdict
 import dev.oldtown.android.update.apkUrl
 import dev.oldtown.android.update.asksForUpdates
 import dev.oldtown.android.update.deviceStatus
-import dev.oldtown.android.update.latestFromSums
 import dev.oldtown.android.update.offerToShow
 import dev.oldtown.android.update.sha256Of
 import dev.oldtown.android.update.trackedDevices
@@ -101,42 +99,6 @@ class UpdateRulesTest {
     @Test
     fun apkUrlIsTheGithubRelease() {
         assertEquals("https://github.com/Anox-Leo/OldTown/releases/download/v1.3.0/oldtown-v1.3.0.apk", apkUrl("1.3.0"))
-        assertEquals("https://github.com/Anox-Leo/OldTown/releases/latest/download/SHA256SUMS", LATEST_SUMS_URL)
-    }
-
-    @Test
-    fun latestFromSums() {
-        val sums = """
-            e1c36d6698c9edfb9411762f113b8144009fa7a3160fd3f0dc7586a9e6a1d415  oldtown-extension-v1.2.0.zip
-            479b5298eabcfa32029bb4a09046869955a1937ab3d1eb74a869d9f145fe2337  oldtown-v1.2.0.apk
-            3aaf08fa737372c3bfcb02333688fe0b5d9e60763f5da47421816a7b73c96bcb  ot-linux-arm64
-            b2f842ea8ccc836f5a910b0e36ce271833378fe5b0f45595fcdd51b46d6e5005  ot-server-linux-x86_64
-        """.trimIndent()
-        val latest = latestFromSums(sums)
-        assertEquals("1.2.0", latest?.version)
-        assertEquals("479b5298", latest?.sha256?.take(4)?.joinToString("") { "%02x".format(it) })
-        assertEquals(32, latest?.sha256?.size)
-        assertNull(latestFromSums("e1c36d6698c9edfb9411762f113b8144009fa7a3160fd3f0dc7586a9e6a1d415  oldtown-extension-v1.2.0.zip"))
-        val two = sums + "\n" + "0".repeat(64) + "  oldtown-v1.3.0.apk"
-        assertNull(latestFromSums(two))
-        assertNull(latestFromSums("0".repeat(64) + "  oldtown-v1.3.apk"))
-        assertNull(latestFromSums("0".repeat(63) + "  oldtown-v1.3.0.apk"))
-        assertEquals(Release("1.3.0", ByteArray(32)), latestFromSums("0".repeat(64) + " *oldtown-v1.3.0.apk\r\n"))
-    }
-
-    @Test
-    fun latestFromSumsIgnoresTheStableApkName() {
-        val hash = "479b5298eabcfa32029bb4a09046869955a1937ab3d1eb74a869d9f145fe2337"
-        val sums = listOf(
-            "e1c36d6698c9edfb9411762f113b8144009fa7a3160fd3f0dc7586a9e6a1d415  oldtown-extension-v1.4.0.zip",
-            "$hash  oldtown-v1.4.0.apk",
-            "$hash  oldtown.apk",
-        )
-        val latest = latestFromSums(sums.joinToString("\n"))
-        assertEquals("1.4.0", latest?.version)
-        assertEquals(hash, latest?.sha256?.joinToString("") { "%02x".format(it) })
-        assertEquals(latest, latestFromSums(sums.reversed().joinToString("\n")))
-        assertNull(latestFromSums("$hash  oldtown.apk"))
     }
 
     @Test

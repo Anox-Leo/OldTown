@@ -84,7 +84,7 @@ vulnerability*), not a public issue.
   key, backups disabled, cleartext HTTP blocked, only `http(s)` links opened.
 - Android updates: only an admin device can make other people's phones
   update, and only to a release it approved. The admin's phone downloads the
-  public APK of the latest GitHub release, checks it against `SHA256SUMS`,
+  public APK of the latest GitHub release, checks it against GitHub's digest,
   its package, its version code and its signing certificate (the same as
   the installed app), then sends `update {version, sha256}`, end-to-end
   encrypted and signed (`0x05`), to the Android devices of the people linked
