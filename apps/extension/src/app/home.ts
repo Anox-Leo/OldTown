@@ -38,6 +38,7 @@ import { IconComponent, type IconName } from './icon';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent } from './errors';
 import { PanelService } from './panel';
+import { SideScrollDirective } from './side-scroll';
 import { userError } from '../shared/user-error';
 
 const PRESENCE_EVERY_MS = 15_000;
@@ -60,6 +61,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     ForwardComponent,
     IconComponent,
     LogoComponent,
+    SideScrollDirective,
   ],
   template: `
     @let s = state();
@@ -99,7 +101,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         <app-error-banner class="slot" [error]="e" (act)="dismissLost()" />
       }
       @if (strip().length) {
-        <ul class="band" aria-label="Mes appareils et services">
+        <ul class="band" appSideScroll aria-label="Mes appareils et services">
           @for (e of strip(); track e.channel) {
             <li>
               <button class="band-item" (click)="select(e.channel)">
@@ -166,6 +168,7 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
   `,
   styles: `
     :host {
+      container-type: inline-size;
       display: flex;
       flex-direction: column;
       height: var(--view-height);
@@ -214,14 +217,34 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
       padding: 0;
     }
     .band {
+      --seen: 4.5;
       flex: none;
       display: flex;
       overflow-x: auto;
       padding: 6px 6px 4px;
       scrollbar-width: none;
     }
+    .band li {
+      flex: 0 0 clamp(56px, calc(100% / var(--seen)), 96px);
+      min-width: 0;
+    }
+    @container (width < 290px) {
+      .band {
+        --seen: 3.5;
+      }
+    }
+    @container (width >= 440px) {
+      .band {
+        --seen: 5.5;
+      }
+    }
+    @container (width >= 540px) {
+      .band {
+        --seen: 6.5;
+      }
+    }
     .band-item {
-      width: calc((380px - 12px) / 3.6);
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
