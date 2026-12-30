@@ -102,20 +102,25 @@ l'archive.
 ## Valider avant de rendre la main
 
 ```sh
-cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
+tools/check.sh          # ce que concernent les fichiers changés depuis origin/main
+tools/check.sh rust     # un groupe précis ; --list : ce qui serait lancé
 ```
 
-Plus, selon les dossiers touchés : `./gradlew lint test assembleDebug` dans
-`apps/android`, `npm run lint && npm test` dans `apps/extension`,
-les tests d'`apps/site` (`apps/site/CLAUDE.md`) si la page ou le lien
-d'invitation change,
-`python3 -m unittest discover -s tests -t .` dans `tools/otp-relay`, `node tools/design-tokens/gen.mjs --check` et
-`node --test 'tools/design-tokens/*.test.mjs'` si `design/` ou une couleur
-change. Une commande qui ne passe pas se signale avec
-sa sortie ; jamais de test désactivé pour passer.
+C'est ce que lance la CI ; seuls les échecs s'affichent. Pendant le travail,
+viser plus court : `cargo test -p <crate>`,
+`npx vitest run --config vitest.worker.config.mts test/<fichier>`,
+`./gradlew testDebugUnitTest --tests '*Nom*'`. Une commande qui ne passe pas
+se signale avec sa sortie ; jamais de test désactivé pour passer.
+
+La CI a deux niveaux :
+
+- **chaque PR** : seulement les workflows des dossiers touchés ;
+- **suite complète** (`complet.yml`) : chaque nuit, avant toute release, et
+  à la main sur une branche (`gh workflow run complet.yml --ref <branche>`).
+  Elle ajoute Firefox ESR, la tenue de la connexion pendant 45 s, le paquet
+  Firefox reconstruit, l'APK, l'image Docker et `cargo deny`. La lancer
+  quand la PR touche à la connexion de l'arrière-plan, au WebAssembly, au
+  NDK ou au `Dockerfile`.
 
 ## Compte rendu attendu
 

@@ -10,3 +10,4 @@
 *.db
 *.db-*
 *.key
+rust-toolchain.toml

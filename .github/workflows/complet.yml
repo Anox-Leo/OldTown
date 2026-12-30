@@ -1,0 +1,37 @@
+name: Suite complète
+
+# Tout, y compris ce qui est lent ou change sans nous (navigateurs, alertes de
+# sécurité) : chaque nuit, à la main sur une branche (onglet Actions), et
+# avant chaque release, qui n'est pas publiée sans elle.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+  deps:
+    name: Dépendances
+    uses: ./.github/workflows/deps.yml
+  site:
+    name: Site
+    uses: ./.github/workflows/site.yml
+  frontal:
+    name: Frontal
+    uses: ./.github/workflows/frontal.yml
+  android:
+    name: Android
+    uses: ./.github/workflows/android.yml
+    with:
+      full: true
+  extension:
+    name: Extension
+    uses: ./.github/workflows/extension.yml
+    with:
+      full: true

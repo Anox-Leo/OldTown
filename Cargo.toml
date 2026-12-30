@@ -65,6 +65,12 @@ webpki-roots = "1"
 x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1", features = ["derive"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.android]
 inherits = "release"
 lto = true

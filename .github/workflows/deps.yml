@@ -1,0 +1,35 @@
+name: Dépendances
+
+# Alertes de sécurité et licences des crates. Une alerte paraît sans que le
+# dépôt change : complet.yml relance ceci chaque nuit, et une PR n'en dépend
+# que si elle touche aux dépendances.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "deny.toml"
+      - ".github/workflows/deps.yml"
+  pull_request:
+    paths: *paths
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: deps-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

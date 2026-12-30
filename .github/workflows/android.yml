@@ -1,38 +1,40 @@
 name: Android
 
-# Appli Android (étape 3) : seulement quand l'appli, son signe (`branding/`,
-# relu par BrandTest) ou le cœur Rust change, sous Linux, pour économiser les
-# minutes de CI. Produit l'APK de debug.
+# Lint et tests JVM de l'appli, avec les liaisons du cœur Rust. La suite
+# complète (complet.yml) compile en plus le cœur pour le téléphone, ce qui
+# triple la durée, et garde l'APK de debug.
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "apps/android/**"
+      - "apps/shared/**"
       - "branding/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "!**.md"
       - ".github/workflows/android.yml"
   pull_request:
-    paths:
-      - "apps/android/**"
-      - "branding/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/android.yml"
+    paths: *paths
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
-  apk:
-    name: Lint, tests et APK de debug
+  app:
+    name: Appli Android
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -43,22 +45,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-          targets: aarch64-linux-android,x86_64-linux-android
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: android
-      - name: cargo-ndk
-        run: cargo install --locked cargo-ndk
+          shared-key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # Compile le cœur Rust (cargo ndk), génère les liaisons Kotlin
-      # (uniffi-bindgen), puis lint, tests JVM et APK.
-      - name: Gradle
-        working-directory: apps/android
-        run: ./gradlew --console=plain lint test assembleDebug
+      - run: tools/check.sh android
+      - name: APK de debug
+        if: inputs.full
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install --locked cargo-ndk
+          cd apps/android && ./gradlew --console=plain assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.full
         with:
           name: oldtown-debug-apk
           path: apps/android/app/build/outputs/apk/debug/app-debug.apk
