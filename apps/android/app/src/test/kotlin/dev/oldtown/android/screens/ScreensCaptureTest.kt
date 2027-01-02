@@ -335,6 +335,20 @@ class ScreensCaptureTest(private val theme: String) {
     }
 
     @Test
+    fun clearADiscussion() {
+        compose.setContent {
+            OldTownTheme(dark = theme == NIGHT) {
+                CompositionLocalProvider(LocalPresence provides { null }) {
+                    Box(Modifier.fillMaxSize().background(Ot.colors.screen)) { HomeScreen(Sample.hub, open = {}) }
+                }
+            }
+        }
+        compose.onNodeWithText("Bob Martin").performTouchInput { longClick() }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/supprimer-discussion-$theme.png")
+    }
+
+    @Test
     fun deleteAPost() = captureSelection("supprimer-envoi", Sample.mosaics, Sample.davidChannel, "Les photos du chantier") {
         compose.onNodeWithContentDescription("Supprimer").performClick()
     }

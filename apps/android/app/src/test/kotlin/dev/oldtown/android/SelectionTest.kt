@@ -3,10 +3,13 @@ package dev.oldtown.android
 import dev.oldtown.android.files.FILE_TTL_MS
 import dev.oldtown.android.relay.Failure
 import dev.oldtown.android.relay.Transfer
+import dev.oldtown.android.ui.DeviceKind
 import dev.oldtown.android.ui.ErrorKind
 import dev.oldtown.android.ui.canDeleteForEveryone
 import dev.oldtown.android.ui.canForward
 import dev.oldtown.android.ui.canReply
+import dev.oldtown.android.ui.clearText
+import dev.oldtown.android.ui.clearable
 import dev.oldtown.android.ui.deleteTitle
 import dev.oldtown.android.ui.selectable
 import dev.oldtown.android.ui.selectedIn
@@ -81,6 +84,21 @@ class SelectionTest {
     fun aDeletedMessageLeavesTheSelection() {
         assertEquals(listOf(fromBob), selectedIn(listOf(fromBob, fromMyLaptop), setOf("m1", "m3")))
         assertEquals(emptyList<Received>(), selectedIn(listOf(fromBob), setOf("m1")))
+    }
+
+    @Test
+    fun clearingADiscussionTakesOnlyItsMessagesAndLeavesTheOneThatWaits() {
+        val items = listOf(mine, fromMyLaptop, fromBob, waiting, fromService, betweenMyDevices)
+        assertEquals(listOf(mine, fromMyLaptop, fromBob), clearable(items, "user:u-bob", "d-1"))
+        assertEquals(listOf(fromService), clearable(items, "user:u-codes", "d-1"))
+        assertEquals(emptyList<Received>(), clearable(listOf(waiting), "user:u-bob", "d-1"))
+    }
+
+    @Test
+    fun theConfirmationNamesTheDiscussion() {
+        assertEquals("Tous les messages avec Bob seront supprimés, pour vous uniquement.", clearText(DeviceKind.PERSON, "Bob"))
+        assertEquals("Tous les messages avec Portable seront supprimés.", clearText(DeviceKind.LAPTOP, "Portable"))
+        assertEquals("Tous les messages de Codes seront supprimés.", clearText(DeviceKind.SERVICE, "Codes"))
     }
 
     @Test
