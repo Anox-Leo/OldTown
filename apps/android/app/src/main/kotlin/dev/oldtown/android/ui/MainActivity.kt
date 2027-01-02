@@ -372,7 +372,11 @@ private fun App() {
                         leaving = leaving,
                     )
                     ADDED -> AddedScreen(hub, tablet = deviceCategory(context) == "tablet", onDone = { added = false })
-                    "home" -> HomeScreen(hub, open = { stack.add(it) })
+                    "home" -> HomeScreen(
+                        hub,
+                        open = { stack.add(it) },
+                        onClear = { ids -> RelayHub.deleteMessages(context, ids, everyone = null) },
+                    )
                     Screen.Settings -> SettingsScreen(hub, onBack = pop, open = { stack.add(it) }, onForgotten = { stack.clear() })
                     Screen.AddDevice -> AddDeviceScreen(hub.isAdmin, onBack = pop)
                     is Screen.Conversation -> conversations.SaveableStateProvider(conversationKey(screen)) {

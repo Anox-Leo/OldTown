@@ -1,7 +1,7 @@
 package dev.oldtown.android.ui
 
 import android.content.Context
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -54,15 +55,19 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.oldtown.android.notify.Notifications
 import dev.oldtown.android.relay.Connection
 import dev.oldtown.android.relay.HubState
+import dev.oldtown.android.relay.Failure
 import dev.oldtown.android.relay.RelayHub
+import dev.oldtown.android.relay.failure
 import dev.oldtown.android.notify.isPrimary
 import dev.oldtown.android.ui.components.Avatar
 import dev.oldtown.android.ui.components.Banner
 import dev.oldtown.android.ui.components.ErrorBanner
 import dev.oldtown.android.ui.components.BannerKind
+import dev.oldtown.android.ui.components.BriefHost
 import dev.oldtown.android.ui.components.GhostIcon
 import dev.oldtown.android.ui.components.Logo
 import dev.oldtown.android.ui.components.OtIcons
+import dev.oldtown.android.ui.components.rememberBriefState
 import dev.oldtown.android.ui.theme.Ot
 import dev.oldtown.core.OtException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -90,7 +95,7 @@ fun connectionLabel(hub: HubState): Pair<String, Color> {
 }
 
 @Composable
-fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
+fun HomeScreen(hub: HubState, open: (Screen) -> Unit, onClear: suspend (ids: List<String>) -> Unit = {}) {
     val context = LocalContext.current
     var notifications by remember { mutableStateOf(true) }
     var battery by remember { mutableStateOf(true) }
@@ -105,6 +110,36 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
         band(hub.group?.members.orEmpty(), hub.history, me, hub.people, hub.opened)
     }
     val rows = remember(hub.history, hub.people, hub.opened, me) { personRows(hub.people, hub.history, me, hub.opened) }
+    val scope = rememberCoroutineScope()
+    val briefs = rememberBriefState()
+    val haptic = rememberHaptics()
+    var clearing by rememberSaveable { mutableStateOf<String?>(null) }
+    var condemned by rememberSaveable(stateSaver = SelectionSaver) { mutableStateOf(emptySet()) }
+    val hold: (String) -> (() -> Unit)? = { channel ->
+        val ids = clearable(hub.history, channel, me).mapTo(mutableSetOf()) { it.msgId }
+        if (ids.isEmpty()) {
+            null
+        } else {
+            {
+                haptic.perform(Haptic.CLICK)
+                clearing = channel
+                condemned = ids
+            }
+        }
+    }
+    fun clear(ids: List<String>) {
+        scope.launch {
+            val failure = try {
+                onClear(ids)
+                return@launch
+            } catch (e: OtException) {
+                e.failure()
+            } catch (e: TimeoutCancellationException) {
+                Failure(ErrorKind.UNAVAILABLE, e.message)
+            }
+            briefs.show(userError(failure.kind, ErrorContext(ErrorPlace.DELETE, admin = hub.isAdmin), failure.detail))
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -133,7 +168,7 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             Alerts(hub, notifications, battery)
         }
         if (entries.isNotEmpty()) {
-            Band(entries, presence) { open(Screen.Conversation(it)) }
+            Band(entries, presence, hold) { open(Screen.Conversation(it)) }
         }
         Text(
             "Messages",
@@ -146,13 +181,46 @@ fun HomeScreen(hub: HubState, open: (Screen) -> Unit) {
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             items(rows, key = { "p:" + it.channel }) { row ->
-                PersonRowItem(row, channelPhoto(hub.photos, row.channel, hub.me?.userId), online = presence != null && row.online) {
+                PersonRowItem(
+                    row,
+                    channelPhoto(hub.photos, row.channel, hub.me?.userId),
+                    online = presence != null && row.online,
+                    onHold = hold(row.channel),
+                ) {
                     open(Screen.Conversation(row.channel))
                 }
             }
         }
     }
+    Box(Modifier.fillMaxSize()) { BriefHost(briefs, Modifier.align(Alignment.BottomCenter)) }
+
+    val channel = clearing
+    val doomed = selectedIn(hub.history, condemned)
+    if (channel != null && doomed.isNotEmpty()) {
+        val header = headerOf(hub, channel)
+        val close = {
+            clearing = null
+            condemned = emptySet()
+        }
+        Confirm(
+            title = CLEAR_TITLE,
+            text = clearText(header.kind, header.name),
+            confirm = "Supprimer",
+            danger = true,
+            onDismiss = close,
+        ) {
+            close()
+            clear(doomed.map { it.msgId })
+        }
+    }
 }
+
+private fun Modifier.opens(onClick: () -> Unit, onHold: (() -> Unit)?): Modifier = combinedClickable(
+    onClick = onClick,
+    onLongClick = onHold,
+    onLongClickLabel = if (onHold == null) null else "Supprimer les messages",
+    hapticFeedbackEnabled = false,
+)
 
 private val BAND_START = 16.dp
 
@@ -166,7 +234,12 @@ fun bandPitch(width: Dp, start: Dp = BAND_START, avatar: Dp = BAND_AVATAR): Dp =
 fun bandShift(pitch: Dp, start: Dp = BAND_START, avatar: Dp = BAND_AVATAR): Dp = start - (pitch - avatar) / 2
 
 @Composable
-private fun Band(entries: List<BandEntry>, presence: Map<String, Boolean>?, onOpen: (String) -> Unit) {
+private fun Band(
+    entries: List<BandEntry>,
+    presence: Map<String, Boolean>?,
+    hold: (String) -> (() -> Unit)?,
+    onOpen: (String) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val pitch = bandPitch(maxWidth)
         val shift = bandShift(pitch)
@@ -183,20 +256,21 @@ private fun Band(entries: List<BandEntry>, presence: Map<String, Boolean>?, onOp
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
         ) {
             items(entries, key = { "b:" + it.channel }) { e ->
-                BandItem(e, pitch, online = e.kind != DeviceKind.SERVICE && presence?.get(e.channel) == true) { onOpen(e.channel) }
+                val online = e.kind != DeviceKind.SERVICE && presence?.get(e.channel) == true
+                BandItem(e, pitch, online, onHold = hold(e.channel)) { onOpen(e.channel) }
             }
         }
     }
 }
 
 @Composable
-private fun BandItem(e: BandEntry, width: Dp, online: Boolean, onClick: () -> Unit) {
+private fun BandItem(e: BandEntry, width: Dp, online: Boolean, onHold: (() -> Unit)?, onClick: () -> Unit) {
     val unread = e.unread > 0
     Column(
         Modifier
             .width(width)
             .clip(OtShapes.control)
-            .clickable(onClick = onClick)
+            .opens(onClick, onHold)
             .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 2.dp)
             .semantics(mergeDescendants = true) {}
             .testTag("band-entry"),
@@ -257,11 +331,11 @@ private fun Attachment.icon(): ImageVector? = when (this) {
 }
 
 @Composable
-private fun PersonRowItem(row: PersonRow, photo: ByteArray?, online: Boolean, onClick: () -> Unit) {
+private fun PersonRowItem(row: PersonRow, photo: ByteArray?, online: Boolean, onHold: (() -> Unit)?, onClick: () -> Unit) {
     val c = Ot.colors
     val unread = row.unread > 0
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).testTag("person-row"),
+        Modifier.fillMaxWidth().opens(onClick, onHold).padding(horizontal = 16.dp).testTag("person-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(DeviceKind.PERSON, row.color, online = online, initials = initial(row.name), photo = photo)

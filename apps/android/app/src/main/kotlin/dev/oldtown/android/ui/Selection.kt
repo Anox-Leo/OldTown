@@ -78,6 +78,17 @@ fun deleteTitle(items: List<Received>): String {
     }
 }
 
+fun clearable(items: List<Received>, channel: String, me: String?): List<Received> =
+    items.filter { inChannel(it, channel, me) && selectable(it) }
+
+const val CLEAR_TITLE = "Supprimer les messages ?"
+
+fun clearText(kind: DeviceKind, name: String): String = when (kind) {
+    DeviceKind.PERSON -> "Tous les messages avec $name seront supprimés, pour vous uniquement."
+    DeviceKind.SERVICE -> "Tous les messages de $name seront supprimés."
+    else -> "Tous les messages avec $name seront supprimés."
+}
+
 val SelectionSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
 
 fun Modifier.onLongPress(action: () -> Unit): Modifier = pointerInput(Unit) {

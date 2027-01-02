@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-private data class Header(
+internal data class Header(
     val name: String,
     val kind: DeviceKind,
     val color: Long,
@@ -107,7 +107,7 @@ private data class Header(
     val photo: ByteArray? = null,
 )
 
-private fun headerOf(hub: HubState, channel: String): Header = when (val t = parseChannel(channel)) {
+internal fun headerOf(hub: HubState, channel: String): Header = when (val t = parseChannel(channel)) {
     is ChannelTarget.Mine -> {
         val member = hub.group?.members?.firstOrNull { !it.isSelf && it.deviceId == channel }
         if (member == null) {
