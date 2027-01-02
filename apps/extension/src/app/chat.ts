@@ -76,6 +76,7 @@ import {
   SelectionBarComponent,
   canDeleteForEveryone,
   canReply,
+  deleteTitle,
   selectable,
   selectedIn,
   toggle,
@@ -496,7 +497,7 @@ export const FOUND_MS = 1_650;
     }
     @if (deleting()) {
       <app-delete-dialog
-        [items]="chosen()"
+        [question]="deleteTitle(chosen())"
         [everyone]="forEveryone()"
         [onlyHere]="onlyHere()"
         (remove)="removeChosen($event)"
@@ -1104,6 +1105,7 @@ export class ChatComponent {
   );
   protected readonly onlyHere = computed(() => this.target().user === undefined || this.service());
   protected readonly selectable = selectable;
+  protected readonly deleteTitle = deleteTitle;
   protected readonly found = signal<string | undefined>(undefined);
   private foundTimer?: ReturnType<typeof setTimeout>;
   private lastPicked?: string;

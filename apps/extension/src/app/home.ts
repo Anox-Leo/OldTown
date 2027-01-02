@@ -34,10 +34,12 @@ import {
   personRows,
 } from './devices';
 import { ForwardComponent } from './forward';
+import { HoldRowsDirective } from './hold';
 import { IconComponent, type IconName } from './icon';
 import { ConnectionBannerComponent } from './connection';
 import { ErrorBannerComponent } from './errors';
 import { PanelService } from './panel';
+import { DeleteDialogComponent, CLEAR_TITLE, clearText, clearable, selectedIn } from './selection';
 import { SideScrollDirective } from './side-scroll';
 import { userError } from '../shared/user-error';
 
@@ -57,8 +59,10 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
     AvatarComponent,
     ChatComponent,
     ConnectionBannerComponent,
+    DeleteDialogComponent,
     ErrorBannerComponent,
     ForwardComponent,
+    HoldRowsDirective,
     IconComponent,
     LogoComponent,
     SideScrollDirective,
@@ -101,9 +105,15 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         <app-error-banner class="slot" [error]="e" (act)="dismissLost()" />
       }
       @if (strip().length) {
-        <ul class="band" appSideScroll aria-label="Mes appareils et services">
+        <ul
+          class="band"
+          appSideScroll
+          [appHoldRows]="clearables()"
+          (held)="askToClear($event)"
+          aria-label="Mes appareils et services"
+        >
           @for (e of strip(); track e.channel) {
-            <li>
+            <li [attr.data-row]="e.channel">
               <button class="band-item" (click)="select(e.channel)">
                 <span class="avatar">
                   <app-avatar [kind]="e.kind" [color]="e.color" [size]="48" />
@@ -120,9 +130,14 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
         </ul>
       }
       <h2 class="section-title">Messages</h2>
-      <ul class="people" aria-label="Messages">
+      <ul
+        class="people"
+        [appHoldRows]="clearables()"
+        (held)="askToClear($event)"
+        aria-label="Messages"
+      >
         @for (r of rows(); track r.channel) {
-          <li>
+          <li [attr.data-row]="r.channel">
             <button class="person" (click)="select(r.channel)">
               <span class="avatar">
                 <app-avatar
@@ -164,6 +179,16 @@ const ATTACHMENT_ICONS: Record<Attachment, IconName | undefined> = {
           </li>
         }
       </ul>
+      @if (clearing(); as c) {
+        <app-delete-dialog
+          [question]="clearTitle"
+          [detail]="c.detail"
+          [everyone]="false"
+          [onlyHere]="true"
+          (remove)="clear(c.ids, c.channel)"
+          (dismiss)="asked.set(undefined)"
+        />
+      }
     }
   `,
   styles: `
@@ -398,6 +423,25 @@ export class HomeComponent {
     const s = this.state();
     return personRows(s.people, this.bg.items(), s.device?.id, s.opened);
   });
+  protected readonly clearables = computed<ReadonlySet<string>>(() => {
+    const channels = [...this.strip(), ...this.rows()].map((e) => e.channel);
+    return new Set(channels.filter((c) => this.clearableIn(c).length > 0));
+  });
+  protected readonly asked = signal<{ channel: string; ids: ReadonlySet<string> } | undefined>(
+    undefined,
+  );
+  protected readonly clearTitle = CLEAR_TITLE;
+  protected readonly clearing = computed(() => {
+    const asked = this.asked();
+    if (!asked) return undefined;
+    const { channel } = asked;
+    const ids = selectedIn(this.bg.items(), asked.ids).map((i) => i.msgId);
+    const device = this.strip().find((e) => e.channel === channel);
+    const entry = device ?? this.rows().find((r) => r.channel === channel);
+    if (ids.length === 0 || !entry) return undefined;
+    const detail = clearText(device?.kind ?? 'person', entry.name);
+    return { channel, ids, detail };
+  });
   protected readonly open = signal<string | undefined>(undefined);
   protected readonly forwarding = signal<ForwardItem[] | undefined>(undefined);
   protected readonly resumed = signal<string[] | undefined>(undefined);
@@ -466,6 +510,19 @@ export class HomeComponent {
     this.resumed.set(undefined);
   }
 
+  private clearableIn(channel: string): Item[] {
+    return clearable(this.bg.items(), channel, this.state().device?.id);
+  }
+
+  protected askToClear(channel: string): void {
+    this.asked.set({ channel, ids: new Set(this.clearableIn(channel).map((i) => i.msgId)) });
+  }
+
+  protected clear(ids: string[], channel: string): void {
+    this.asked.set(undefined);
+    this.remove(ids, false, channel);
+  }
+
   protected remove(ids: string[], everyone: boolean, channel: string): void {
     const { user } = parseChannel(channel);
     const name = this.state().people.find((p) => p.user === user)?.name;
@@ -481,6 +538,7 @@ export class HomeComponent {
 
   protected select(channel: string): void {
     this.closeForward();
+    this.asked.set(undefined);
     this.open.set(channel);
     this.panel.show(channel);
     void this.bg.run({ type: 'set-recipient', to: channel }, { place: 'setting' });

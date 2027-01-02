@@ -12,10 +12,11 @@ import {
   viewChild,
 } from '@angular/core';
 
-import { type Item, filesOf, parseChannel } from '../shared/api';
+import { type Item, filesOf, inChannel, parseChannel } from '../shared/api';
 import { isPhoto } from '../shared/post';
 import type { UserError } from '../shared/user-error';
-import { isMine } from './devices';
+import { type DeviceKind, isMine } from './devices';
+import { LongPress } from './hold';
 import { IconComponent } from './icon';
 
 export const FILE_GONE: UserError = {
@@ -56,14 +57,16 @@ export function deleteTitle(items: readonly Item[]): string {
   return `Supprimer cet envoi de ${files.length} ${what} ?`;
 }
 
-export const HOLD_MS = 500;
-const HOLD_SLOP_PX = 8;
+export function clearable(items: readonly Item[], channel: string, me: string | undefined): Item[] {
+  return items.filter((i) => inChannel(i, channel, me) && selectable(i));
+}
 
-interface Press {
-  row: HTMLElement;
-  x: number;
-  y: number;
-  timer: ReturnType<typeof setTimeout>;
+export const CLEAR_TITLE = 'Supprimer les messages ?';
+
+export function clearText(kind: DeviceKind, name: string): string {
+  if (kind === 'person')
+    return `Tous les messages avec ${name} seront supprimés, pour vous uniquement.`;
+  return `Tous les messages ${kind === 'service' ? 'de' : 'avec'} ${name} seront supprimés.`;
 }
 
 @Directive({ selector: '[appSelectRows]' })
@@ -74,25 +77,20 @@ export class SelectRowsDirective {
   readonly picked = output<string>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private press?: Press;
-  private clickIsTheHold = false;
 
   constructor() {
+    new LongPress(
+      this.host,
+      inject(DestroyRef),
+      (e) => this.pressable(e),
+      (row) => this.onHeld(row),
+    );
     const listening = new AbortController();
-    const passive = { signal: listening.signal, passive: true };
-    const before = { signal: listening.signal, capture: true };
-    const release = () => this.release();
-    this.host.addEventListener('pointerdown', (e) => this.onDown(e), passive);
-    this.host.addEventListener('pointermove', (e) => this.onMove(e), passive);
-    for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragstart', 'scroll'])
-      this.host.addEventListener(type, release, passive);
-    this.host.addEventListener('click', (e) => this.onClick(e), before);
-    for (const type of ['pointerdown', 'keydown'])
-      document.addEventListener(type, () => (this.clickIsTheHold = false), before);
-    inject(DestroyRef).onDestroy(() => {
-      this.release();
-      listening.abort();
+    this.host.addEventListener('click', (e) => this.onClick(e), {
+      signal: listening.signal,
+      capture: true,
     });
+    inject(DestroyRef).onDestroy(() => listening.abort());
   }
 
   row(id: string): HTMLElement | undefined {
@@ -117,46 +115,21 @@ export class SelectRowsDirective {
     return !!item && selectable(item);
   }
 
-  private onDown(event: PointerEvent): void {
-    this.release();
+  private pressable(event: PointerEvent): HTMLElement | null {
     const row = this.rowOf(event, '.bubble');
-    if (this.selecting() || event.button !== 0 || !row || !this.isSelectable(row)) return;
-    this.press = {
-      row,
-      x: event.clientX,
-      y: event.clientY,
-      timer: setTimeout(() => this.onHeld(row), HOLD_MS),
-    };
+    return !this.selecting() && row && this.isSelectable(row) ? row : null;
   }
 
-  private onMove(event: PointerEvent): void {
-    if (!this.press) return;
-    const { x, y } = this.press;
-    if (Math.hypot(event.clientX - x, event.clientY - y) > HOLD_SLOP_PX) this.release();
-  }
-
-  private release(): void {
-    clearTimeout(this.press?.timer);
-    this.press = undefined;
-  }
-
-  private onHeld(row: HTMLElement): void {
-    this.press = undefined;
+  private onHeld(row: HTMLElement): boolean {
     const text = getSelection();
-    if (text && !text.isCollapsed && text.getRangeAt(0).intersectsNode(row)) return;
+    if (text && !text.isCollapsed && text.getRangeAt(0).intersectsNode(row)) return false;
     const id = row.dataset['row'];
-    if (id === undefined || !this.isSelectable(row)) return;
-    this.clickIsTheHold = true;
+    if (id === undefined || !this.isSelectable(row)) return false;
     this.held.emit(id);
+    return true;
   }
 
   private onClick(event: MouseEvent): void {
-    if (this.clickIsTheHold) {
-      this.clickIsTheHold = false;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     const row = this.rowOf(event, this.selecting() ? '[data-row]' : '[role="checkbox"]');
     if (!row) return;
     event.preventDefault();
@@ -247,9 +220,17 @@ export class SelectionBarComponent {
   selector: 'app-delete-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #modal aria-labelledby="delete-title" (cancel)="cancel($event)">
+    <dialog
+      #modal
+      aria-labelledby="delete-title"
+      [attr.aria-describedby]="detail() ? 'delete-detail' : null"
+      (cancel)="cancel($event)"
+    >
       <div class="body">
-        <h2 id="delete-title">{{ title() }}</h2>
+        <h2 id="delete-title">{{ question() }}</h2>
+        @if (detail(); as text) {
+          <p id="delete-detail">{{ text }}</p>
+        }
         <div class="choices">
           <button type="button" (click)="cancel($event)">Annuler</button>
           @if (onlyHere()) {
@@ -296,6 +277,10 @@ export class SelectionBarComponent {
       font-weight: 600;
       text-wrap: balance;
     }
+    p {
+      margin: 0;
+      color: var(--muted);
+    }
     .choices {
       display: flex;
       flex-wrap: wrap;
@@ -314,12 +299,12 @@ export class SelectionBarComponent {
   `,
 })
 export class DeleteDialogComponent {
-  readonly items = input.required<readonly Item[]>();
+  readonly question = input.required<string>();
+  readonly detail = input<string>();
   readonly everyone = input.required<boolean>();
   readonly onlyHere = input.required<boolean>();
   readonly remove = output<boolean>();
   readonly dismiss = output();
-  protected readonly title = computed(() => deleteTitle(this.items()));
   private readonly modal = viewChild.required<ElementRef<HTMLDialogElement>>('modal');
 
   constructor() {

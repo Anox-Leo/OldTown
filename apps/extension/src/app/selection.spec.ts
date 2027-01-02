@@ -15,10 +15,12 @@ import { BackgroundService } from './background.service';
 import { ChatComponent } from './chat';
 import { Drafts } from './draft';
 import { BriefComponent } from './errors';
+import { HOLD_MS } from './hold';
 import {
-  HOLD_MS,
   canDeleteForEveryone,
   canReply,
+  clearText,
+  clearable,
   deleteTitle,
   selectable,
   selectedIn,
@@ -75,6 +77,23 @@ describe('règles de la sélection (mêmes cas que SelectionTest)', () => {
   it('un message supprimé sort de la sélection', () => {
     expect(selectedIn([fromBob, fromMyLaptop], new Set(['m1', 'm3']))).toEqual([fromBob]);
     expect(selectedIn([fromBob], new Set(['m1']))).toEqual([]);
+  });
+
+  it('vider une discussion : ses messages seulement, sans celui qui attend', () => {
+    const items = [mine, fromMyLaptop, fromBob, waiting, fromService, betweenMyDevices];
+    expect(clearable(items, 'user:u-bob', 'd-1')).toEqual([mine, fromMyLaptop, fromBob]);
+    expect(clearable(items, 'user:u-codes', 'd-1')).toEqual([fromService]);
+    expect(clearable([waiting], 'user:u-bob', 'd-1')).toEqual([]);
+  });
+
+  it('la confirmation nomme la discussion', () => {
+    expect(clearText('person', 'Bob')).toBe(
+      'Tous les messages avec Bob seront supprimés, pour vous uniquement.',
+    );
+    expect(clearText('laptop', 'Portable')).toBe(
+      'Tous les messages avec Portable seront supprimés.',
+    );
+    expect(clearText('service', 'Codes')).toBe('Tous les messages de Codes seront supprimés.');
   });
 
   it('on répond à un seul message, jamais à un service', () => {

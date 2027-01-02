@@ -510,6 +510,18 @@ scenarios.push({
 });
 
 scenarios.push({
+  name: 'vider-discussion',
+  state: ready,
+  items,
+  replies: { devices: relay },
+  act: async (page) => {
+    await page.focus('[data-row="user:usr_alice"] button');
+    await page.keyboard.press('Delete');
+    await page.waitForSelector('dialog[open]');
+  },
+});
+
+scenarios.push({
   name: 'conversation-en-ligne',
   state: { ...ready, recipient: 'user:usr_alice' },
   items,

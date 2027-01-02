@@ -622,3 +622,32 @@ describe(`ordre, ${family}`, () => {
     );
   });
 });
+
+describe(`vider une discussion, ${family}`, () => {
+  const row = (channel: string) => `app-home [data-row="${channel}"]`;
+  const between = async (channel: string) => {
+    const { device } = await session.state();
+    const items = await session.ask<Item[]>({ type: 'history' });
+    return items.filter((i) => inChannel(i, channel, device?.id));
+  };
+
+  it('l’appui long sur Bob demande, puis efface tout ici sans que Bob le sache', async () => {
+    await textFrom(bob, OWNER, 'Dernier message');
+    await textFrom(computer, NAME, 'Autre discussion');
+    const computerId = (await received('Autre discussion')).from;
+    await hearing([toBob], async (there) => {
+      await session.openPopupOn('Bob');
+      await session.tap('popup', 'app-chat [aria-label="Retour"]');
+      await session.shows('popup', 'Messages', 'Bob');
+      const question = 'Tous les messages avec Bob seront supprimés, pour vous uniquement.';
+      const asked = () => session.shows('popup', question, 'Supprimer');
+      await session.hold('popup', row(toBob), asked);
+      expect(await between(toBob)).not.toEqual([]);
+      await session.tapOn('popup', 'dialog button', 'Supprimer');
+      await eventually('discussion vide', async () => (await between(toBob)).length === 0);
+      expect(await session.shows('popup', 'Bob', 'Aucun message')).not.toContain(question);
+      expect(await between(computerId)).not.toEqual([]);
+      await onlyOnce([], there);
+    });
+  });
+});
